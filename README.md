@@ -51,7 +51,11 @@ SHA-256 checksums in `SHA256SUMS.txt`.
 | <img src="docs/screenshots/windows-dsp.png" alt="DSP chain"> | <img src="docs/screenshots/windows-albums-light.png" alt="Album library in the light theme"> |
 
 ### Android
-<img src="docs/screenshots/android-settings.png" width="360" alt="Android settings: appearance and the bit-perfect USB driver">
+| Albums | Album | Songs |
+|---|---|---|
+| <img src="docs/screenshots/android-albums.jpg" alt="Album grid with the glass tab bar"> | <img src="docs/screenshots/android-album.jpg" alt="Album page with Play and Shuffle"> | <img src="docs/screenshots/android-songs.jpg" alt="Songs list"> |
+| **DSP** | **Headphone EQ** | **Settings** |
+| <img src="docs/screenshots/android-dsp.jpg" alt="DSP chain, drag to reorder"> | <img src="docs/screenshots/android-headphone-eq.jpg" alt="Headphone EQ with OPRA presets and file import"> | <img src="docs/screenshots/android-settings.jpg" alt="Settings: music folders, playback, appearance"> |
 
 ## Writing a plugin (Android)
 Every decoded buffer is handed to your plugins before it reaches the output.
