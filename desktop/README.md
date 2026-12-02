@@ -17,5 +17,12 @@ Core tests on Linux: `scripts/build-ffmpeg-desktop.sh linux`, then
 
 Then on Windows: `gradlew -p desktop run` (or `test`, `packageMsi`).
 
-Stages: W1 skeleton (this) → W2 playback → W3 library → W4 bit-perfect output (WASAPI exclusive,
-DoP, ASIO native DSD).
+Kotlin shared with the Android app (DSP settings, headphone EQ, convolution EQ, OPRA presets,
+EQ per output, glass styles, playlists, library models) is copied in by the `sharedSources` Gradle
+task; CI's desktop path filter lists those files.
+
+What's in it: WASAPI shared and exclusive (bit-perfect PCM, DoP) and ASIO (bit-perfect PCM, native
+DSD, each driver's control panel); gapless playback; library, search, queue, playlists, shuffle and
+repeat, ReplayGain; the Android DSP chain, Headphone EQ (parametric + OPRA presets), Convolution EQ
+and EQ per output; DAC volume; media keys and shortcuts; Liquid Glass with a light theme that
+follows Windows; MSI installer, versioned from `version.txt` (see the root README for releases).
