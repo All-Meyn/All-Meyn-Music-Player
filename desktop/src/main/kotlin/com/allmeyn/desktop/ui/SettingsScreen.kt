@@ -51,12 +51,11 @@ import com.allmeyn.desktop.engine.OutputSettings
 import com.allmeyn.desktop.engine.ReplayGainMode
 import com.allmeyn.desktop.library.DesktopLibrary
 
-/** Music folders, the audio engine and the Windows outputs. */
+/** Music folders, playback, appearance and the keyboard (the outputs are on the DAC screen). */
 @Composable
 fun SettingsScreen(
     library: DesktopLibrary,
     output: OutputSettings,
-    onOutputChange: (OutputSettings) -> Unit,
     replayGain: ReplayGainMode,
     backdrop: Int,
     onBackdropChange: (Int) -> Unit,
@@ -94,7 +93,6 @@ fun SettingsScreen(
                     )
                 }
             }
-            OutputCard(output, onOutputChange)
             Panel("Appearance") {
                 Row {
                     Text("Background art", Modifier.weight(1f))
@@ -152,7 +150,6 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            EngineCard()
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(BrandMark.vector, contentDescription = null, tint = BrandCopper, modifier = Modifier.size(width = 46.dp, height = 24.dp))
                 Text("All-Meyn Player $appVersion · Your library. Your hardware. All yours.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -175,6 +172,22 @@ private fun Panel(title: String, content: @Composable () -> Unit) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             content()
+        }
+    }
+}
+
+/** The DAC: which output plays, how songs reach it (exclusive, DoP, ASIO and its panels), and the engine. */
+@Composable
+fun DacScreen(output: OutputSettings, onOutputChange: (OutputSettings) -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            ScreenTitle("DAC")
+            OutputCard(output, onOutputChange)
+            EngineCard()
+            Text("ASIO is a trademark and software of Steinberg Media Technologies GmbH.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

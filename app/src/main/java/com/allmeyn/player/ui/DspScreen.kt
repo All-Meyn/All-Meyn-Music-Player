@@ -73,11 +73,11 @@ internal fun openOpraPresets(context: Context): java.io.InputStream =
     runCatching { context.assets.open(OpraPresets.ASSET) }.getOrElse { context.assets.open(OpraPresets.ASSET + ".gz") }
 
 /**
- * The DSP chain: master switch, processor order (drag), and each processor's settings and meters.
- * Changes apply immediately and are saved.
+ * The Restoration Engine: its switch, processor order (drag), each processor's settings and meters,
+ * and Volume / Soft Clip. Changes apply immediately and are saved.
  */
 @Composable
-fun DspScreen(params: DspParams, outputs: OutputMonitor, onChange: ((DspParams) -> DspParams) -> Unit) {
+fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
     var meters by remember { mutableStateOf<DspMeters?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -86,60 +86,6 @@ fun DspScreen(params: DspParams, outputs: OutputMonitor, onChange: ((DspParams) 
         }
     }
     val p = params
-    val context = LocalContext.current
-    val eqStore = remember { EqProfileStore(context.applicationContext) }
-    var savedEqs by remember { mutableStateOf(eqStore.load()) }
-    var eqNotes by remember { mutableStateOf<List<String>>(emptyList()) }
-    var convNotes by remember { mutableStateOf<List<String>>(emptyList()) }
-    val scope = rememberCoroutineScope()
-    // Stored impulse responses nothing uses any more (not the one in use, nor an output's) go.
-    fun pruneResponses() {
-        val keep = outputs.store.irFiles() + DspSettings.live.conv.irFile
-        scope.launch(Dispatchers.IO) { ConvolutionFiles.prune(keep) }
-    }
-    // Any EQ file, from either section (see importEqFile). Files are read and stored off the UI thread.
-    fun importFile(bytes: ByteArray, fileName: String, fromConvolution: Boolean) {
-        scope.launch {
-            val r = withContext(Dispatchers.IO) { importEqFile(bytes, fileName, fromConvolution) }
-            r.change?.let(onChange)
-            r.eqNotes?.let { eqNotes = it }
-            r.convNotes?.let { convNotes = it }
-            if (r.change != null) pruneResponses()
-        }
-    }
-    val currentOutput by outputs.current.collectAsState()
-    var outputsOn by remember { mutableStateOf(outputs.store.enabled) }
-    var remembered by remember { mutableStateOf(outputs.store.outputs()) }
-    LaunchedEffect(currentOutput, outputsOn) { remembered = outputs.store.outputs() }
-    var importingForConvolution by remember { mutableStateOf(false) }
-    val openEq = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        }.orEmpty()
-        val bytes = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { s -> s.readBytes().takeIf { it.size <= WavReader.MAX_BYTES } }
-        }.getOrNull()
-        if (bytes == null) {
-            val msg = listOf("Couldn't open that file (or it's over 32 MB).")
-            if (importingForConvolution) convNotes = msg else eqNotes = msg
-        } else importFile(bytes, name, importingForConvolution)
-    }
-    // The convolution filter's curve (a WAV's response takes a moment: worked out off the UI thread).
-    var convCurve by remember { mutableStateOf<FloatArray?>(null) }
-    LaunchedEffect(p.conv, p.convGainDb) {
-        convCurve = null
-        val f = p.conv
-        convCurve = withContext(Dispatchers.Default) {
-            when (f.kind) {
-                ConvKind.GRAPHIC -> GraphicEqParser.responseDb(f.graphic, EqProfile.plotFrequencies(), p.convGainDb)
-                ConvKind.IMPULSE -> ConvolutionFiles.load(f.irFile)?.responseDb(EqProfile.plotFrequencies(), p.convGainDb)
-                ConvKind.NONE -> null
-            }
-        }
-    }
-    val clipboard = remember { context.getSystemService(ClipboardManager::class.java) }
-    val opraLogo = remember { runCatching { ImageBitmap.imageResource(context.resources, R.drawable.opra_logo) }.getOrNull() }
     val listState = rememberLazyListState()
     // The processor order is the draggable part of the list; everything else is fixed items.
     // Vocal & Detail Restoration is pinned first, so only the others are draggable.
@@ -150,10 +96,11 @@ fun DspScreen(params: DspParams, outputs: OutputMonitor, onChange: ((DspParams) 
         item(key = "master") {
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    SwitchRow("DSP", p.enabled, { v -> onChange { it.copy(enabled = v) } })
+                    SwitchRow("Restoration Engine", p.enabled, { v -> onChange { it.copy(enabled = v) } })
                     Text(
-                        "Processes the music, so it's no longer bit-perfect while on (also through the USB driver). " +
-                            "DSD plays as PCM while the DSP is on. Off = untouched audio again.",
+                        "Restores what mastering and encoding took out: vocal detail, dynamics, bass and impact. " +
+                            "Processes the music, so it's no longer bit-perfect while on (also through the USB driver), " +
+                            "and DSD plays as PCM. Off = untouched audio again. The Headphone EQ has its own switch.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -238,8 +185,102 @@ fun DspScreen(params: DspParams, outputs: OutputMonitor, onChange: ((DspParams) 
                 }
             }
         }
+        item(key = "output") {
+            Section("Output", on = p.enabled) {
+                LabeledSlider("Volume", "${signed(p.volumeDb)} dB", p.volumeDb, -40f..10f, 0.5f) { v -> onChange { it.copy(volumeDb = v) } }
+                SwitchRow("Soft Clip (peaks never exceed 0 dBFS)", p.softClip, { v -> onChange { it.copy(softClip = v) } })
+                val peak = meters?.outputPeak ?: 0f
+                val peakDb = if (peak > 0f) 20 * log10(peak) else -100f
+                Text(
+                    if (meters == null) "Output peak: —" else "Output peak: %.1f dBFS".format(peakDb) + if (peak > 1f) "  OVER" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (peak > 1f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        item(key = "reset") {
+            // Resets the Restoration Engine only; the EQs keep their settings.
+            OutlinedButton(onClick = {
+                onChange { DspParams(enabled = it.enabled, eqOn = it.eqOn, eq = it.eq, convOn = it.convOn, conv = it.conv, convGainDb = it.convGainDb) }
+            }, glass = AppGlass.regular) { Text("Reset to defaults") }
+        }
+    }
+}
+
+/**
+ * Headphone EQ: which output the EQ follows, the parametric Headphone EQ (OPRA presets, imports) and
+ * the Convolution EQ. Each has its own switch, independent of the Restoration Engine.
+ */
+@Composable
+fun HeadphoneEqScreen(params: DspParams, outputs: OutputMonitor, onChange: ((DspParams) -> DspParams) -> Unit) {
+    val p = params
+    val context = LocalContext.current
+    val eqStore = remember { EqProfileStore(context.applicationContext) }
+    var savedEqs by remember { mutableStateOf(eqStore.load()) }
+    var eqNotes by remember { mutableStateOf<List<String>>(emptyList()) }
+    var convNotes by remember { mutableStateOf<List<String>>(emptyList()) }
+    val scope = rememberCoroutineScope()
+    // Stored impulse responses nothing uses any more (not the one in use, nor an output's) go.
+    fun pruneResponses() {
+        val keep = outputs.store.irFiles() + DspSettings.live.conv.irFile
+        scope.launch(Dispatchers.IO) { ConvolutionFiles.prune(keep) }
+    }
+    // Any EQ file, from either section (see importEqFile). Files are read and stored off the UI thread.
+    fun importFile(bytes: ByteArray, fileName: String, fromConvolution: Boolean) {
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { importEqFile(bytes, fileName, fromConvolution) }
+            r.change?.let(onChange)
+            r.eqNotes?.let { eqNotes = it }
+            r.convNotes?.let { convNotes = it }
+            if (r.change != null) pruneResponses()
+        }
+    }
+    val currentOutput by outputs.current.collectAsState()
+    var outputsOn by remember { mutableStateOf(outputs.store.enabled) }
+    var remembered by remember { mutableStateOf(outputs.store.outputs()) }
+    LaunchedEffect(currentOutput, outputsOn) { remembered = outputs.store.outputs() }
+    var importingForConvolution by remember { mutableStateOf(false) }
+    val openEq = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }.orEmpty()
+        val bytes = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { s -> s.readBytes().takeIf { it.size <= WavReader.MAX_BYTES } }
+        }.getOrNull()
+        if (bytes == null) {
+            val msg = listOf("Couldn't open that file (or it's over 32 MB).")
+            if (importingForConvolution) convNotes = msg else eqNotes = msg
+        } else importFile(bytes, name, importingForConvolution)
+    }
+    // The convolution filter's curve (a WAV's response takes a moment: worked out off the UI thread).
+    var convCurve by remember { mutableStateOf<FloatArray?>(null) }
+    LaunchedEffect(p.conv, p.convGainDb) {
+        convCurve = null
+        val f = p.conv
+        convCurve = withContext(Dispatchers.Default) {
+            when (f.kind) {
+                ConvKind.GRAPHIC -> GraphicEqParser.responseDb(f.graphic, EqProfile.plotFrequencies(), p.convGainDb)
+                ConvKind.IMPULSE -> ConvolutionFiles.load(f.irFile)?.responseDb(EqProfile.plotFrequencies(), p.convGainDb)
+                ConvKind.NONE -> null
+            }
+        }
+    }
+    val clipboard = remember { context.getSystemService(ClipboardManager::class.java) }
+    val opraLogo = remember { runCatching { ImageBitmap.imageResource(context.resources, R.drawable.opra_logo) }.getOrNull() }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = belowBars(16.dp, 16.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(key = "about") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Text(
+                    "Corrects your headphones' frequency response. Works on its own, with or without the Restoration Engine. " +
+                        "While an EQ is on the music isn't bit-perfect, and DSD plays as PCM.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp),
+                )
+            }
+        }
         item(key = "outputs") {
-            Section("Per output", on = p.enabled && outputsOn) {
+            Section("Per output", on = outputsOn) {
                 OutputEqSection(
                     enabled = outputsOn, current = currentOutput, remembered = remembered,
                     onEnabled = { v -> outputs.setEnabled(v); outputsOn = v; remembered = outputs.store.outputs() },
@@ -248,7 +289,7 @@ fun DspScreen(params: DspParams, outputs: OutputMonitor, onChange: ((DspParams) 
             }
         }
         item(key = "eq") {
-            Section("Headphone EQ", on = p.enabled && p.eqActive) {
+            Section("Headphone EQ", on = p.eqActive) {
                 HeadphoneEqEditor(
                     on = p.eqOn, profile = p.eq, notes = eqNotes, saved = savedEqs,
                     onOn = { v -> onChange { it.copy(eqOn = v) } },
@@ -270,7 +311,7 @@ fun DspScreen(params: DspParams, outputs: OutputMonitor, onChange: ((DspParams) 
             }
         }
         item(key = "conv") {
-            Section("Convolution EQ", on = p.enabled && p.convActive) {
+            Section("Convolution EQ", on = p.convActive) {
                 ConvolutionEqEditor(
                     on = p.convOn, filter = p.conv, gainDb = p.convGainDb, curveDb = convCurve, notes = convNotes,
                     onOn = { v -> onChange { it.copy(convOn = v) } },
@@ -287,22 +328,6 @@ fun DspScreen(params: DspParams, outputs: OutputMonitor, onChange: ((DspParams) 
                     },
                 )
             }
-        }
-        item(key = "output") {
-            Section("Output", on = p.enabled) {
-                LabeledSlider("Volume", "${signed(p.volumeDb)} dB", p.volumeDb, -40f..10f, 0.5f) { v -> onChange { it.copy(volumeDb = v) } }
-                SwitchRow("Soft Clip (peaks never exceed 0 dBFS)", p.softClip, { v -> onChange { it.copy(softClip = v) } })
-                val peak = meters?.outputPeak ?: 0f
-                val peakDb = if (peak > 0f) 20 * log10(peak) else -100f
-                Text(
-                    if (meters == null) "Output peak: —" else "Output peak: %.1f dBFS".format(peakDb) + if (peak > 1f) "  OVER" else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (peak > 1f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-        item(key = "reset") {
-            OutlinedButton(onClick = { onChange { DspParams(enabled = it.enabled) } }, glass = AppGlass.regular) { Text("Reset to defaults") }
         }
     }
 }

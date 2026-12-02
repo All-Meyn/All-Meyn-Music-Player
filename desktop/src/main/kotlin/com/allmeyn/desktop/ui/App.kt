@@ -67,8 +67,8 @@ import kotlinx.coroutines.launch
 
 private val SECTIONS = listOf(
     "Albums" to Route.Albums, "Artists" to Route.Artists, "Songs" to Route.Songs,
-    "Folders" to Route.Folders(), "Playlists" to Route.Playlists, "Queue" to Route.Queue, "DSP" to Route.Dsp,
-    "Settings" to Route.Settings,
+    "Folders" to Route.Folders(), "Playlists" to Route.Playlists, "Queue" to Route.Queue,
+    "Restoration Engine" to Route.Dsp, "Headphone EQ" to Route.Eq, "DAC" to Route.Dac, "Settings" to Route.Settings,
 )
 
 /** The whole window: sidebar (search, sections), the current screen, and the player bar. */
@@ -232,7 +232,7 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 val view = library.view
                 val route = stack.last()
-                val needsMusic = route !is Route.Settings && route !is Route.Queue && route !is Route.Dsp && route !is Route.NowPlaying &&
+                val needsMusic = route !is Route.Settings && route !is Route.Queue && route !is Route.Dsp && route !is Route.Eq && route !is Route.Dac && route !is Route.NowPlaying &&
                     route !is Route.Playlists && route !is Route.PlaylistPage
                 when {
                     query.isNotBlank() -> SearchResults(
@@ -254,16 +254,17 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
                         is Route.PlaylistPage -> library.playlists.all.firstOrNull { it.id == route.id }
                             ?.let { PlaylistPage(it, library.playlists, view, player, onBack = ::back) } ?: Missing(::back)
                         Route.NowPlaying -> NowPlayingScreen(player, replayGain, output, onBack = { if (stack.size > 1) back() else go(Route.Albums) })
-                        Route.Dsp -> DspScreen(dsp, outputEqs, currentOutput) { change -> setDsp(change(dsp)) }
+                        Route.Dsp -> DspScreen(dsp) { change -> setDsp(change(dsp)) }
+                        Route.Eq -> HeadphoneEqScreen(dsp, outputEqs, currentOutput) { change -> setDsp(change(dsp)) }
+                        Route.Dac -> DacScreen(output) { new ->
+                            output = new
+                            new.save()
+                            new.apply()
+                            replayGain.apply(new)  // on for shared, off for bit-perfect outputs
+                            player.reopen()  // hear the change now, from the same spot
+                        }
                         Route.Settings -> SettingsScreen(
                             library, output,
-                            onOutputChange = { new ->
-                                output = new
-                                new.save()
-                                new.apply()
-                                replayGain.apply(new)  // on for shared, off for bit-perfect outputs
-                                player.reopen()  // hear the change now, from the same spot
-                            },
                             replayGain = replayGain,
                             backdrop = backdrop,
                             glassFrost = GlassFrost.level,

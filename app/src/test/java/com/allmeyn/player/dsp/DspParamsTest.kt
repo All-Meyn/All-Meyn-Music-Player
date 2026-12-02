@@ -44,7 +44,7 @@ class DspParamsTest {
     }
 
     @Test fun nativeLayout() {
-        val p = DspParams(companderOn = true, expansionPercent = -20f, transitionDb = -25f, hfTransitionDb = 2f,
+        val p = DspParams(enabled = true, companderOn = true, expansionPercent = -20f, transitionDb = -25f, hfTransitionDb = 2f,
             bassOn = false, bassPercent = 40f, bassTransitionDb = -18f, impactOn = true, impactPercent = 75f,
             impactReleaseMs = 300f, volumeDb = -2f, softClip = true,
             vocalOn = true, presencePercent = 60f, detailPercent = 30f, airPercent = 10f,
@@ -52,6 +52,39 @@ class DspParamsTest {
         // The 16 processor values, then the headphone EQ (off, 0 dB preamp, no filters).
         assertArrayEquals(floatArrayOf(1f, -20f, -25f, 2f, 0f, 40f, -18f, 1f, 75f, 300f, -2f, 1f, 1f, 60f, 30f, 10f, 0f, 0f, 0f, 0f), p.toNativeValues(), 0f)
         assertArrayEquals(intArrayOf(3, 1, 2, 0), p.toNativeOrder())
+    }
+
+    // The Restoration Engine's switch goes into the values: with it off, its processors, Volume
+    // and Soft Clip are sent as off (the engines have no master switch of their own).
+    @Test fun restorationSwitchGatesItsProcessorsOnly() {
+        val on = DspParams(enabled = true, companderOn = true, bassOn = true, impactOn = true, vocalOn = true, volumeDb = -2f, softClip = true)
+        val off = on.copy(enabled = false).toNativeValues()
+        for (i in listOf(0, 4, 7, 10, 11, 12)) assertEquals("value $i", 0f, off[i])
+        assertEquals(-20f, off[2])  // settings themselves are kept
+        assertEquals(1f, on.toNativeValues()[0])
+        assertEquals(-2f, on.toNativeValues()[10])
+    }
+
+    // The EQs work without the Restoration Engine.
+    @Test fun eqWorksWithTheEngineOff() {
+        val eq = EqProfile("x", 0f, listOf(EqBand(EqFilterType.PEAK, 1000f, 3f, 1f)))
+        val p = DspParams(enabled = false, eqOn = true, eq = eq)
+        assertTrue(p.processes)
+        assertFalse(p.restorationActive)
+        assertEquals(1f, p.toNativeValues()[16])
+        assertTrue(DspParams(enabled = false, convOn = true, conv = ConvolutionFilter(ConvKind.GRAPHIC, "g", graphic = listOf(GraphicPoint(20f, 0f), GraphicPoint(2e4f, 1f)))).processes)
+        assertFalse(DspParams(enabled = false, eqOn = true).processes)  // on, but nothing to do
+    }
+
+    // Settings saved when one master switch gated everything: nothing that was silent starts playing.
+    @Test fun migrationFromTheSharedMaster() {
+        val eq = EqProfile("x", 0f, listOf(EqBand(EqFilterType.PEAK, 1000f, 3f, 1f)))
+        val wasOff = DspParams(enabled = false, eqOn = true, eq = eq, convOn = true)
+        assertFalse(wasOff.fromSharedMaster().eqOn)
+        assertFalse(wasOff.fromSharedMaster().convOn)
+        assertEquals(eq, wasOff.fromSharedMaster().eq)  // the EQ itself is kept
+        val wasOn = wasOff.copy(enabled = true)
+        assertEquals(wasOn, wasOn.fromSharedMaster())
     }
 
     @Test fun ratioLabel() {

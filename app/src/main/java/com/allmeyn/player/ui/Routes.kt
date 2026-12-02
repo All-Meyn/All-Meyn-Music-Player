@@ -13,7 +13,10 @@ internal sealed interface Route {
     data object NowPlayingRoute : Route
     data object QueueRoute : Route
     data object SearchRoute : Route
+    /** The Restoration Engine ("dsp" in saved stacks, from when it was called DSP). */
     data object DspRoute : Route
+    data object EqRoute : Route
+    data object DacRoute : Route
     data object SettingsRoute : Route
 }
 
@@ -27,6 +30,8 @@ internal fun Route.encode(): String = when (this) {
     Route.QueueRoute -> "queue:"
     Route.SearchRoute -> "search:"
     Route.DspRoute -> "dsp:"
+    Route.EqRoute -> "eq:"
+    Route.DacRoute -> "dac:"
     Route.SettingsRoute -> "settings:"
 }
 
@@ -43,6 +48,8 @@ internal fun decodeRoute(s: String): Route? {
         "queue" -> Route.QueueRoute
         "search" -> Route.SearchRoute
         "dsp" -> Route.DspRoute
+        "eq" -> Route.EqRoute
+        "dac" -> Route.DacRoute
         "settings" -> Route.SettingsRoute
         else -> null
     }

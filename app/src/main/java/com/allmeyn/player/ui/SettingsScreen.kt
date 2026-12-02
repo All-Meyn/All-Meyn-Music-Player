@@ -50,7 +50,7 @@ import com.allmeyn.player.playback.ReplayGain
 import com.allmeyn.player.usb.UsbAudioDriver
 import kotlin.math.roundToInt
 
-/** Music folders, the USB driver and its diagnostics, and the plugin tap. */
+/** Music folders, links to the sound screens, playback, appearance and the plugin tap. */
 @UnstableApi
 @Composable
 fun SettingsScreen(
@@ -59,23 +59,18 @@ fun SettingsScreen(
     onAddFolder: () -> Unit,
     onRemoveFolder: (Uri) -> Unit,
     onRescan: () -> Unit,
-    driver: UsbAudioDriver.State,
-    driverStatus: String,
-    androidDac: DacStatus,
-    onDriver: (Boolean) -> Unit,
-    onDacVolume: (Int) -> Unit,
-    onNativeDsd: (Boolean) -> Unit,
-    onAutoForDsd: (Boolean) -> Unit,
     replayGain: ReplayGain.Mode,
     onReplayGain: (ReplayGain.Mode) -> Unit,
     backdropStrength: Int,
     onBackdropStrength: (Int) -> Unit,
     glassFrost: Int,
     onGlassFrost: (Int) -> Unit,
-    dspOn: Boolean,
+    restorationOn: Boolean,
+    eqOn: Boolean,
+    dacLabel: String,
     onOpenDsp: () -> Unit,
-    onProbe: ((String) -> Unit) -> Unit,
-    onTone: (Int, Int) -> Unit,
+    onOpenEq: () -> Unit,
+    onOpenDac: () -> Unit,
     pluginName: String,
     pluginFormat: String,
     decoderLabel: String?,
@@ -105,18 +100,13 @@ fun SettingsScreen(
             )
         }
 
-        // ---- Output
+        // ---- Sound (each opens its own screen)
+        Section("Sound") {
+            OpenRow("Restoration Engine", if (restorationOn) "On: vocal & detail, dynamics, bass and impact restoration" else "Off (bit-perfect)", onOpenDsp)
+            OpenRow("Headphone EQ", if (eqOn) "On" else "Off", onOpenEq)
+            OpenRow("DAC", dacLabel, onOpenDac)
+        }
         Section("Playback") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("DSP", fontWeight = FontWeight.Medium)
-                    Text(
-                        if (dspOn) "On: compressor/expander, bass, impact and vocal restoration" else "Off (bit-perfect)",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                OutlinedButton(onClick = onOpenDsp, glass = AppGlass.regular) { Text("Open") }
-            }
             Text("ReplayGain", fontWeight = FontWeight.Medium)
             Text(
                 "Evens out loudness between songs using their ReplayGain tags (only turns down). " +
@@ -152,6 +142,42 @@ fun SettingsScreen(
             )
             GlassFrostSetting(glassFrost, onGlassFrost)
         }
+
+        // ---- Plugin
+        Section("Plugin capture · $pluginName") {
+            Text(pluginFormat, style = MaterialTheme.typography.bodySmall)
+            decoderLabel?.let { Text("Decoder: $it", style = MaterialTheme.typography.bodySmall) }
+            Spacer(Modifier.height(4.dp))
+            LinearProgressIndicator(progress = { peak }, modifier = Modifier.fillMaxWidth())
+        }
+
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(ImageVector.vectorResource(R.drawable.ic_brand_mark), null, Modifier.size(48.dp), tint = BrandCopper)
+            Text("All-Meyn Player ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.tagline), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** The DAC: what plays where, the bit-perfect USB driver, DSD, the DAC's volume, and USB diagnostics. */
+@UnstableApi
+@Composable
+fun DacScreen(
+    driver: UsbAudioDriver.State,
+    driverStatus: String,
+    androidDac: DacStatus,
+    onDriver: (Boolean) -> Unit,
+    onDacVolume: (Int) -> Unit,
+    onNativeDsd: (Boolean) -> Unit,
+    onAutoForDsd: (Boolean) -> Unit,
+    onProbe: ((String) -> Unit) -> Unit,
+    onTone: (Int, Int) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(bottom = LocalBottomBarPadding.current).padding(horizontal = sideInset()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Section("Output") {
             if (driver.active) {
                 Text("${driver.deviceName ?: "USB DAC"} · All-Meyn USB driver", fontWeight = FontWeight.Medium)
@@ -210,7 +236,6 @@ fun SettingsScreen(
             }
         }
 
-        // ---- Diagnostics
         Section("USB diagnostics") {
             var probe by rememberSaveable { mutableStateOf("") }
             if (driverStatus.isNotEmpty()) {
@@ -229,20 +254,18 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
 
-        // ---- Plugin
-        Section("Plugin capture · $pluginName") {
-            Text(pluginFormat, style = MaterialTheme.typography.bodySmall)
-            decoderLabel?.let { Text("Decoder: $it", style = MaterialTheme.typography.bodySmall) }
-            Spacer(Modifier.height(4.dp))
-            LinearProgressIndicator(progress = { peak }, modifier = Modifier.fillMaxWidth())
+/** A setting that opens its own screen: name, state, Open. */
+@Composable
+private fun OpenRow(title: String, detail: String, onOpen: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            Text(detail, style = MaterialTheme.typography.bodySmall)
         }
-
-        Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(ImageVector.vectorResource(R.drawable.ic_brand_mark), null, Modifier.size(48.dp), tint = BrandCopper)
-            Text("All-Meyn Player ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium)
-            Text(stringResource(R.string.tagline), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        OutlinedButton(onClick = onOpen, glass = AppGlass.regular) { Text("Open") }
     }
 }
 

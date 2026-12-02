@@ -23,6 +23,6 @@ task; CI's desktop path filter lists those files.
 
 What's in it: WASAPI shared and exclusive (bit-perfect PCM, DoP) and ASIO (bit-perfect PCM, native
 DSD, each driver's control panel); gapless playback; library, search, queue, playlists, shuffle and
-repeat, ReplayGain; the Android DSP chain, Headphone EQ (parametric + OPRA presets), Convolution EQ
-and EQ per output; DAC volume; media keys and shortcuts; Liquid Glass with a light theme that
+repeat, ReplayGain; the Restoration Engine (the Android DSP chain), Headphone EQ (parametric + OPRA
+presets, Convolution EQ, EQ per output; its own switch) and a DAC screen for the outputs; DAC volume; media keys and shortcuts; Liquid Glass with a light theme that
 follows Windows; MSI installer, versioned from `version.txt` (see the root README for releases).

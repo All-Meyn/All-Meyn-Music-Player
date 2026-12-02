@@ -56,7 +56,14 @@ object DspSettings {
             ),
             order = p.getString("order", null)?.split(',')
                 ?.mapNotNull { name -> DspProcessor.entries.firstOrNull { it.name == name } } ?: d.order,
-        ).sanitized()
+        ).sanitized().let { loaded ->
+            // Saved before the EQs had their own switch: keep what was heard (see fromSharedMaster).
+            if (p.contains("enabled") && !p.contains(EQ_INDEPENDENT)) {
+                loaded.fromSharedMaster().also { m ->
+                    p.edit().putBoolean("eqOn", m.eqOn).putBoolean("convOn", m.convOn).putBoolean(EQ_INDEPENDENT, true).apply()
+                }
+            } else loaded
+        }
         version++
     }
 
@@ -68,6 +75,7 @@ object DspSettings {
         version++
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("enabled", new.enabled)
+            .putBoolean(EQ_INDEPENDENT, true)
             .putBoolean("companderOn", new.companderOn)
             .putFloat("expansionPercent", new.expansionPercent)
             .putFloat("transitionDb", new.transitionDb)

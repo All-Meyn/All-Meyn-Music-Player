@@ -310,7 +310,9 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             Route.NowPlayingRoute -> "Now playing"
                             Route.QueueRoute -> "Queue"
                             Route.SearchRoute -> "Search"
-                            Route.DspRoute -> "DSP"
+                            Route.DspRoute -> "Restoration Engine"
+                            Route.EqRoute -> "Headphone EQ"
+                            Route.DacRoute -> "DAC"
                             Route.SettingsRoute -> "Settings"
                             null -> "All-Meyn"
                         },
@@ -332,7 +334,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                         }
                         if (top == Route.NowPlayingRoute) {
                             IconButton(onClick = { stack.add(Route.DspRoute) }) {
-                                Icon(PlayerIcons.Tune, "DSP", tint = if (dspParams.processes) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                                Icon(PlayerIcons.Tune, "Restoration Engine", tint = if (dspParams.restorationActive) MaterialTheme.colorScheme.primary else LocalContentColor.current)
                             }
                             IconButton(onClick = { stack.add(Route.QueueRoute) }) { Icon(PlayerIcons.Queue, "Queue") }
                         }
@@ -431,16 +433,15 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             onOpenArtist = { stack.add(Route.ArtistRoute(it.name)) },
                         )
                         Route.NowPlayingRoute -> NowPlaying(player, sourceLabel, peak, driver, route, gainLabel, dspParams.processes, app.usbDriver::setVolumeStep)
-                        Route.DspRoute -> DspScreen(dspParams, app.outputs) { change ->
+                        Route.DspRoute -> DspScreen(dspParams) { change ->
                             DspSettings.update(app, change)
                             dspParams = DspSettings.live
                         }
-                        Route.SettingsRoute -> SettingsScreen(
-                            library = library,
-                            folderLabel = app.library::folderLabel,
-                            onAddFolder = addFolder,
-                            onRemoveFolder = app.library::removeFolder,
-                            onRescan = app.library::rescan,
+                        Route.EqRoute -> HeadphoneEqScreen(dspParams, app.outputs) { change ->
+                            DspSettings.update(app, change)
+                            dspParams = DspSettings.live
+                        }
+                        Route.DacRoute -> DacScreen(
                             driver = driver,
                             driverStatus = driverStatus,
                             androidDac = androidDac,
@@ -448,16 +449,27 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             onDacVolume = app.usbDriver::setVolumeStep,
                             onNativeDsd = { app.usbDriver.nativeDsdEnabled = it },
                             onAutoForDsd = { app.usbDriver.autoEnableForDsd = it },
+                            onProbe = { cb -> app.usbDriver.probe(cb) },
+                            onTone = { rate, bits -> player.pause(); app.usbDriver.startTone(rate, bits) {} },
+                        )
+                        Route.SettingsRoute -> SettingsScreen(
+                            library = library,
+                            folderLabel = app.library::folderLabel,
+                            onAddFolder = addFolder,
+                            onRemoveFolder = app.library::removeFolder,
+                            onRescan = app.library::rescan,
                             replayGain = replayGainMode,
                             onReplayGain = { replayGainMode = it; ReplayGain.setMode(app, it) },
                             backdropStrength = backdropStrength,
                             onBackdropStrength = { backdropStrength = it; BackdropSettings.setStrength(app, it) },
                             glassFrost = GlassFrost.level,
                             onGlassFrost = { GlassFrost.level = it; BackdropSettings.setFrost(app, it) },
-                            dspOn = dspParams.processes,
+                            restorationOn = dspParams.restorationActive,
+                            eqOn = dspParams.eqActive || dspParams.convActive,
+                            dacLabel = if (driver.active) "${driver.deviceName ?: "USB DAC"} · All-Meyn USB driver" else (androidDac.deviceName ?: "Phone output"),
                             onOpenDsp = { stack.add(Route.DspRoute) },
-                            onProbe = { cb -> app.usbDriver.probe(cb) },
-                            onTone = { rate, bits -> player.pause(); app.usbDriver.startTone(rate, bits) {} },
+                            onOpenEq = { stack.add(Route.EqRoute) },
+                            onOpenDac = { stack.add(Route.DacRoute) },
                             pluginName = app.levelMeter.name,
                             pluginFormat = pluginFormat,
                             decoderLabel = decoderLabel,
