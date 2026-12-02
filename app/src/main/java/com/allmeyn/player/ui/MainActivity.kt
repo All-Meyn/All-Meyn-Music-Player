@@ -338,11 +338,6 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             IconButton(onClick = { stack.add(Route.SearchRoute) }) { Icon(Icons.Filled.Search, "Search") }
                         }
                         if (top == Route.NowPlayingRoute) {
-                            // Same as the mini player's mark: tap = on/off, hold 1 s = its settings.
-                            RestorationEngineButton(
-                                ImageVector.vectorResource(R.drawable.ic_restoration_engine), dspParams.enabled,
-                                onToggle = toggleRestoration, onOpen = openRestoration,
-                            )
                             IconButton(onClick = { stack.add(Route.QueueRoute) }) { Icon(PlayerIcons.Queue, "Queue") }
                         }
                         IconButton(onClick = { stack.add(Route.SettingsRoute) }) { Icon(Icons.Filled.Settings, "Settings") }
@@ -439,7 +434,13 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             onOpenAlbum = { stack.add(Route.AlbumRoute(it.key)) },
                             onOpenArtist = { stack.add(Route.ArtistRoute(it.name)) },
                         )
-                        Route.NowPlayingRoute -> NowPlaying(player, sourceLabel, peak, driver, route, gainLabel, dspParams.processes, app.usbDriver::setVolumeStep)
+                        Route.NowPlayingRoute -> NowPlaying(player, sourceLabel, peak, driver, route, gainLabel, dspParams.processes, app.usbDriver::setVolumeStep) {
+                            // Beside shuffle, as on the mini player: tap = on/off, hold 1 s = its settings.
+                            RestorationEngineButton(
+                                ImageVector.vectorResource(R.drawable.ic_restoration_engine), dspParams.enabled,
+                                onToggle = toggleRestoration, onOpen = openRestoration,
+                            )
+                        }
                         Route.DspRoute -> DspScreen(dspParams) { change ->
                             DspSettings.update(app, change)
                             dspParams = DspSettings.live

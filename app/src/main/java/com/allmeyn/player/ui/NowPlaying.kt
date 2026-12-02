@@ -49,9 +49,10 @@ fun NowPlaying(
     gainLabel: String?,
     dspOn: Boolean,
     onDacVolume: (Int) -> Unit,
+    restorationButton: @Composable () -> Unit,
 ) {
     val details: @Composable () -> Unit = {
-        NowPlayingDetails(player, sourceLabel, peak, driver, driverRoute, gainLabel, dspOn, onDacVolume)
+        NowPlayingDetails(player, sourceLabel, peak, driver, driverRoute, gainLabel, dspOn, onDacVolume, restorationButton)
     }
     val wide = LocalWindowSize.current.wide
     BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = LocalBottomBarPadding.current)) {
@@ -88,6 +89,7 @@ private fun NowPlayingDetails(
     gainLabel: String?,
     dspOn: Boolean,
     onDacVolume: (Int) -> Unit,
+    restorationButton: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
@@ -125,6 +127,7 @@ private fun NowPlayingDetails(
         ) {
             val on = MaterialTheme.colorScheme.primary
             val off = MaterialTheme.colorScheme.onSurfaceVariant
+            restorationButton()
             IconButton(onClick = { player.toggleShuffle() }) {
                 Icon(PlayerIcons.Shuffle, "Shuffle", tint = if (player.shuffle) on else off)
             }
