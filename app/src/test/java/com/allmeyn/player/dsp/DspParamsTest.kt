@@ -18,20 +18,28 @@ class DspParamsTest {
         assertEquals(100f, p.presencePercent)
         assertEquals(0f, p.detailPercent)
         assertEquals(100f, p.airPercent)
-        assertEquals(listOf(DspProcessor.VOCAL, DspProcessor.IMPACT, DspProcessor.COMPANDER, DspProcessor.BASS), p.order)
+        assertEquals(DspParams.CHAIN, p.order)
     }
 
-    // An order saved before Vocal & Detail Restoration existed loads with it first, the rest kept.
-    @Test fun oldSavedOrderGetsVocalFirst() {
-        val p = DspParams(order = listOf(DspProcessor.BASS, DspProcessor.IMPACT, DspProcessor.COMPANDER)).sanitized()
-        assertEquals(listOf(DspProcessor.VOCAL, DspProcessor.BASS, DspProcessor.IMPACT, DspProcessor.COMPANDER), p.order)
+    // The chain runs in one fixed order (user's choice): any saved or asked-for order is replaced.
+    @Test fun theChainOrderIsFixed() {
+        val fixed = listOf(DspProcessor.VOCAL, DspProcessor.BASS, DspProcessor.IMPACT, DspProcessor.COMPANDER)
+        assertEquals(fixed, DspParams.CHAIN)
+        assertEquals(fixed, DspParams().order)
+        for (asked in listOf(
+            listOf(DspProcessor.BASS, DspProcessor.IMPACT, DspProcessor.COMPANDER),
+            listOf(DspProcessor.COMPANDER, DspProcessor.VOCAL, DspProcessor.IMPACT, DspProcessor.BASS),
+            emptyList(),
+        )) assertEquals(fixed, DspParams(order = asked).sanitized().order)
+        assertArrayEquals(intArrayOf(3, 1, 2, 0), DspParams().sanitized().toNativeOrder())
     }
 
-    // Vocal & Detail Restoration is always first, whatever order is asked for.
-    @Test fun vocalAlwaysFirst() {
-        val p = DspParams(order = listOf(DspProcessor.COMPANDER, DspProcessor.VOCAL, DspProcessor.IMPACT, DspProcessor.BASS)).sanitized()
-        assertEquals(listOf(DspProcessor.VOCAL, DspProcessor.COMPANDER, DspProcessor.IMPACT, DspProcessor.BASS), p.order)
-        assertEquals(DspProcessor.VOCAL, DspParams().order.first())
+    // Settings → Sound lists what's actually on, in chain order.
+    @Test fun processorsOn() {
+        assertEquals(listOf(DspProcessor.COMPANDER), DspParams(companderOn = true).processorsOn)
+        assertEquals(listOf(DspProcessor.VOCAL, DspProcessor.IMPACT, DspProcessor.COMPANDER),
+            DspParams(companderOn = true, impactOn = true, vocalOn = true).processorsOn)
+        assertEquals(emptyList<DspProcessor>(), DspParams(companderOn = false).processorsOn)
     }
 
     @Test fun processesOnlyWhenOnAndSomethingToDo() {

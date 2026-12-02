@@ -44,15 +44,18 @@ data class DspParams(
     val convOn: Boolean = false,
     val conv: ConvolutionFilter = ConvolutionFilter(),
     val convGainDb: Float = 0f,          // -30..+10
-    val order: List<DspProcessor> = listOf(DspProcessor.VOCAL, DspProcessor.COMPANDER, DspProcessor.BASS, DspProcessor.IMPACT),
+    val order: List<DspProcessor> = CHAIN,
 ) {
-    /**
-     * Clamped to the valid ranges; the order fixed up to contain each processor once, with Vocal &
-     * Detail Restoration always first.
-     */
+    companion object {
+        /**
+         * The Restoration Engine's fixed order (user's choice, 2026-12-02): Vocal & Detail, Bass,
+         * Impact, then Compressor / Expander. It used to be draggable; saved orders are ignored.
+         */
+        val CHAIN = listOf(DspProcessor.VOCAL, DspProcessor.BASS, DspProcessor.IMPACT, DspProcessor.COMPANDER)
+    }
+
+    /** Clamped to the valid ranges, in the fixed [CHAIN] order. */
     fun sanitized(): DspParams {
-        val fixedOrder = listOf(DspProcessor.VOCAL) +
-            (order.distinct() + DspProcessor.entries).distinct().filter { it != DspProcessor.VOCAL }
         return copy(
             expansionPercent = expansionPercent.coerceIn(-50f, 50f),
             transitionDb = transitionDb.coerceIn(-40f, 0f),
@@ -67,8 +70,18 @@ data class DspParams(
             volumeDb = volumeDb.coerceIn(-40f, 10f),
             eq = eq.sanitized(),
             convGainDb = convGainDb.coerceIn(-30f, 10f),
-            order = fixedOrder,
+            order = CHAIN,
         )
+    }
+
+    /** The Restoration Engine's processors that are switched on, in chain order (whether or not the engine is). */
+    val processorsOn: List<DspProcessor> get() = CHAIN.filter {
+        when (it) {
+            DspProcessor.VOCAL -> vocalOn
+            DspProcessor.BASS -> bassOn
+            DspProcessor.IMPACT -> impactOn
+            DspProcessor.COMPANDER -> companderOn
+        }
     }
 
     /** The Restoration Engine changes the audio (on, with a processor, a volume change or Soft Clip). */

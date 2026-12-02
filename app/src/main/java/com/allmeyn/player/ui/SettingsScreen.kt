@@ -65,7 +65,7 @@ fun SettingsScreen(
     onBackdropStrength: (Int) -> Unit,
     glassFrost: Int,
     onGlassFrost: (Int) -> Unit,
-    restorationOn: Boolean,
+    restorationDetail: String,
     eqOn: Boolean,
     dacLabel: String,
     onOpenDsp: () -> Unit,
@@ -102,7 +102,7 @@ fun SettingsScreen(
 
         // ---- Sound (each opens its own screen)
         Section("Sound") {
-            OpenRow("Restoration Engine", if (restorationOn) "On: vocal & detail, dynamics, bass and impact restoration" else "Off (bit-perfect)", onOpenDsp)
+            OpenRow("Restoration Engine", restorationDetail, onOpenDsp)
             OpenRow("Headphone EQ", if (eqOn) "On" else "Off", onOpenEq)
             OpenRow("DAC", dacLabel, onOpenDac)
         }

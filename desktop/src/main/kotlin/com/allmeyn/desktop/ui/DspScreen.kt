@@ -114,21 +114,10 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
 
             Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             Section(null) {
-                ChainRow(1, DspProcessor.VOCAL.label, "Always first", p.vocalOn, p.enabled, { v -> onChange { it.copy(vocalOn = v) } })
-                // The other three: drag the ≡ handle to change the order (as on Android).
-                val movable = p.order.filter { it != DspProcessor.VOCAL }
-                val listState = rememberLazyListState()
-                val reorder = rememberReorderState(movable, listState) { it.name }
-                LazyColumn(Modifier.fillMaxWidth().height(53.dp * movable.size), state = listState, userScrollEnabled = false) {
-                    items(reorder.rows, key = { it.name }) { proc ->
-                        Column(reorderRow(reorder, proc)) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            ChainRow(
-                                reorder.rows.indexOf(proc) + 2, proc.label, null, isOn(p, proc), p.enabled, { v -> onChange { setOn(it, proc, v) } },
-                                handle = { DragHandle(reorder, proc) { from, to -> onChange { moveTo(it, from, to) } } },
-                            )
-                        }
-                    }
+                // A fixed order: Vocal & Detail, Bass, Impact, Compressor / Expander.
+                DspParams.CHAIN.forEachIndexed { i, proc ->
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    ChainRow(i + 1, proc.label, null, isOn(p, proc), p.enabled, { v -> onChange { setOn(it, proc, v) } })
                 }
             }
 
@@ -325,14 +314,6 @@ fun HeadphoneEqScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput
             }
         }
     }
-}
-
-/** Moves the movable processor at [from] to [to] (positions after Vocal, which stays first). */
-internal fun moveTo(p: DspParams, from: Int, to: Int): DspParams {
-    val rest = p.order.filter { it != DspProcessor.VOCAL }.toMutableList()
-    if (from !in rest.indices || to !in rest.indices || from == to) return p
-    rest.add(to, rest.removeAt(from))
-    return p.copy(order = listOf(DspProcessor.VOCAL) + rest)
 }
 
 private fun isOn(p: DspParams, proc: DspProcessor) = when (proc) {

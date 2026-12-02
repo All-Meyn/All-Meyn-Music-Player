@@ -87,10 +87,6 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
     }
     val p = params
     val listState = rememberLazyListState()
-    // The processor order is the draggable part of the list; everything else is fixed items.
-    // Vocal & Detail Restoration is pinned first, so only the others are draggable.
-    val movable = remember(p.order) { p.order.filter { it != DspProcessor.VOCAL } }
-    val reorder = rememberReorderState(movable, listState) { it.name }
 
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = belowBars(16.dp, 16.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "master") {
@@ -107,59 +103,16 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
             }
         }
         item(key = "chainTitle") {
-            Text("Chain (drag to reorder)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         }
-        item(key = "vocalPinned") {
+        // The chain runs in a fixed order: Vocal & Detail, Bass, Impact, Compressor / Expander.
+        itemsIndexed(DspParams.CHAIN, key = { _, proc -> "chain-" + proc.name }) { i, proc ->
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 16.dp, end = 12.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("1", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(24.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(DspProcessor.VOCAL.label, fontWeight = FontWeight.Medium)
-                        Text("Always first", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = p.vocalOn, onCheckedChange = { v -> onChange { it.copy(vocalOn = v) } }, enabled = p.enabled)
-                }
-            }
-        }
-        itemsIndexed(reorder.rows, key = { _, proc -> proc.name }) { i, proc ->
-            PanelCard(reorderRow(reorder, proc).fillMaxWidth()) {
-                Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${i + 2}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(24.dp))
+                    Text("${i + 1}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(24.dp))
                     Text(proc.label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
                     Switch(checked = isOn(p, proc), onCheckedChange = { v -> onChange { setOn(it, proc, v) } }, enabled = p.enabled)
-                    DragHandle(reorder, proc) { from, to ->
-                        onChange { cur ->
-                            val rest = cur.order.filter { it != DspProcessor.VOCAL }.toMutableList().apply { add(to, removeAt(from)) }
-                            cur.copy(order = listOf(DspProcessor.VOCAL) + rest)
-                        }
-                    }
                 }
-            }
-        }
-        item(key = "compander") {
-            Section(DspProcessor.COMPANDER.label, on = p.enabled && p.companderOn) {
-                LabeledSlider(
-                    "Dynamics", "${signed(p.expansionPercent)} % · ${p.ratioLabel}" +
-                        if (p.expansionPercent < 0) " (compress)" else if (p.expansionPercent > 0) " (expand)" else "",
-                    p.expansionPercent, -50f..50f, 1f,
-                ) { v -> onChange { it.copy(expansionPercent = v) } }
-                LabeledSlider("Transition", "${p.transitionDb.roundToInt()} dBFS", p.transitionDb, -40f..0f, 1f) { v -> onChange { it.copy(transitionDb = v) } }
-                LabeledSlider("HF Trim", "${signed(p.hfTransitionDb)} dB", p.hfTransitionDb, -10f..10f, 0.5f) { v -> onChange { it.copy(hfTransitionDb = v) } }
-                BandMeters(meters?.companderDb, -20f, 12f)
-            }
-        }
-        item(key = "bass") {
-            Section(DspProcessor.BASS.label, on = p.enabled && p.bassOn) {
-                LabeledSlider("Amount", p.bassLabel, p.bassPercent, 0f..100f, 1f) { v -> onChange { it.copy(bassPercent = v) } }
-                LabeledSlider("Bass Transition", "${p.bassTransitionDb.roundToInt()} dBFS", p.bassTransitionDb, -40f..0f, 1f) { v -> onChange { it.copy(bassTransitionDb = v) } }
-                GainMeter("Bass", meters?.bassDb ?: 0f, -20f, 12f)
-            }
-        }
-        item(key = "impact") {
-            Section(DspProcessor.IMPACT.label, on = p.enabled && p.impactOn) {
-                LabeledSlider("Impact", p.impactLabel, p.impactPercent, 0f..100f, 1f) { v -> onChange { it.copy(impactPercent = v) } }
-                LabeledSlider("Release", "${p.impactReleaseMs.roundToInt()} ms", p.impactReleaseMs, 25f..1500f, 5f) { v -> onChange { it.copy(impactReleaseMs = v) } }
-                BandMeters(meters?.impactDb, 0f, 12f)
             }
         }
         item(key = "vocal") {
@@ -183,6 +136,32 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
+            }
+        }
+        item(key = "bass") {
+            Section(DspProcessor.BASS.label, on = p.enabled && p.bassOn) {
+                LabeledSlider("Amount", p.bassLabel, p.bassPercent, 0f..100f, 1f) { v -> onChange { it.copy(bassPercent = v) } }
+                LabeledSlider("Bass Transition", "${p.bassTransitionDb.roundToInt()} dBFS", p.bassTransitionDb, -40f..0f, 1f) { v -> onChange { it.copy(bassTransitionDb = v) } }
+                GainMeter("Bass", meters?.bassDb ?: 0f, -20f, 12f)
+            }
+        }
+        item(key = "impact") {
+            Section(DspProcessor.IMPACT.label, on = p.enabled && p.impactOn) {
+                LabeledSlider("Impact", p.impactLabel, p.impactPercent, 0f..100f, 1f) { v -> onChange { it.copy(impactPercent = v) } }
+                LabeledSlider("Release", "${p.impactReleaseMs.roundToInt()} ms", p.impactReleaseMs, 25f..1500f, 5f) { v -> onChange { it.copy(impactReleaseMs = v) } }
+                BandMeters(meters?.impactDb, 0f, 12f)
+            }
+        }
+        item(key = "compander") {
+            Section(DspProcessor.COMPANDER.label, on = p.enabled && p.companderOn) {
+                LabeledSlider(
+                    "Dynamics", "${signed(p.expansionPercent)} % · ${p.ratioLabel}" +
+                        if (p.expansionPercent < 0) " (compress)" else if (p.expansionPercent > 0) " (expand)" else "",
+                    p.expansionPercent, -50f..50f, 1f,
+                ) { v -> onChange { it.copy(expansionPercent = v) } }
+                LabeledSlider("Transition", "${p.transitionDb.roundToInt()} dBFS", p.transitionDb, -40f..0f, 1f) { v -> onChange { it.copy(transitionDb = v) } }
+                LabeledSlider("HF Trim", "${signed(p.hfTransitionDb)} dB", p.hfTransitionDb, -10f..10f, 0.5f) { v -> onChange { it.copy(hfTransitionDb = v) } }
+                BandMeters(meters?.companderDb, -20f, 12f)
             }
         }
         item(key = "output") {

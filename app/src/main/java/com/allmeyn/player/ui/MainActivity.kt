@@ -41,7 +41,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -339,9 +338,11 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             IconButton(onClick = { stack.add(Route.SearchRoute) }) { Icon(Icons.Filled.Search, "Search") }
                         }
                         if (top == Route.NowPlayingRoute) {
-                            IconButton(onClick = { stack.add(Route.DspRoute) }) {
-                                Icon(PlayerIcons.Tune, "Restoration Engine", tint = if (dspParams.restorationActive) MaterialTheme.colorScheme.primary else LocalContentColor.current)
-                            }
+                            // Same as the mini player's mark: tap = on/off, hold 2 s = its settings.
+                            RestorationEngineButton(
+                                ImageVector.vectorResource(R.drawable.ic_restoration_engine), dspParams.enabled,
+                                onToggle = toggleRestoration, onOpen = openRestoration,
+                            )
                             IconButton(onClick = { stack.add(Route.QueueRoute) }) { Icon(PlayerIcons.Queue, "Queue") }
                         }
                         IconButton(onClick = { stack.add(Route.SettingsRoute) }) { Icon(Icons.Filled.Settings, "Settings") }
@@ -470,7 +471,11 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             onBackdropStrength = { backdropStrength = it; BackdropSettings.setStrength(app, it) },
                             glassFrost = GlassFrost.level,
                             onGlassFrost = { GlassFrost.level = it; BackdropSettings.setFrost(app, it) },
-                            restorationOn = dspParams.restorationActive,
+                            restorationDetail = when {
+                                !dspParams.enabled -> "Off"
+                                dspParams.processorsOn.isEmpty() -> "On, but no processor is switched on"
+                                else -> "On: " + dspParams.processorsOn.joinToString(", ") { it.label }
+                            },
                             eqOn = dspParams.eqActive || dspParams.convActive,
                             dacLabel = if (driver.active) "${driver.deviceName ?: "USB DAC"} · All-Meyn USB driver" else (androidDac.deviceName ?: "Phone output"),
                             onOpenDsp = { stack.add(Route.DspRoute) },
