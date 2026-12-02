@@ -388,7 +388,7 @@ fun PlayerBar(
                 }
                 VolumeControl(output, sliderWidth = 130.dp)
             }
-            // Click: Restoration Engine on/off; hold 2 s: its settings.
+            // Click: Restoration Engine on/off; hold 1 s: its settings.
             RestorationEngineButton(RestorationMark.vector, restorationOn, onToggle = onToggleRestoration, onOpen = onOpenRestoration)
             IconButton(onClick = onOpenQueue) { ControlGlyph(ControlIcon.QUEUE, MaterialTheme.colorScheme.onSurfaceVariant, 18.dp) }
         }

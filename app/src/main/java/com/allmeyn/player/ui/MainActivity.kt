@@ -338,7 +338,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             IconButton(onClick = { stack.add(Route.SearchRoute) }) { Icon(Icons.Filled.Search, "Search") }
                         }
                         if (top == Route.NowPlayingRoute) {
-                            // Same as the mini player's mark: tap = on/off, hold 2 s = its settings.
+                            // Same as the mini player's mark: tap = on/off, hold 1 s = its settings.
                             RestorationEngineButton(
                                 ImageVector.vectorResource(R.drawable.ic_restoration_engine), dspParams.enabled,
                                 onToggle = toggleRestoration, onOpen = openRestoration,
@@ -534,7 +534,7 @@ private fun MiniPlayer(
                     Text(player.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                     Text(player.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 }
-                // Tap: Restoration Engine on/off; hold 2 s: its settings.
+                // Tap: Restoration Engine on/off; hold 1 s: its settings.
                 RestorationEngineButton(
                     ImageVector.vectorResource(R.drawable.ic_restoration_engine), restorationOn,
                     onToggle = onToggleRestoration, onOpen = onOpenRestoration,

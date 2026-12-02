@@ -40,11 +40,11 @@ import kotlinx.coroutines.launch
 // Shared by the Android mini player and the Windows player bar (desktop/build.gradle.kts, sharedSources).
 
 /** How long a press must last to open the Restoration Engine instead of switching it. */
-const val RESTORATION_HOLD_MS = 2000L
+const val RESTORATION_HOLD_MS = 1000L
 
 /**
  * The Restoration Engine's mark ([icon], the "RE" + waveform): a tap switches the engine on or off
- * (copper = on), a 2-second hold opens its settings. While held, a ring fills around the mark.
+ * (copper = on), a 1-second hold opens its settings. While held, a ring fills around the mark.
  * Consumes its own presses, so the bar it sits on (which opens Now playing) doesn't see them.
  */
 @Composable
