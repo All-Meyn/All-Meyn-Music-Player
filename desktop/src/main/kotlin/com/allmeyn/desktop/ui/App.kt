@@ -2,6 +2,7 @@ package com.allmeyn.desktop.ui
 
 import com.allmeyn.player.ui.GlassFrost
 import com.allmeyn.player.ui.AppGlass
+import com.allmeyn.player.ui.RestorationEngineButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -288,7 +289,11 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
             }
         }
         PlayerBar(
-            player, output, onOpenQueue = { go(Route.Queue) },
+            player, output,
+            restorationOn = dsp.enabled,
+            onToggleRestoration = { setDsp(dsp.copy(enabled = !dsp.enabled)) },
+            onOpenRestoration = { if (query.isNotBlank() || stack.last() != Route.Dsp) go(Route.Dsp) },
+            onOpenQueue = { go(Route.Queue) },
             // The song in the bar opens it in full; again = back to where you were.
             onOpenNowPlaying = {
                 if (query.isBlank() && stack.last() == Route.NowPlaying) back()
@@ -309,7 +314,15 @@ private fun Missing(onBack: () -> Unit) {
 
 /** Now playing, the transport controls and the seek bar. */
 @Composable
-fun PlayerBar(player: PlayerController, output: OutputSettings, onOpenQueue: () -> Unit, onOpenNowPlaying: () -> Unit) {
+fun PlayerBar(
+    player: PlayerController,
+    output: OutputSettings,
+    restorationOn: Boolean,
+    onToggleRestoration: () -> Unit,
+    onOpenRestoration: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onOpenNowPlaying: () -> Unit,
+) {
     val track = player.current
     // A floating glass bar, as the Android mini player; its own controls are plain Material (they
     // draw on the glass, so no glass sits inside glass).
@@ -375,6 +388,8 @@ fun PlayerBar(player: PlayerController, output: OutputSettings, onOpenQueue: () 
                 }
                 VolumeControl(output, sliderWidth = 130.dp)
             }
+            // Click: Restoration Engine on/off; hold 2 s: its settings.
+            RestorationEngineButton(RestorationMark.vector, restorationOn, onToggle = onToggleRestoration, onOpen = onOpenRestoration)
             IconButton(onClick = onOpenQueue) { ControlGlyph(ControlIcon.QUEUE, MaterialTheme.colorScheme.onSurfaceVariant, 18.dp) }
         }
     }

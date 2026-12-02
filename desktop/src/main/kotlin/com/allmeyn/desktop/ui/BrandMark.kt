@@ -6,6 +6,19 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
+/**
+ * The Restoration Engine mark ("RE" + waveform), read from the Android app's
+ * ic_restoration_engine.xml (copied into the resources by the build).
+ */
+object RestorationMark {
+    val vector: ImageVector by lazy {
+        val xml = RestorationMark::class.java.getResourceAsStream("/ic_restoration_engine.xml")
+            ?.bufferedReader()?.use { it.readText() }
+            ?: error("ic_restoration_engine.xml missing from resources")
+        BrandMark.toImageVector(BrandMark.parse(xml), "RestorationMark")
+    }
+}
+
 /** The AM mark as drawn in an Android vector drawable: viewport and one path. */
 data class BrandVector(val viewportWidth: Float, val viewportHeight: Float, val pathData: String)
 
@@ -28,9 +41,11 @@ object BrandMark {
         return BrandVector(attr("viewportWidth").toFloat(), attr("viewportHeight").toFloat(), attr("pathData"))
     }
 
-    fun toImageVector(v: BrandVector): ImageVector =
+    fun toImageVector(v: BrandVector): ImageVector = toImageVector(v, "BrandMark")
+
+    fun toImageVector(v: BrandVector, name: String): ImageVector =
         ImageVector.Builder(
-            name = "BrandMark",
+            name = name,
             defaultWidth = (48f * v.viewportWidth / v.viewportHeight).dp.coerceAtMost(96.dp),
             defaultHeight = 48.dp,
             viewportWidth = v.viewportWidth,
