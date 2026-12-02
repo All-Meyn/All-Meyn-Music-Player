@@ -85,6 +85,11 @@ jobs:
     permissions:
       contents: write  # create the release
     steps:
+      # Hand-written notes for this version, if any (docs/release-notes/<version>.md).
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: docs/release-notes
+          persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
           path: dl
@@ -99,4 +104,7 @@ jobs:
           test -n "$MSI" || { echo "no MSI in the Windows build"; exit 1; }
           cp "$MSI" "out/All-Meyn-Player-$VERSION.msi"
           (cd out && sha256sum * > SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --title "All-Meyn Player $VERSION" --generate-notes
+          # The version's notes come first; GitHub's list of merged PRs follows.
+          NOTES=()
+          if [ -f "docs/release-notes/$VERSION.md" ]; then NOTES=(--notes-file "docs/release-notes/$VERSION.md"); fi
+          gh release create "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --title "All-Meyn Player $VERSION" "${NOTES[@]}" --generate-notes
