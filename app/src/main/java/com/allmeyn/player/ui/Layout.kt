@@ -7,6 +7,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -38,6 +43,8 @@ data class WindowSize(val width: Dp, val height: Dp) {
     val short get() = height < 480.dp
     /** Wider than tall with room for two columns (phone landscape, an open Fold). */
     val sideBySide get() = width > height && width >= 560.dp
+    /** Room for Now playing and the library side by side (open Fold, tablet; not a phone turned sideways). */
+    val splits get() = wide && !short
 }
 
 val LocalWindowSize = compositionLocalOf { WindowSize(400.dp, 800.dp) }
@@ -49,6 +56,33 @@ val MaxContentWidth = 720.dp
 @Composable
 fun ProvideWindowSize(content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalWindowSize provides WindowSize(maxWidth, maxHeight)) { content() }
+    }
+}
+
+/** Now playing's share of the screen in the split; the library gets the rest. */
+const val NowPlayingShare = 0.6f
+
+/**
+ * Open Fold / tablet with something playing ([split]): Now playing on 60 % of the screen and the
+ * library on 40 %, on the side the user picked. Each side measures as its own window, so the library
+ * lays out as on a phone. Not split: [library] alone, full size (it keeps its state either way).
+ */
+@Composable
+fun SplitLayout(split: Boolean, libraryLeft: Boolean, nowPlaying: @Composable () -> Unit, library: @Composable () -> Unit) {
+    Row(Modifier.fillMaxSize()) {
+        if (split && !libraryLeft) NowPlayingSide(nowPlaying)
+        BoxWithConstraints(Modifier.weight(if (split) 1f - NowPlayingShare else 1f).fillMaxHeight()) {
+            CompositionLocalProvider(LocalWindowSize provides WindowSize(maxWidth, maxHeight)) { library() }
+        }
+        if (split && libraryLeft) NowPlayingSide(nowPlaying)
+    }
+}
+
+@Composable
+private fun RowScope.NowPlayingSide(content: @Composable () -> Unit) {
+    // No top bar on this side: keep clear of the status and navigation bars directly.
+    BoxWithConstraints(Modifier.weight(NowPlayingShare).fillMaxHeight().statusBarsPadding().navigationBarsPadding()) {
         CompositionLocalProvider(LocalWindowSize provides WindowSize(maxWidth, maxHeight)) { content() }
     }
 }

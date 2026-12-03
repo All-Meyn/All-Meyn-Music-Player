@@ -65,6 +65,8 @@ fun SettingsScreen(
     onBackdropStrength: (Int) -> Unit,
     glassFrost: Int,
     onGlassFrost: (Int) -> Unit,
+    libraryLeft: Boolean,
+    onLibraryLeft: (Boolean) -> Unit,
     restorationDetail: String,
     eqOn: Boolean,
     dacLabel: String,
@@ -141,6 +143,22 @@ fun SettingsScreen(
                 steps = 19,
             )
             GlassFrostSetting(glassFrost, onGlassFrost)
+            Text("Library side", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
+            Text(
+                "On an open Fold or a tablet, Now playing takes 60 % of the screen while music plays and " +
+                    "the library 40 %. Pick the side for the library: right for right hand, left for left hand.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(true to "Left", false to "Right").forEach { (left, label) ->
+                    FilterChip(
+                        selected = libraryLeft == left,
+                        onClick = { onLibraryLeft(left) },
+                        glass = if (libraryLeft == left) AppGlass.prominent() else AppGlass.regular,
+                        label = { Text(label) },
+                    )
+                }
+            }
         }
 
         // ---- Plugin

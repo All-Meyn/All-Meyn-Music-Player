@@ -188,6 +188,12 @@ object BackdropSettings {
     fun setFrost(context: Context, value: Int) {
         prefs(context).edit().putInt("glass_frost", value.coerceIn(0, 100)).apply()
     }
+
+    /** Settings → Appearance → Library side, for the open Fold's split (default: right). */
+    fun libraryLeft(context: Context): Boolean = prefs(context).getBoolean("library_left", false)
+    fun setLibraryLeft(context: Context, left: Boolean) {
+        prefs(context).edit().putBoolean("library_left", left).apply()
+    }
 }
 
 private object BackdropMemory {
