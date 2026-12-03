@@ -33,7 +33,7 @@ SHA-256 checksums in `SHA256SUMS.txt`.
 - Gapless playback, shuffle and repeat, playlists, ReplayGain (track or album), and a queue that's remembered.
 
 **Sound**
-- **Restoration Engine:** Vocal & Detail Restoration, Compressor/Expander, Bass Restoration and Impact Restoration, with live meters. Off means untouched, bit-perfect audio.
+- **Restoration Engine** <img src="docs/restoration-engine-icon.png" height="16" alt="RE">: brings back vocal detail, air, bass and punch that mastering and lossy encoding took out ([what it does](#restoration-engine)). Tap the RE button next to the play controls to turn it on or off; hold it for a second for its settings. Off means untouched, bit-perfect audio.
 - **Headphone EQ** (its own screen and switch, with or without the Restoration Engine): a parametric EQ that imports AutoEq / EqualizerAPO files, plus a convolution EQ for impulse responses (WAV) and GraphicEQ.
 - About 12,600 built-in headphone presets from [OPRA](https://github.com/opra-project/OPRA) (search your model and tap).
 - Each output (USB DAC, Bluetooth, ASIO driver…) remembers its own EQ.
@@ -42,6 +42,20 @@ SHA-256 checksums in `SHA256SUMS.txt`.
 **Look**
 - Liquid Glass interface, with the playing song's blurred cover behind it and adjustable glass frosting.
 - On Windows, a light theme that follows Windows' setting, media keys and drag-to-reorder.
+
+## Restoration Engine
+<img src="docs/restoration-engine-icon.png" height="56" alt="Restoration Engine mark">
+
+Many recordings lose something before they reach you: loudness-war mastering squashes the dynamics and dulls the attacks, and MP3/AAC encoding cuts off the treble. The Restoration Engine is a chain of four processors that puts some of it back. It's All-Meyn's own DSP, built from the Tetra-Expand plugin, and it runs in this fixed order:
+
+1. **Vocal & Detail Restoration:** works on the centre of the mix, where voices sit. *Presence* sharpens consonants and attacks, *Detail* lifts quiet passages a little, and *Air* adds sparkle above 9 kHz. On MP3/AAC it detects where the encoder cut the treble off and fills in above that point.
+2. **Bass Restoration:** gives low notes back their weight and movement, below 150 Hz.
+3. **Impact Restoration:** brings back the punch of drum hits and other attacks that limiting flattened (up to +12 dB, only on the attack).
+4. **Compressor / Expander:** expands squashed dynamics or, if you prefer, evens them out, in four frequency bands.
+
+Each processor has its own switch and settings, with live meters. Volume and Soft Clip finish the chain, so peaks never go over 0 dBFS. The Headphone EQ comes after it with its own switch.
+
+**The RE button** <img src="docs/restoration-engine-icon.png" height="16" alt="RE"> is on the mini player and Now playing (Android) and on the player bar (Windows): tap it to turn the engine on or off (copper means on), hold it for a second to open its settings. With the engine and the EQs off, the audio is untouched and bit-perfect; while they're on, the audio is processed, so it isn't.
 
 ## Screenshots
 ### Windows
@@ -56,7 +70,7 @@ SHA-256 checksums in `SHA256SUMS.txt`.
 |---|---|---|
 | <img src="docs/screenshots/android-albums.jpg" alt="Album grid with the glass tab bar"> | <img src="docs/screenshots/android-album.jpg" alt="Album page with Play and Shuffle"> | <img src="docs/screenshots/android-songs.jpg" alt="Songs list"> |
 | **Restoration Engine** | **Headphone EQ** | **Settings** |
-| <img src="docs/screenshots/android-dsp.jpg" alt="Restoration Engine, drag to reorder"> | <img src="docs/screenshots/android-headphone-eq.jpg" alt="Headphone EQ with OPRA presets and file import"> | <img src="docs/screenshots/android-settings.jpg" alt="Settings: music folders, playback, appearance"> |
+| <img src="docs/screenshots/android-dsp.jpg" alt="Restoration Engine settings"> | <img src="docs/screenshots/android-headphone-eq.jpg" alt="Headphone EQ with OPRA presets and file import"> | <img src="docs/screenshots/android-settings.jpg" alt="Settings: music folders, playback, appearance"> |
 
 ## Writing a plugin (Android)
 Every decoded buffer is handed to your plugins before it reaches the output.
