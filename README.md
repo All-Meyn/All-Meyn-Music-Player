@@ -6,7 +6,7 @@
 
 <p align="center">
   A bit-perfect music player for Android and Windows, built for USB DACs and native DSD,<br>
-  with a restoration DSP chain, headphone EQ, and a plugin tap on every decoded buffer.
+  with a Restoration Engine, headphone EQ, and a plugin tap on every decoded buffer.
 </p>
 
 <p align="center">
@@ -33,10 +33,11 @@ SHA-256 checksums in `SHA256SUMS.txt`.
 - Gapless playback, shuffle and repeat, playlists, ReplayGain (track or album), and a queue that's remembered.
 
 **Sound**
-- Restoration DSP chain: Vocal & Detail Restoration, Compressor/Expander, Bass Restoration and Impact Restoration, with live meters. Off means untouched, bit-perfect audio.
-- Headphone EQ: a parametric EQ that imports AutoEq / EqualizerAPO files, plus a convolution EQ for impulse responses (WAV) and GraphicEQ.
+- **Restoration Engine:** Vocal & Detail Restoration, Compressor/Expander, Bass Restoration and Impact Restoration, with live meters. Off means untouched, bit-perfect audio.
+- **Headphone EQ** (its own screen and switch, with or without the Restoration Engine): a parametric EQ that imports AutoEq / EqualizerAPO files, plus a convolution EQ for impulse responses (WAV) and GraphicEQ.
 - About 12,600 built-in headphone presets from [OPRA](https://github.com/opra-project/OPRA) (search your model and tap).
 - Each output (USB DAC, Bluetooth, ASIO driver…) remembers its own EQ.
+- **DAC** screen: the output, the bit-perfect USB driver or WASAPI exclusive / ASIO, DSD mode, DAC volume and diagnostics.
 
 **Look**
 - Liquid Glass interface, with the playing song's blurred cover behind it and adjustable glass frosting.
@@ -47,15 +48,15 @@ SHA-256 checksums in `SHA256SUMS.txt`.
 | Album | Now playing |
 |---|---|
 | <img src="docs/screenshots/windows-album.png" alt="Album page"> | <img src="docs/screenshots/windows-now-playing.png" alt="Now playing with source and output details"> |
-| **DSP** | **Light theme** |
-| <img src="docs/screenshots/windows-dsp.png" alt="DSP chain"> | <img src="docs/screenshots/windows-albums-light.png" alt="Album library in the light theme"> |
+| **Restoration Engine** | **Light theme** |
+| <img src="docs/screenshots/windows-dsp.png" alt="Restoration Engine"> | <img src="docs/screenshots/windows-albums-light.png" alt="Album library in the light theme"> |
 
 ### Android
 | Albums | Album | Songs |
 |---|---|---|
 | <img src="docs/screenshots/android-albums.jpg" alt="Album grid with the glass tab bar"> | <img src="docs/screenshots/android-album.jpg" alt="Album page with Play and Shuffle"> | <img src="docs/screenshots/android-songs.jpg" alt="Songs list"> |
-| **DSP** | **Headphone EQ** | **Settings** |
-| <img src="docs/screenshots/android-dsp.jpg" alt="DSP chain, drag to reorder"> | <img src="docs/screenshots/android-headphone-eq.jpg" alt="Headphone EQ with OPRA presets and file import"> | <img src="docs/screenshots/android-settings.jpg" alt="Settings: music folders, playback, appearance"> |
+| **Restoration Engine** | **Headphone EQ** | **Settings** |
+| <img src="docs/screenshots/android-dsp.jpg" alt="Restoration Engine, drag to reorder"> | <img src="docs/screenshots/android-headphone-eq.jpg" alt="Headphone EQ with OPRA presets and file import"> | <img src="docs/screenshots/android-settings.jpg" alt="Settings: music folders, playback, appearance"> |
 
 ## Writing a plugin (Android)
 Every decoded buffer is handed to your plugins before it reaches the output.

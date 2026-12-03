@@ -59,7 +59,10 @@ sealed interface Route {
     data object Queue : Route
     data object Playlists : Route
     data class PlaylistPage(val id: String) : Route
+    /** The Restoration Engine. */
     data object Dsp : Route
+    data object Eq : Route
+    data object Dac : Route
     data object NowPlaying : Route
     data object Settings : Route
 }

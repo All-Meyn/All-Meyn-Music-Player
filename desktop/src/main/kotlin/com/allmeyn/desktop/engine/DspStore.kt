@@ -5,6 +5,8 @@ import com.allmeyn.player.dsp.ConvKind
 import com.allmeyn.player.dsp.ConvolutionFiles
 import com.allmeyn.player.dsp.ConvolutionFilter
 import com.allmeyn.player.dsp.DspMeters
+import com.allmeyn.player.dsp.EQ_INDEPENDENT
+import com.allmeyn.player.dsp.fromSharedMaster
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspProcessor
 import com.allmeyn.player.dsp.EqLibrary
@@ -58,11 +60,21 @@ object DspStore {
                 info = prefs.get("convInfo", ""),
             ),
             order = prefs.get("order", null)?.let(::parseOrder) ?: d.order,
-        ).sanitized()
+        ).sanitized().let { loaded ->
+            // Saved before the EQs had their own switch: keep what was heard (see fromSharedMaster).
+            if (prefs.get("enabled", null) != null && prefs.get(EQ_INDEPENDENT, null) == null) {
+                loaded.fromSharedMaster().also { m ->
+                    prefs.putBoolean("eqOn", m.eqOn)
+                    prefs.putBoolean("convOn", m.convOn)
+                    prefs.putBoolean(EQ_INDEPENDENT, true)
+                }
+            } else loaded
+        }
     }
 
     fun save(p: DspParams) {
         prefs.putBoolean("enabled", p.enabled)
+        prefs.putBoolean(EQ_INDEPENDENT, true)
         prefs.putBoolean("companderOn", p.companderOn)
         prefs.putFloat("expansionPercent", p.expansionPercent)
         prefs.putFloat("transitionDb", p.transitionDb)
@@ -95,7 +107,9 @@ object DspStore {
     /** Tells the engine (applies at once). */
     fun apply(p: DspParams) {
         if (!NativeEngine.isReady) return
-        NativeEngine.playerSetDsp(p.enabled, p.toNativeValues(), p.toNativeOrder())
+        // The engine's switch = anything processing (the Restoration Engine's own switch is applied in
+        // toNativeValues; the EQs have their own).
+        NativeEngine.playerSetDsp(p.processes, p.toNativeValues(), p.toNativeOrder())
         val key = if (p.convActive) p.conv to p.convGainDb else null
         if (key != convKey) {
             convKey = key

@@ -14,8 +14,10 @@ enum class DspProcessor(val id: Int, val label: String) {
 
 /**
  * All DSP settings. Ranges follow Tetra-Expand, except [expansionPercent], which also goes
- * negative for compression. [enabled] is the master switch: off = untouched audio (bit-perfect
- * through the USB driver), and DSD plays as native DSD / DoP again.
+ * negative for compression. [enabled] is the Restoration Engine's switch (the four processors and
+ * Volume / Soft Clip); the Headphone EQ ([eqOn]) and Convolution EQ ([convOn]) have their own and
+ * work with it off. Nothing processing ([processes] false) = untouched audio (bit-perfect through
+ * the USB driver), and DSD plays as native DSD / DoP again.
  */
 data class DspParams(
     val enabled: Boolean = false,
@@ -42,15 +44,18 @@ data class DspParams(
     val convOn: Boolean = false,
     val conv: ConvolutionFilter = ConvolutionFilter(),
     val convGainDb: Float = 0f,          // -30..+10
-    val order: List<DspProcessor> = listOf(DspProcessor.VOCAL, DspProcessor.COMPANDER, DspProcessor.BASS, DspProcessor.IMPACT),
+    val order: List<DspProcessor> = CHAIN,
 ) {
-    /**
-     * Clamped to the valid ranges; the order fixed up to contain each processor once, with Vocal &
-     * Detail Restoration always first.
-     */
+    companion object {
+        /**
+         * The Restoration Engine's fixed order (user's choice, 2026-12-02): Vocal & Detail, Bass,
+         * Impact, then Compressor / Expander. It used to be draggable; saved orders are ignored.
+         */
+        val CHAIN = listOf(DspProcessor.VOCAL, DspProcessor.BASS, DspProcessor.IMPACT, DspProcessor.COMPANDER)
+    }
+
+    /** Clamped to the valid ranges, in the fixed [CHAIN] order. */
     fun sanitized(): DspParams {
-        val fixedOrder = listOf(DspProcessor.VOCAL) +
-            (order.distinct() + DspProcessor.entries).distinct().filter { it != DspProcessor.VOCAL }
         return copy(
             expansionPercent = expansionPercent.coerceIn(-50f, 50f),
             transitionDb = transitionDb.coerceIn(-40f, 0f),
@@ -65,12 +70,25 @@ data class DspParams(
             volumeDb = volumeDb.coerceIn(-40f, 10f),
             eq = eq.sanitized(),
             convGainDb = convGainDb.coerceIn(-30f, 10f),
-            order = fixedOrder,
+            order = CHAIN,
         )
     }
 
-    /** Whether the chain changes the audio at all (master on and something to do). */
-    val processes: Boolean get() = enabled && (companderOn || bassOn || impactOn || vocalOn || volumeDb != 0f || softClip || eqActive || convActive)
+    /** The Restoration Engine's processors that are switched on, in chain order (whether or not the engine is). */
+    val processorsOn: List<DspProcessor> get() = CHAIN.filter {
+        when (it) {
+            DspProcessor.VOCAL -> vocalOn
+            DspProcessor.BASS -> bassOn
+            DspProcessor.IMPACT -> impactOn
+            DspProcessor.COMPANDER -> companderOn
+        }
+    }
+
+    /** The Restoration Engine changes the audio (on, with a processor, a volume change or Soft Clip). */
+    val restorationActive: Boolean get() = enabled && (companderOn || bassOn || impactOn || vocalOn || volumeDb != 0f || softClip)
+
+    /** Whether the chain changes the audio at all: the Restoration Engine or either EQ. */
+    val processes: Boolean get() = restorationActive || eqActive || convActive
 
     /** The convolution EQ changes the audio (on, with a filter). */
     val convActive: Boolean get() = convOn && conv.isSet
@@ -78,13 +96,16 @@ data class DspParams(
     /** The headphone EQ changes the audio (on, with filters or a preamp). */
     val eqActive: Boolean get() = eqOn && (eq.bands.isNotEmpty() || eq.preampDb != 0f)
 
-    /** The layout NativeDsp.setParams expects. */
+    /**
+     * The layout NativeDsp.setParams expects. The Restoration Engine's switch is applied here (its
+     * processors, Volume and Soft Clip go as off while it is), so the engines need no master switch.
+     */
     fun toNativeValues() = floatArrayOf(
-        if (companderOn) 1f else 0f, expansionPercent, transitionDb, hfTransitionDb,
-        if (bassOn) 1f else 0f, bassPercent, bassTransitionDb,
-        if (impactOn) 1f else 0f, impactPercent, impactReleaseMs,
-        volumeDb, if (softClip) 1f else 0f,
-        if (vocalOn) 1f else 0f, presencePercent, detailPercent, airPercent,
+        if (enabled && companderOn) 1f else 0f, expansionPercent, transitionDb, hfTransitionDb,
+        if (enabled && bassOn) 1f else 0f, bassPercent, bassTransitionDb,
+        if (enabled && impactOn) 1f else 0f, impactPercent, impactReleaseMs,
+        if (enabled) volumeDb else 0f, if (enabled && softClip) 1f else 0f,
+        if (enabled && vocalOn) 1f else 0f, presencePercent, detailPercent, airPercent,
         // 16..: headphone EQ: on, preamp, band count, then (type, Hz, dB, Q) per band
         if (eqOn) 1f else 0f, eq.preampDb, eq.bands.size.toFloat(),
         *eq.bands.flatMap { listOf(it.type.id.toFloat(), it.freqHz, it.gainDb, it.q) }.toFloatArray(),
@@ -110,6 +131,18 @@ data class DspParams(
         }
     }
 }
+
+/**
+ * Saved-settings key marking settings saved since the EQs got their own switch. Before that the
+ * master switch (now the Restoration Engine's) also gated both EQs.
+ */
+const val EQ_INDEPENDENT = "eqIndependent"
+
+/**
+ * Settings saved before the EQs had their own switch: with the master switch off the EQs weren't
+ * heard, so they're switched off too — nothing sounds different after the update.
+ */
+fun DspParams.fromSharedMaster(): DspParams = if (enabled) this else copy(eqOn = false, convOn = false)
 
 /** Meter readings from the playback thread (NativeDsp layout). */
 data class DspMeters(

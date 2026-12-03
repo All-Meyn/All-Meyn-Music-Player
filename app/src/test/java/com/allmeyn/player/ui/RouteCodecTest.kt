@@ -12,7 +12,7 @@ class RouteCodecTest {
             Route.ArtistRoute("Jan Hammer"),
             Route.FolderRoute("content://tree/primary:Music/Yes: Live"), // colons inside the value
             Route.PlaylistRoute("pl-123"),
-            Route.NowPlayingRoute, Route.QueueRoute, Route.SearchRoute, Route.DspRoute, Route.SettingsRoute,
+            Route.NowPlayingRoute, Route.QueueRoute, Route.SearchRoute, Route.DspRoute, Route.EqRoute, Route.DacRoute, Route.SettingsRoute,
         )
         routes.forEach { assertEquals(it, decodeRoute(it.encode())) }
     }

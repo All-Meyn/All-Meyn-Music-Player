@@ -84,12 +84,12 @@ private val opraLogo: ImageBitmap? by lazy {
 }
 
 /**
- * The DSP chain, as on Android: master switch, processor order (Vocal & Detail Restoration pinned
- * first; the others move up/down), each processor's settings and meters. Changes apply at once and
- * are saved.
+ * The Restoration Engine, as on Android: its switch, processor order (Vocal & Detail Restoration
+ * pinned first; the others drag), each processor's settings and meters, Volume / Soft Clip. Changes
+ * apply at once and are saved.
  */
 @Composable
-fun DspScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput: OutputId?, onChange: ((DspParams) -> DspParams) -> Unit) {
+fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
     var meters by remember { mutableStateOf<DspMeters?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -97,6 +97,103 @@ fun DspScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput: Output
             delay(66)
         }
     }
+    val p = params
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            ScreenTitle("Restoration Engine")
+            Section("Restoration Engine", on = p.enabled, toggle = { v -> onChange { it.copy(enabled = v) } }) {
+                Note(
+                    "Restores what mastering and encoding took out: vocal detail, dynamics, bass and impact. " +
+                        "Processes the music, so it's no longer bit-perfect while on (also with exclusive mode or ASIO), " +
+                        "and DSD plays as PCM. Off = untouched audio again. The Headphone EQ has its own switch.",
+                )
+            }
+
+            Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Section(null) {
+                // A fixed order: Vocal & Detail, Bass, Impact, Compressor / Expander.
+                DspParams.CHAIN.forEachIndexed { i, proc ->
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    ChainRow(i + 1, proc.label, null, isOn(p, proc), p.enabled, { v -> onChange { setOn(it, proc, v) } })
+                }
+            }
+
+            Section(DspProcessor.VOCAL.label, on = p.enabled && p.vocalOn) {
+                LabeledSlider("Presence", "${p.presencePercent.roundToInt()} %", p.presencePercent, 0f..100f, 1f) { v -> onChange { it.copy(presencePercent = v) } }
+                LabeledSlider("Detail", "${p.detailPercent.roundToInt()} %", p.detailPercent, 0f..100f, 1f) { v -> onChange { it.copy(detailPercent = v) } }
+                LabeledSlider("Air", "${p.airPercent.roundToInt()} %", p.airPercent, 0f..100f, 1f) { v -> onChange { it.copy(airPercent = v) } }
+                Note(
+                    "Works on the centre of the mix, where vocals sit. Presence: crisper consonants and attacks. " +
+                        "Detail: lifts quiet passages a little. Air: adds sparkle above 9 kHz, and on " +
+                        "MP3/AAC fills in the treble the encoder cut off.",
+                )
+                GainMeter("Vocal", meters?.vocalDb ?: 0f, -20f, 6f)
+                val cutoff = meters?.airCutoffHz
+                if (p.enabled && p.vocalOn && cutoff != null) {
+                    Text(
+                        if (cutoff > 0f) "Air source: lossy, treble ends near ${"%.1f".format(cutoff / 1000f)} kHz (Air fills above it)"
+                        else "Air source: full range",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            p.order.filter { it != DspProcessor.VOCAL }.forEach { proc ->
+                when (proc) {
+                    DspProcessor.COMPANDER -> Section(proc.label, on = p.enabled && p.companderOn) {
+                        LabeledSlider(
+                            "Dynamics", "${signed(p.expansionPercent)} % · ${p.ratioLabel}" +
+                                if (p.expansionPercent < 0) " (compress)" else if (p.expansionPercent > 0) " (expand)" else "",
+                            p.expansionPercent, -50f..50f, 1f,
+                        ) { v -> onChange { it.copy(expansionPercent = v) } }
+                        LabeledSlider("Transition", "${p.transitionDb.roundToInt()} dBFS", p.transitionDb, -40f..0f, 1f) { v -> onChange { it.copy(transitionDb = v) } }
+                        LabeledSlider("HF Trim", "${signed(p.hfTransitionDb)} dB", p.hfTransitionDb, -10f..10f, 0.5f) { v -> onChange { it.copy(hfTransitionDb = v) } }
+                        BandMeters(meters?.companderDb, -20f, 12f)
+                    }
+                    DspProcessor.BASS -> Section(proc.label, on = p.enabled && p.bassOn) {
+                        LabeledSlider("Amount", p.bassLabel, p.bassPercent, 0f..100f, 1f) { v -> onChange { it.copy(bassPercent = v) } }
+                        LabeledSlider("Bass Transition", "${p.bassTransitionDb.roundToInt()} dBFS", p.bassTransitionDb, -40f..0f, 1f) { v -> onChange { it.copy(bassTransitionDb = v) } }
+                        GainMeter("Bass", meters?.bassDb ?: 0f, -20f, 12f)
+                    }
+                    DspProcessor.IMPACT -> Section(proc.label, on = p.enabled && p.impactOn) {
+                        LabeledSlider("Impact", p.impactLabel, p.impactPercent, 0f..100f, 1f) { v -> onChange { it.copy(impactPercent = v) } }
+                        LabeledSlider("Release", "${p.impactReleaseMs.roundToInt()} ms", p.impactReleaseMs, 25f..1500f, 5f) { v -> onChange { it.copy(impactReleaseMs = v) } }
+                        BandMeters(meters?.impactDb, 0f, 12f)
+                    }
+                    DspProcessor.VOCAL -> Unit
+                }
+            }
+            Section("Output", on = p.enabled) {
+                LabeledSlider("Volume", "${signed(p.volumeDb)} dB", p.volumeDb, -40f..10f, 0.5f) { v -> onChange { it.copy(volumeDb = v) } }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Soft Clip (peaks never exceed 0 dBFS)", Modifier.weight(1f))
+                    Switch(checked = p.softClip, onCheckedChange = { v -> onChange { it.copy(softClip = v) } })
+                }
+                val peak = meters?.outputPeak ?: 0f
+                val peakDb = if (peak > 0f) 20 * log10(peak) else -100f
+                Text(
+                    if (meters == null) "Output peak: —" else "Output peak: %.1f dBFS".format(peakDb) + if (peak > 1f) "  OVER" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (peak > 1f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            // Resets the Restoration Engine only; the EQs keep their settings.
+            OutlinedButton(onClick = {
+                onChange { DspParams(enabled = it.enabled, eqOn = it.eqOn, eq = it.eq, convOn = it.convOn, conv = it.conv, convGainDb = it.convGainDb) }
+            }, glass = AppGlass.regular) { Text("Reset to defaults") }
+        }
+    }
+}
+
+/**
+ * Headphone EQ: which output the EQ follows, the parametric Headphone EQ (OPRA presets, imports) and
+ * the Convolution EQ. Each has its own switch, independent of the Restoration Engine.
+ */
+@Composable
+fun HeadphoneEqScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput: OutputId?, onChange: ((DspParams) -> DspParams) -> Unit) {
     val p = params
     val eqStore = remember { DesktopEqProfiles() }
     var savedEqs by remember { mutableStateOf(eqStore.load()) }
@@ -163,80 +260,12 @@ fun DspScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput: Output
             Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            ScreenTitle("DSP")
-            Section("DSP", on = p.enabled, toggle = { v -> onChange { it.copy(enabled = v) } }) {
-                Note(
-                    "Processes the music, so it's no longer bit-perfect while on (also with exclusive mode or ASIO). " +
-                        "DSD plays as PCM while the DSP is on. Off = untouched audio again.",
-                )
-            }
-
-            Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            Section(null) {
-                ChainRow(1, DspProcessor.VOCAL.label, "Always first", p.vocalOn, p.enabled, { v -> onChange { it.copy(vocalOn = v) } })
-                // The other three: drag the ≡ handle to change the order (as on Android).
-                val movable = p.order.filter { it != DspProcessor.VOCAL }
-                val listState = rememberLazyListState()
-                val reorder = rememberReorderState(movable, listState) { it.name }
-                LazyColumn(Modifier.fillMaxWidth().height(53.dp * movable.size), state = listState, userScrollEnabled = false) {
-                    items(reorder.rows, key = { it.name }) { proc ->
-                        Column(reorderRow(reorder, proc)) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            ChainRow(
-                                reorder.rows.indexOf(proc) + 2, proc.label, null, isOn(p, proc), p.enabled, { v -> onChange { setOn(it, proc, v) } },
-                                handle = { DragHandle(reorder, proc) { from, to -> onChange { moveTo(it, from, to) } } },
-                            )
-                        }
-                    }
-                }
-            }
-
-            Section(DspProcessor.VOCAL.label, on = p.enabled && p.vocalOn) {
-                LabeledSlider("Presence", "${p.presencePercent.roundToInt()} %", p.presencePercent, 0f..100f, 1f) { v -> onChange { it.copy(presencePercent = v) } }
-                LabeledSlider("Detail", "${p.detailPercent.roundToInt()} %", p.detailPercent, 0f..100f, 1f) { v -> onChange { it.copy(detailPercent = v) } }
-                LabeledSlider("Air", "${p.airPercent.roundToInt()} %", p.airPercent, 0f..100f, 1f) { v -> onChange { it.copy(airPercent = v) } }
-                Note(
-                    "Works on the centre of the mix, where vocals sit. Presence: crisper consonants and attacks. " +
-                        "Detail: lifts quiet passages a little. Air: adds sparkle above 9 kHz, and on " +
-                        "MP3/AAC fills in the treble the encoder cut off.",
-                )
-                GainMeter("Vocal", meters?.vocalDb ?: 0f, -20f, 6f)
-                val cutoff = meters?.airCutoffHz
-                if (p.enabled && p.vocalOn && cutoff != null) {
-                    Text(
-                        if (cutoff > 0f) "Air source: lossy, treble ends near ${"%.1f".format(cutoff / 1000f)} kHz (Air fills above it)"
-                        else "Air source: full range",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            p.order.filter { it != DspProcessor.VOCAL }.forEach { proc ->
-                when (proc) {
-                    DspProcessor.COMPANDER -> Section(proc.label, on = p.enabled && p.companderOn) {
-                        LabeledSlider(
-                            "Dynamics", "${signed(p.expansionPercent)} % · ${p.ratioLabel}" +
-                                if (p.expansionPercent < 0) " (compress)" else if (p.expansionPercent > 0) " (expand)" else "",
-                            p.expansionPercent, -50f..50f, 1f,
-                        ) { v -> onChange { it.copy(expansionPercent = v) } }
-                        LabeledSlider("Transition", "${p.transitionDb.roundToInt()} dBFS", p.transitionDb, -40f..0f, 1f) { v -> onChange { it.copy(transitionDb = v) } }
-                        LabeledSlider("HF Trim", "${signed(p.hfTransitionDb)} dB", p.hfTransitionDb, -10f..10f, 0.5f) { v -> onChange { it.copy(hfTransitionDb = v) } }
-                        BandMeters(meters?.companderDb, -20f, 12f)
-                    }
-                    DspProcessor.BASS -> Section(proc.label, on = p.enabled && p.bassOn) {
-                        LabeledSlider("Amount", p.bassLabel, p.bassPercent, 0f..100f, 1f) { v -> onChange { it.copy(bassPercent = v) } }
-                        LabeledSlider("Bass Transition", "${p.bassTransitionDb.roundToInt()} dBFS", p.bassTransitionDb, -40f..0f, 1f) { v -> onChange { it.copy(bassTransitionDb = v) } }
-                        GainMeter("Bass", meters?.bassDb ?: 0f, -20f, 12f)
-                    }
-                    DspProcessor.IMPACT -> Section(proc.label, on = p.enabled && p.impactOn) {
-                        LabeledSlider("Impact", p.impactLabel, p.impactPercent, 0f..100f, 1f) { v -> onChange { it.copy(impactPercent = v) } }
-                        LabeledSlider("Release", "${p.impactReleaseMs.roundToInt()} ms", p.impactReleaseMs, 25f..1500f, 5f) { v -> onChange { it.copy(impactReleaseMs = v) } }
-                        BandMeters(meters?.impactDb, 0f, 12f)
-                    }
-                    DspProcessor.VOCAL -> Unit
-                }
-            }
-            Section("Per output", on = p.enabled && outputsOn) {
+            ScreenTitle("Headphone EQ")
+            Note(
+                "Corrects your headphones' frequency response. Works on its own, with or without the Restoration Engine. " +
+                    "While an EQ is on the music isn't bit-perfect (also with exclusive mode or ASIO), and DSD plays as PCM.",
+            )
+            Section("Per output", on = outputsOn) {
                 OutputEqSection(
                     enabled = outputsOn, current = currentOutput, remembered = remembered,
                     onEnabled = { v ->
@@ -248,7 +277,7 @@ fun DspScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput: Output
                     onForget = { o -> outputEqs.forget(o.key); remembered = outputEqs.outputs(); pruneResponses(p.conv.irFile) },
                 )
             }
-            Section("Headphone EQ", on = p.enabled && p.eqActive) {
+            Section("Headphone EQ", on = p.eqActive) {
                 HeadphoneEqEditor(
                     on = p.eqOn, profile = p.eq, notes = eqNotes, saved = savedEqs,
                     onOn = { v -> onChange { it.copy(eqOn = v) } },
@@ -269,7 +298,7 @@ fun DspScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput: Output
                     opraLogo = opraLogo,
                 )
             }
-            Section("Convolution EQ", on = p.enabled && p.convActive) {
+            Section("Convolution EQ", on = p.convActive) {
                 ConvolutionEqEditor(
                     on = p.convOn, filter = p.conv, gainDb = p.convGainDb, curveDb = convCurve, notes = convNotes,
                     onOn = { v -> onChange { it.copy(convOn = v) } },
@@ -283,31 +312,8 @@ fun DspScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput: Output
                     },
                 )
             }
-            Section("Output", on = p.enabled) {
-                LabeledSlider("Volume", "${signed(p.volumeDb)} dB", p.volumeDb, -40f..10f, 0.5f) { v -> onChange { it.copy(volumeDb = v) } }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Soft Clip (peaks never exceed 0 dBFS)", Modifier.weight(1f))
-                    Switch(checked = p.softClip, onCheckedChange = { v -> onChange { it.copy(softClip = v) } })
-                }
-                val peak = meters?.outputPeak ?: 0f
-                val peakDb = if (peak > 0f) 20 * log10(peak) else -100f
-                Text(
-                    if (meters == null) "Output peak: —" else "Output peak: %.1f dBFS".format(peakDb) + if (peak > 1f) "  OVER" else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (peak > 1f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            OutlinedButton(onClick = { onChange { DspParams(enabled = it.enabled) } }, glass = AppGlass.regular) { Text("Reset to defaults") }
         }
     }
-}
-
-/** Moves the movable processor at [from] to [to] (positions after Vocal, which stays first). */
-internal fun moveTo(p: DspParams, from: Int, to: Int): DspParams {
-    val rest = p.order.filter { it != DspProcessor.VOCAL }.toMutableList()
-    if (from !in rest.indices || to !in rest.indices || from == to) return p
-    rest.add(to, rest.removeAt(from))
-    return p.copy(order = listOf(DspProcessor.VOCAL) + rest)
 }
 
 private fun isOn(p: DspParams, proc: DspProcessor) = when (proc) {

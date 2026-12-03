@@ -1,5 +1,7 @@
 package com.allmeyn.player.ui
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
@@ -39,7 +41,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -74,6 +75,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.allmeyn.player.AllMeynApp
+import com.allmeyn.player.R
 import com.allmeyn.player.decode.DecodeRegistry
 import com.allmeyn.player.playback.PlaybackService
 import com.allmeyn.player.playback.ReplayGain
@@ -196,6 +198,9 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
     // keeps its own scroll position and dialogs in the state holder while it is on the stack.
     val stack = rememberSaveable(saver = RouteStackSaver) { mutableStateListOf<Route>() }
     val top = stack.lastOrNull()
+    // The mini player's Restoration Engine mark: tap = on/off, hold = its settings.
+    val toggleRestoration: () -> Unit = { DspSettings.update(app) { it.copy(enabled = !it.enabled) } }
+    val openRestoration: () -> Unit = { if (stack.lastOrNull() != Route.DspRoute) stack.add(Route.DspRoute) }
     // A tap on the media notification: Now playing, once the player is connected and has a song.
     var handledNowPlaying by remember { mutableIntStateOf(0) }  // lives as long as the activity's counter
     LaunchedEffect(openNowPlaying, player.hasMedia) {
@@ -310,7 +315,9 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             Route.NowPlayingRoute -> "Now playing"
                             Route.QueueRoute -> "Queue"
                             Route.SearchRoute -> "Search"
-                            Route.DspRoute -> "DSP"
+                            Route.DspRoute -> "Restoration Engine"
+                            Route.EqRoute -> "Headphone EQ"
+                            Route.DacRoute -> "DAC"
                             Route.SettingsRoute -> "Settings"
                             null -> "All-Meyn"
                         },
@@ -331,9 +338,6 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             IconButton(onClick = { stack.add(Route.SearchRoute) }) { Icon(Icons.Filled.Search, "Search") }
                         }
                         if (top == Route.NowPlayingRoute) {
-                            IconButton(onClick = { stack.add(Route.DspRoute) }) {
-                                Icon(PlayerIcons.Tune, "DSP", tint = if (dspParams.processes) MaterialTheme.colorScheme.primary else LocalContentColor.current)
-                            }
                             IconButton(onClick = { stack.add(Route.QueueRoute) }) { Icon(PlayerIcons.Queue, "Queue") }
                         }
                         IconButton(onClick = { stack.add(Route.SettingsRoute) }) { Icon(Icons.Filled.Settings, "Settings") }
@@ -370,7 +374,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
             if (showMini && showTabs && window.short && window.wide) {
                 // Phone turned sideways: mini player and tabs share one row, saving ~76 dp of height.
                 Row(Modifier.navigationBarsPadding().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MiniPlayer(player, Modifier.weight(1f)) { stack.add(Route.NowPlayingRoute) }
+                    MiniPlayer(player, Modifier.weight(1f), dspParams.enabled, toggleRestoration, openRestoration) { stack.add(Route.NowPlayingRoute) }
                     NavigationBar(Modifier.weight(1f), windowInsets = WindowInsets(0), content = tabItems)
                 }
             } else {
@@ -380,7 +384,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                     if (showTabs) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().navigationBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (showMini) MiniPlayer(player, Modifier.widthIn(max = MaxContentWidth)) { stack.add(Route.NowPlayingRoute) }
+                    if (showMini) MiniPlayer(player, Modifier.widthIn(max = MaxContentWidth), dspParams.enabled, toggleRestoration, openRestoration) { stack.add(Route.NowPlayingRoute) }
                     if (showTabs) NavigationBar(Modifier.widthIn(max = 560.dp), content = tabItems)
                 }
             }
@@ -430,17 +434,22 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             onOpenAlbum = { stack.add(Route.AlbumRoute(it.key)) },
                             onOpenArtist = { stack.add(Route.ArtistRoute(it.name)) },
                         )
-                        Route.NowPlayingRoute -> NowPlaying(player, sourceLabel, peak, driver, route, gainLabel, dspParams.processes, app.usbDriver::setVolumeStep)
-                        Route.DspRoute -> DspScreen(dspParams, app.outputs) { change ->
+                        Route.NowPlayingRoute -> NowPlaying(player, sourceLabel, peak, driver, route, gainLabel, dspParams.processes, app.usbDriver::setVolumeStep) {
+                            // Beside shuffle, as on the mini player: tap = on/off, hold 1 s = its settings.
+                            RestorationEngineButton(
+                                ImageVector.vectorResource(R.drawable.ic_restoration_engine), dspParams.enabled,
+                                onToggle = toggleRestoration, onOpen = openRestoration,
+                            )
+                        }
+                        Route.DspRoute -> DspScreen(dspParams) { change ->
                             DspSettings.update(app, change)
                             dspParams = DspSettings.live
                         }
-                        Route.SettingsRoute -> SettingsScreen(
-                            library = library,
-                            folderLabel = app.library::folderLabel,
-                            onAddFolder = addFolder,
-                            onRemoveFolder = app.library::removeFolder,
-                            onRescan = app.library::rescan,
+                        Route.EqRoute -> HeadphoneEqScreen(dspParams, app.outputs) { change ->
+                            DspSettings.update(app, change)
+                            dspParams = DspSettings.live
+                        }
+                        Route.DacRoute -> DacScreen(
                             driver = driver,
                             driverStatus = driverStatus,
                             androidDac = androidDac,
@@ -448,16 +457,31 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             onDacVolume = app.usbDriver::setVolumeStep,
                             onNativeDsd = { app.usbDriver.nativeDsdEnabled = it },
                             onAutoForDsd = { app.usbDriver.autoEnableForDsd = it },
+                            onProbe = { cb -> app.usbDriver.probe(cb) },
+                            onTone = { rate, bits -> player.pause(); app.usbDriver.startTone(rate, bits) {} },
+                        )
+                        Route.SettingsRoute -> SettingsScreen(
+                            library = library,
+                            folderLabel = app.library::folderLabel,
+                            onAddFolder = addFolder,
+                            onRemoveFolder = app.library::removeFolder,
+                            onRescan = app.library::rescan,
                             replayGain = replayGainMode,
                             onReplayGain = { replayGainMode = it; ReplayGain.setMode(app, it) },
                             backdropStrength = backdropStrength,
                             onBackdropStrength = { backdropStrength = it; BackdropSettings.setStrength(app, it) },
                             glassFrost = GlassFrost.level,
                             onGlassFrost = { GlassFrost.level = it; BackdropSettings.setFrost(app, it) },
-                            dspOn = dspParams.processes,
+                            restorationDetail = when {
+                                !dspParams.enabled -> "Off"
+                                dspParams.processorsOn.isEmpty() -> "On, but no processor is switched on"
+                                else -> "On: " + dspParams.processorsOn.joinToString(", ") { it.label }
+                            },
+                            eqOn = dspParams.eqActive || dspParams.convActive,
+                            dacLabel = if (driver.active) "${driver.deviceName ?: "USB DAC"} · All-Meyn USB driver" else (androidDac.deviceName ?: "Phone output"),
                             onOpenDsp = { stack.add(Route.DspRoute) },
-                            onProbe = { cb -> app.usbDriver.probe(cb) },
-                            onTone = { rate, bits -> player.pause(); app.usbDriver.startTone(rate, bits) {} },
+                            onOpenEq = { stack.add(Route.EqRoute) },
+                            onOpenDac = { stack.add(Route.DacRoute) },
                             pluginName = app.levelMeter.name,
                             pluginFormat = pluginFormat,
                             decoderLabel = decoderLabel,
@@ -491,7 +515,14 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
 }
 
 @Composable
-private fun MiniPlayer(player: PlayerUi, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+private fun MiniPlayer(
+    player: PlayerUi,
+    modifier: Modifier = Modifier,
+    restorationOn: Boolean,
+    onToggleRestoration: () -> Unit,
+    onOpenRestoration: () -> Unit,
+    onOpen: () -> Unit,
+) {
     // A floating glass panel; tapping it opens Now playing.
     GlassSurface(onClick = onOpen, modifier = modifier.padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(22.dp), glass = AppGlass.panel) {
         Column {
@@ -504,6 +535,11 @@ private fun MiniPlayer(player: PlayerUi, modifier: Modifier = Modifier, onOpen: 
                     Text(player.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                     Text(player.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 }
+                // Tap: Restoration Engine on/off; hold 1 s: its settings.
+                RestorationEngineButton(
+                    ImageVector.vectorResource(R.drawable.ic_restoration_engine), restorationOn,
+                    onToggle = onToggleRestoration, onOpen = onOpenRestoration,
+                )
                 IconButton(onClick = { player.togglePlay() }) {
                     Icon(if (player.isPlaying) PlayerIcons.Pause else PlayerIcons.Play, "Play/pause")
                 }
