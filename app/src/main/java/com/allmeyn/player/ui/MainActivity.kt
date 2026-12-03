@@ -230,6 +230,19 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
     }
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
     val window = LocalWindowSize.current
+    // Open Fold / tablet with something playing: Now playing 60 %, the library 40 % (SplitLayout).
+    val split = window.splits && player.hasMedia
+    // Now playing then has its own side, so it leaves the library's screen stack (scroll positions
+    // of screens opened above it start fresh).
+    LaunchedEffect(split, stack.size) {
+        if (!split) return@LaunchedEffect
+        for (i in stack.indices.reversed()) {
+            if (stack[i] == Route.NowPlayingRoute) {
+                screenStates.removeState(screenKey(i + 1, stack[i]))
+                stack.removeAt(i)
+            }
+        }
+    }
 
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) app.library.addFolder(uri)
@@ -247,6 +260,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
     var gainLabel by remember { mutableStateOf<String?>(null) }
     var replayGainMode by remember { mutableStateOf(ReplayGain.mode(app)) }
     var backdropStrength by remember { mutableStateOf(BackdropSettings.strength(app)) }
+    var libraryLeft by remember { mutableStateOf(BackdropSettings.libraryLeft(app)) }
     var dspParams by remember { mutableStateOf(DspSettings.live) }
     // The EQ can also change without the DSP screen (it follows the output): keep the screen current.
     DisposableEffect(Unit) {
@@ -300,7 +314,19 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
         )
     }
 
+    // Now playing, full screen or (open Fold) on its own side of the split.
+    val nowPlaying: @Composable () -> Unit = {
+        NowPlaying(player, sourceLabel, peak, driver, route, gainLabel, dspParams.processes, app.usbDriver::setVolumeStep) {
+            // Beside shuffle, as on the mini player: tap = on/off, hold 1 s = its settings.
+            RestorationEngineButton(
+                ImageVector.vectorResource(R.drawable.ic_restoration_engine), dspParams.enabled,
+                onToggle = toggleRestoration, onOpen = openRestoration,
+            )
+        }
+    }
+
     CompositionLocalProvider(LocalAddToPlaylist provides { songs -> pendingAddUris = songs.joinToString("\n") { it.uri } }) {
+    SplitLayout(split, libraryLeft, nowPlaying) {
     Scaffold(
         containerColor = Color.Transparent, // the blurred cover (or the plain surface) shows through
         topBar = {
@@ -337,7 +363,8 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                         if (top == null) {
                             IconButton(onClick = { stack.add(Route.SearchRoute) }) { Icon(Icons.Filled.Search, "Search") }
                         }
-                        if (top == Route.NowPlayingRoute) {
+                        // In the split Now playing has no top bar: the queue button sits here instead.
+                        if (top == Route.NowPlayingRoute || (split && top != Route.QueueRoute)) {
                             IconButton(onClick = { stack.add(Route.QueueRoute) }) { Icon(PlayerIcons.Queue, "Queue") }
                         }
                         IconButton(onClick = { stack.add(Route.SettingsRoute) }) { Icon(Icons.Filled.Settings, "Settings") }
@@ -348,7 +375,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
             )
         },
         bottomBar = { key(barsKey) {
-            val showMini = player.hasMedia && top != Route.NowPlayingRoute
+            val showMini = player.hasMedia && top != Route.NowPlayingRoute && !split
             val showTabs = top == null
             val tabItems: @Composable RowScope.() -> Unit = {
                 Tab.entries.forEach { t ->
@@ -434,13 +461,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             onOpenAlbum = { stack.add(Route.AlbumRoute(it.key)) },
                             onOpenArtist = { stack.add(Route.ArtistRoute(it.name)) },
                         )
-                        Route.NowPlayingRoute -> NowPlaying(player, sourceLabel, peak, driver, route, gainLabel, dspParams.processes, app.usbDriver::setVolumeStep) {
-                            // Beside shuffle, as on the mini player: tap = on/off, hold 1 s = its settings.
-                            RestorationEngineButton(
-                                ImageVector.vectorResource(R.drawable.ic_restoration_engine), dspParams.enabled,
-                                onToggle = toggleRestoration, onOpen = openRestoration,
-                            )
-                        }
+                        Route.NowPlayingRoute -> nowPlaying()
                         Route.DspRoute -> DspScreen(dspParams) { change ->
                             DspSettings.update(app, change)
                             dspParams = DspSettings.live
@@ -472,6 +493,8 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             onBackdropStrength = { backdropStrength = it; BackdropSettings.setStrength(app, it) },
                             glassFrost = GlassFrost.level,
                             onGlassFrost = { GlassFrost.level = it; BackdropSettings.setFrost(app, it) },
+                            libraryLeft = libraryLeft,
+                            onLibraryLeft = { libraryLeft = it; BackdropSettings.setLibraryLeft(app, it) },
                             restorationDetail = when {
                                 !dspParams.enabled -> "Off"
                                 dspParams.processorsOn.isEmpty() -> "On, but no processor is switched on"
@@ -510,6 +533,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
             }
         }
         }
+    }
     }
     }
 }
