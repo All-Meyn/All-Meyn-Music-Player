@@ -358,8 +358,14 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                         }
                     }
                 },
-                actions = if (top == Route.SettingsRoute) null else {
+                actions = if (top == Route.SettingsRoute && !split) null else {
                     {
+                        // The split: swap the library and Now playing sides (same as Settings → Appearance).
+                        if (split) {
+                            IconButton(onClick = { libraryLeft = !libraryLeft; BackdropSettings.setLibraryLeft(app, libraryLeft) }) {
+                                Icon(PlayerIcons.SwapSides, if (libraryLeft) "Move the library to the right" else "Move the library to the left")
+                            }
+                        }
                         if (top == null) {
                             IconButton(onClick = { stack.add(Route.SearchRoute) }) { Icon(Icons.Filled.Search, "Search") }
                         }
@@ -367,7 +373,9 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                         if (top == Route.NowPlayingRoute || (split && top != Route.QueueRoute)) {
                             IconButton(onClick = { stack.add(Route.QueueRoute) }) { Icon(PlayerIcons.Queue, "Queue") }
                         }
-                        IconButton(onClick = { stack.add(Route.SettingsRoute) }) { Icon(Icons.Filled.Settings, "Settings") }
+                        if (top != Route.SettingsRoute) {
+                            IconButton(onClick = { stack.add(Route.SettingsRoute) }) { Icon(Icons.Filled.Settings, "Settings") }
+                        }
                     }
                 },
                 // Sideways phones are short on height: a slimmer bar.
