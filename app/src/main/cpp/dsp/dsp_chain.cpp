@@ -516,7 +516,7 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     voc.down1.setup(aaHz, 2.0 * sr, kButterQ1);
     voc.down2.setup(aaHz, 2.0 * sr, kButterQ2);
     for (Smoothed* s : {&compMix, &bassMix, &impMix, &ratioMinusOne, &transition, &hfTransition,
-                        &bassRatio, &bassPivot, &impactAmount, &volumeDb,
+                        &bassRatio, &bassPivot, &impactAmount, &volumeDb, &preGainDb,
                         &vocalMix, &presence, &detail, &air, &eqMix, &eqPreamp, &convMix,
                         &declipMix, &limiterMix})
         s->reset(sr, kSmoothingSeconds);
@@ -683,6 +683,7 @@ void Chain::setParams(const Params& p) {
     bassPivot.set(p.bassTransitionDb, snapNow);
     impactAmount.set(clampf(p.impactPercent, 0.0f, 100.0f) / 100.0f, snapNow);
     volumeDb.set(p.volumeDb, snapNow);
+    preGainDb.set(p.preGainDb, snapNow);
     vocalMix.set(p.vocalOn ? 1.0f : 0.0f, snapNow);
     presence.set(clampf(p.presencePercent, 0.0f, 100.0f) / 100.0f, snapNow);
     detail.set(clampf(p.detailPercent, 0.0f, 100.0f) / 100.0f, snapNow);
@@ -914,6 +915,10 @@ void Chain::process(float* data, int frames) {
     for (int i = 0; i < frames; i++) {
         float* f = data + (long) i * chans;
         float x[kMaxChannels] = {f[0], chans > 1 ? f[1] : 0.0f};
+        // Pre-gain: headroom before anything raises the level (identical samples stay identical,
+        // so the De-clipper still finds clips).
+        const float pre = dbToGain(preGainDb.next());
+        if (pre != 1.0f) for (int c = 0; c < chans; c++) x[c] *= pre;
         if (declipRuns) {  // first: repair the waveform before anything else works on it
             const float d = declipMix.next();
             for (int c = 0; c < chans; c++) {

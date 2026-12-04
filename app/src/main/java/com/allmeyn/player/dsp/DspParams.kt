@@ -22,7 +22,9 @@ enum class DspProcessor(val id: Int, val label: String) {
  */
 data class DspParams(
     val enabled: Boolean = false,
-    /** De-clipper: rebuilds hard-clipped peaks, before everything else. */
+    /** Pre-gain, first in the chain: headroom so the processing after it isn't overdriven. */
+    val preGainDb: Float = -6f,
+    /** De-clipper: rebuilds hard-clipped peaks, right after Pre-gain. */
     val declipOn: Boolean = false,
     val companderOn: Boolean = true,
     val expansionPercent: Float = 25f,   // -50..+50
@@ -72,6 +74,7 @@ data class DspParams(
             detailPercent = detailPercent.coerceIn(0f, 100f),
             airPercent = airPercent.coerceIn(0f, 100f),
             volumeDb = volumeDb.coerceIn(-40f, 10f),
+            preGainDb = preGainDb.coerceIn(-12f, 0f),
             eq = eq.sanitized(),
             convGainDb = convGainDb.coerceIn(-30f, 10f),
             order = CHAIN,
@@ -91,8 +94,8 @@ data class DspParams(
     /** What Settings → Sound lists as on: the De-clipper, then the processors, in chain order. */
     val stagesOn: List<String> get() = listOfNotNull(if (declipOn) DECLIPPER_LABEL else null) + processorsOn.map { it.label }
 
-    /** The Restoration Engine changes the audio (on, with the De-clipper, a processor or a volume change). */
-    val restorationActive: Boolean get() = enabled && (declipOn || companderOn || bassOn || impactOn || vocalOn || volumeDb != 0f)
+    /** The Restoration Engine changes the audio (on, with Pre-gain, the De-clipper, a processor or a volume change). */
+    val restorationActive: Boolean get() = enabled && (preGainDb != 0f || declipOn || companderOn || bassOn || impactOn || vocalOn || volumeDb != 0f)
 
     /** Whether the chain changes the audio at all: the Restoration Engine or either EQ. */
     val processes: Boolean get() = restorationActive || eqActive || convActive
@@ -119,8 +122,9 @@ data class DspParams(
         *eq.bands.flatMap { listOf(it.type.id.toFloat(), it.freqHz, it.gainDb, it.q) }.toFloatArray(),
         // then: convolution on (the filter itself goes separately: NativeDsp.setConvolution)
         if (convActive) 1f else 0f,
-        // then: the De-clipper
+        // then: the De-clipper, Pre-gain
         if (enabled && declipOn) 1f else 0f,
+        if (enabled) preGainDb else 0f,
     )
 
     fun toNativeOrder() = order.map { it.id }.toIntArray()

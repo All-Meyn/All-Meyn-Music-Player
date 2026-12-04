@@ -42,11 +42,11 @@ JNIEXPORT void JNICALL Java_com_allmeyn_player_dsp_NativeDsp_newSong(JNIEnv*, jc
 /**
  * values: [companderOn, expansion%, transitionDb, hfTransitionDb, bassOn, bass%, bassTransitionDb,
  *          impactOn, impact%, impactReleaseMs, volumeDb, limiterOn, vocalOn, presence%, detail%,
- *          air%, eqOn, eqPreampDb, eqBandCount, (eqType, Hz, dB, Q) x eqBandCount, convOn, declipOn];
+ *          air%, eqOn, eqPreampDb, eqBandCount, (eqType, Hz, dB, Q) x eqBandCount, convOn, declipOn, preGainDb];
  * order: kNumProcessors processor ids.
  */
 JNIEXPORT void JNICALL Java_com_allmeyn_player_dsp_NativeDsp_setParams(JNIEnv* env, jclass, jlong h, jfloatArray values, jintArray order) {
-    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 2;
+    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 3;
     const jsize length = h == 0 ? 0 : env->GetArrayLength(values);
     if (h == 0 || length < kValues || env->GetArrayLength(order) < kNumProcessors) return;
     jfloat v[kMaxValues] = {};
@@ -84,6 +84,7 @@ JNIEXPORT void JNICALL Java_com_allmeyn_player_dsp_NativeDsp_setParams(JNIEnv* e
         const int convAt = kValues + kEqHead + 4 * n;
         p.convOn = std::min<jsize>(length, kMaxValues) > convAt && v[convAt] != 0;
         p.declipOn = std::min<jsize>(length, kMaxValues) > convAt + 1 && v[convAt + 1] != 0;  // then the De-clipper
+        if (std::min<jsize>(length, kMaxValues) > convAt + 2) p.preGainDb = v[convAt + 2];   // then Pre-gain
     }
     for (int i = 0; i < kNumProcessors; i++) p.order[i] = o[i];
     chainOf(h)->setParams(p);

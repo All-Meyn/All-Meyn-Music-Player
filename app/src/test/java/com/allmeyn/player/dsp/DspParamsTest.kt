@@ -44,7 +44,8 @@ class DspParamsTest {
 
     @Test fun processesOnlyWhenOnAndSomethingToDo() {
         assertFalse(DspParams(enabled = false).processes)
-        assertFalse(DspParams(enabled = true, companderOn = false, bassOn = false, impactOn = false).processes)
+        assertFalse(DspParams(enabled = true, companderOn = false, bassOn = false, impactOn = false, preGainDb = 0f).processes)
+        assertTrue(DspParams(enabled = true, companderOn = false, preGainDb = -6f).processes)  // Pre-gain alone changes the level
         assertTrue(DspParams(enabled = true, companderOn = false, volumeDb = -3f).processes)
         assertTrue(DspParams(enabled = true, companderOn = false, vocalOn = true).processes)
         assertFalse(DspParams(enabled = false, vocalOn = true).processes)
@@ -57,8 +58,8 @@ class DspParamsTest {
             impactReleaseMs = 300f, volumeDb = -2f, limiterOn = true, declipOn = true,
             vocalOn = true, presencePercent = 60f, detailPercent = 30f, airPercent = 10f,
             order = listOf(DspProcessor.VOCAL, DspProcessor.BASS, DspProcessor.IMPACT, DspProcessor.COMPANDER))
-        // The 16 processor values, the headphone EQ (off, 0 dB preamp, no filters), convolution off, De-clipper on.
-        assertArrayEquals(floatArrayOf(1f, -20f, -25f, 2f, 0f, 40f, -18f, 1f, 75f, 300f, -2f, 1f, 1f, 60f, 30f, 10f, 0f, 0f, 0f, 0f, 1f), p.toNativeValues(), 0f)
+        // The 16 processor values, the headphone EQ (off, 0 dB preamp, no filters), convolution off, De-clipper on, Pre-gain.
+        assertArrayEquals(floatArrayOf(1f, -20f, -25f, 2f, 0f, 40f, -18f, 1f, 75f, 300f, -2f, 1f, 1f, 60f, 30f, 10f, 0f, 0f, 0f, 0f, 1f, -6f), p.toNativeValues(), 0f)
         assertArrayEquals(intArrayOf(3, 1, 2, 0), p.toNativeOrder())
     }
 
@@ -70,7 +71,8 @@ class DspParamsTest {
         val off = on.copy(enabled = false).toNativeValues()
         for (i in listOf(0, 4, 7, 10, 12, off.size - 1)) assertEquals("value $i", 0f, off[i])
         assertEquals(1f, off[11])
-        assertEquals(1f, on.toNativeValues().last())
+        assertEquals(1f, on.toNativeValues().let { it[it.size - 2] })  // De-clipper
+        assertEquals(-6f, on.toNativeValues().last())                   // Pre-gain (0 when off, above)
         assertEquals(-20f, off[2])  // settings themselves are kept
         assertEquals(1f, on.toNativeValues()[0])
         assertEquals(-2f, on.toNativeValues()[10])
@@ -101,10 +103,17 @@ class DspParamsTest {
     // The limiter (on by default) never makes untouched audio processed; the De-clipper does.
     @Test fun limiterAloneDoesNotProcess() {
         assertTrue(DspParams().limiterOn)
-        assertFalse(DspParams(enabled = true, companderOn = false, limiterOn = true).processes)
+        assertFalse(DspParams(enabled = true, companderOn = false, preGainDb = 0f, limiterOn = true).processes)
         assertTrue(DspParams(enabled = true, companderOn = false, declipOn = true).processes)
         assertFalse(DspParams(enabled = false, declipOn = true).processes)
         assertEquals(0f, DspParams(limiterOn = false).toNativeValues()[11])
+    }
+
+    // Pre-gain: -6 dB by default, -12..0 dB.
+    @Test fun preGain() {
+        assertEquals(-6f, DspParams().preGainDb)
+        assertEquals(-12f, DspParams(preGainDb = -20f).sanitized().preGainDb)
+        assertEquals(0f, DspParams(preGainDb = 3f).sanitized().preGainDb)
     }
 
     // Settings → Sound: the De-clipper first, then the processors on.

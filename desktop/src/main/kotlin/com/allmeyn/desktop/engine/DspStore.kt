@@ -47,6 +47,7 @@ object DspStore {
             detailPercent = prefs.getFloat("detailPercent", d.detailPercent),
             airPercent = prefs.getFloat("airPercent", d.airPercent),
             volumeDb = prefs.getFloat("volumeDb", d.volumeDb),
+            preGainDb = prefs.getFloat("preGainDb", d.preGainDb),
             declipOn = prefs.getBoolean("declipOn", d.declipOn),
             limiterOn = prefs.getBoolean("limiterOn", d.limiterOn),  // replaced Soft Clip: on unless saved off
             eqOn = prefs.getBoolean("eqOn", d.eqOn),
@@ -91,6 +92,7 @@ object DspStore {
         prefs.putFloat("detailPercent", p.detailPercent)
         prefs.putFloat("airPercent", p.airPercent)
         prefs.putFloat("volumeDb", p.volumeDb)
+        prefs.putFloat("preGainDb", p.preGainDb)
         prefs.putBoolean("declipOn", p.declipOn)
         prefs.putBoolean("limiterOn", p.limiterOn)
         prefs.put("order", p.order.joinToString(",") { it.name })

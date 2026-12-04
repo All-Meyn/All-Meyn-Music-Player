@@ -701,6 +701,12 @@ int main() {
         check(finite, "convolution: kernels swapped from another thread while playing (no crash, finite)", 0);
     }
 
+    // Pre-gain: -6 dB, first.
+    {
+        Params p; p.preGainDb = -6;
+        check(std::fabs(gainDb(p, 1000, -20) + 6) < 0.01, "pre-gain -6 dB", gainDb(p, 1000, -20));
+    }
+
     // De-clipper: rebuilds hard-clipped peaks, leaves everything else alone.
     {
         Declipper probe; probe.setup(SR, 2);

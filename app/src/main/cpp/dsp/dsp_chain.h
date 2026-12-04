@@ -1,4 +1,4 @@
-// All-Meyn DSP chain: a De-clipper first, then Compressor/Expander (4 bands), Bass Restoration,
+// All-Meyn DSP chain: Pre-gain and a De-clipper first, then Compressor/Expander (4 bands), Bass Restoration,
 // Impact Restoration, Vocal & Detail Restoration, and an output stage (Volume, True-peak limiter).
 // Each processor has its own crossovers and detectors, its own on/off (crossfaded, so toggling never
 // clicks), and the processors run in the order given (the app sends a fixed one).
@@ -87,7 +87,8 @@ struct Params {
     float eqPreampDb = 0.0f;         // -30..+10, usually negative to leave headroom for boosts
     int   eqBandCount = 0;           // 0..kMaxEqBands
     EqBand eqBands[kMaxEqBands];
-    // De-clipper (before the processors)
+    // Pre-gain (first: headroom for everything after it) and De-clipper (before the processors)
+    float preGainDb = 0.0f;          // -12..0
     bool  declipOn = false;
     // Output
     float volumeDb = 0.0f;           // -40..+10
@@ -362,7 +363,7 @@ private:
     Smoothed compMix, bassMix, impMix;  // processor on/off crossfades
     Smoothed ratioMinusOne, transition, hfTransition;
     Smoothed bassRatio, bassPivot;
-    Smoothed impactAmount, volumeDb;
+    Smoothed impactAmount, volumeDb, preGainDb;
     Smoothed vocalMix, presence, detail, air;
     float lastReleaseMs = -1;
 
