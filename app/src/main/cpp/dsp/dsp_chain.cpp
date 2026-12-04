@@ -27,7 +27,16 @@ constexpr float kImpactFastAttackSeconds = 0.0005f;
 constexpr float kImpactDeadbandDb = 2.0f;
 constexpr double kSmoothingSeconds = 0.05;
 constexpr double kPi = 3.14159265358979323846;
-constexpr float kClipperKnee = 0.891f;  // -1 dBFS
+// De-clipper / true-peak limiter
+constexpr double kDeclipMaxRunSeconds = 0.0015;  // longer flat runs are square waves or DC, not clips
+constexpr float kDeclipMinLevel = 0.25f;         // -12 dBFS: clips are at the song's loudest
+constexpr float kDeclipNear = 0.98855309f;       // -0.1 dB below the recent loudest level
+constexpr float kDeclipSame = 1.0e-6f;           // "identical" samples (relative)
+constexpr float kDeclipMaxLift = 2.0f;           // a rebuilt peak goes at most +6 dB over the clip
+constexpr double kDeclipCeilingDbPerSecond = 0.5;
+constexpr float kLimiterCeilingDb = -1.0f;       // dBTP
+constexpr double kLimiterLookaheadSeconds = 0.0015;
+constexpr double kLimiterSongRecoverDbPerSecond = 60.0;  // back up at a new song: 6 dB in 100 ms
 constexpr float kDetectorFloor = 1.0e-10f;
 constexpr float kImpactEnvFloor = 1.0e-5f;
 // ---- Vocal & Detail Restoration ----
@@ -63,15 +72,194 @@ float onePole(double seconds, double sr) { return (float) (1.0 - std::exp(-1.0 /
 float onePoleHz(double hz, double sr) { return (float) (1.0 - std::exp(-2.0 * 3.14159265358979323846 * hz / sr)); }
 float pole(double seconds, double sr) { return (float) std::exp(-1.0 / (seconds * sr)); }
 
-float softClipSample(float x) {
-    const float a = std::fabs(x);
-    if (a <= kClipperKnee) return x;
-    const float range = 1.0f - kClipperKnee;
-    return std::copysign(kClipperKnee + range * std::tanh((a - kClipperKnee) / range), x);
-}
-
 inline void snap(float& v) { if (std::fabs(v) < 1.0e-15f) v = 0; }
 }  // namespace
+
+// ---- De-clipper ------------------------------------------------------------------------------
+
+void Declipper::setup(double sampleRate, int channels) {
+    (void) channels;
+    maxRun = std::clamp((int) std::lround(sampleRate * kDeclipMaxRunSeconds), 8, 2048);
+    len = maxRun + 5;  // a run, the 2 samples before it and the 2 after it all stay in the buffer
+    for (auto& b : buf) b.assign((size_t) len, 0.0f);
+    ceilingDecay = (float) std::pow(10.0, -kDeclipCeilingDbPerSecond / 20.0 / sampleRate);
+    reset();
+}
+
+void Declipper::reset() {
+    for (auto& b : buf) std::fill(b.begin(), b.end(), 0.0f);
+    for (int c = 0; c < kMaxChannels; c++) n[c] = runStart[c] = pendingEnd[c] = runLen[c] = pendingLen[c] = 0;
+    ceiling = frameMax = 0;
+    repaired = 0;
+}
+
+float Declipper::process(int ch, float x) {
+    const long i = n[ch]++;
+    at(ch, i) = x;
+    const float a = std::fabs(x);
+    frameMax = std::max(frameMax, a);
+    // Identical to the previous sample, at the recent loudest level: part of a clipped run.
+    bool same = false;
+    if (i >= 1 && a >= kDeclipMinLevel && a >= ceiling * kDeclipNear) {
+        const float prev = at(ch, i - 1);
+        same = std::fabs(x - prev) <= kDeclipSame * a && (x > 0) == (prev > 0);
+    }
+    if (runLen[ch] > 0) {
+        if (same) {
+            if (runLen[ch] <= maxRun) runLen[ch]++;
+            else runLen[ch] = maxRun + 1;  // too long: left alone when it ends
+        } else {
+            if (runLen[ch] >= 3 && runLen[ch] <= maxRun && runStart[ch] >= 2) {
+                pendingEnd[ch] = i - 1;
+                pendingLen[ch] = runLen[ch];
+            }
+            runLen[ch] = 0;
+        }
+    } else if (same) {
+        runStart[ch] = i - 1;
+        runLen[ch] = 2;
+    }
+    // A finished run is rebuilt once the 2 samples after it are in.
+    if (pendingLen[ch] > 0 && i == pendingEnd[ch] + 2) {
+        rebuild(ch, pendingEnd[ch] - pendingLen[ch] + 1, pendingLen[ch]);
+        pendingLen[ch] = 0;
+    }
+    const long out = i - (len - 1);
+    return out >= 0 ? at(ch, out) : 0.0f;
+}
+
+void Declipper::endFrame() {
+    ceiling = std::max(ceiling * ceilingDecay, frameMax);
+    frameMax = 0;
+}
+
+void Declipper::rebuild(int ch, long start, int runLen) {
+    const long end = start + runLen - 1;
+    const float c = at(ch, start);
+    const float sg = c > 0 ? 1.0f : -1.0f;
+    const float s0 = at(ch, start - 2), p0 = at(ch, start - 1), p1 = at(ch, end + 1), s3 = at(ch, end + 2);
+    // Only a waveform that rises into the clip and falls out of it (same sign, below the clip).
+    if (sg * p0 <= 0 || sg * p1 <= 0 || sg * p0 >= sg * c || sg * p1 >= sg * c) return;
+    const float span = (float) (runLen + 1);
+    const float m0 = (p0 - s0) * span, m1 = (s3 - p1) * span;  // slopes over the whole gap
+    const float cap = std::fabs(c) * kDeclipMaxLift;
+    for (int k = 1; k <= runLen; k++) {
+        const float t = (float) k / span, t2 = t * t, t3 = t2 * t;
+        float y = (2 * t3 - 3 * t2 + 1) * p0 + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * p1 + (t3 - t2) * m1;
+        if (sg * y < sg * c) y = c;                        // never below the clipped level
+        if (std::fabs(y) > cap) y = sg * cap;
+        at(ch, start + k - 1) = y;
+    }
+    repaired++;
+}
+
+// ---- True-peak limiter ------------------------------------------------------------------------
+
+void TruePeakLimiter::setup(double sampleRate, int channels, float ceilingDb) {
+    chans = std::min(std::max(channels, 1), kMaxChannels);
+    factor = sampleRate <= 96000.0 ? 4 : 2;  // inter-sample overs shrink as the rate goes up
+    window = std::max(8, (int) std::lround(sampleRate * kLimiterLookaheadSeconds));
+    ceiling = std::pow(10.0f, ceilingDb / 20.0f);
+    recoverC = (float) std::pow(10.0, kLimiterSongRecoverDbPerSecond / 20.0 / sampleRate);  // per-sample growth
+    // Windowed-sinc interpolator (Blackman), one phase per point between two samples, each phase
+    // normalised to unity gain at DC.
+    constexpr int taps = 2 * kHalfTaps;
+    coeff.assign((size_t) (factor - 1) * taps, 0.0f);
+    for (int p = 1; p < factor; p++) {
+        double sum = 0;
+        double h[taps];
+        for (int i = 0; i < taps; i++) {
+            const double t = (double) p / factor - (i - (kHalfTaps - 1));  // from tap i to the point
+            const double pi = 3.14159265358979323846;
+            const double sinc = t == 0 ? 1.0 : std::sin(pi * t) / (pi * t);
+            const double w = std::fabs(t) >= kHalfTaps ? 0.0
+                           : 0.42 + 0.5 * std::cos(pi * t / kHalfTaps) + 0.08 * std::cos(2 * pi * t / kHalfTaps);
+            h[i] = sinc * w;
+            sum += h[i];
+        }
+        for (int i = 0; i < taps; i++) coeff[(size_t) (p - 1) * taps + i] = (float) (h[i] / sum);
+    }
+    for (int c = 0; c < kMaxChannels; c++) {
+        hist[c].assign(taps, 0.0f);
+        audio[c].assign((size_t) delay() + 1, 0.0f);
+    }
+    held.assign((size_t) window + 1, 1.0f);
+    heldAt.assign((size_t) window + 1, 0);
+    ramp.assign((size_t) window, 1.0f);
+    reset();
+}
+
+void TruePeakLimiter::reset(bool keepHold) {
+    for (int c = 0; c < kMaxChannels; c++) {
+        std::fill(hist[c].begin(), hist[c].end(), 0.0f);
+        std::fill(audio[c].begin(), audio[c].end(), 0.0f);
+    }
+    if (!keepHold) {
+        released = 1;
+        recovering = false;
+    }
+    std::fill(ramp.begin(), ramp.end(), released);
+    rampSum = (double) released * window;
+    below = released < 1.0f ? window : 0;
+    head = tail = 0;
+    pos = 0;
+    lastInterval = 0;
+}
+
+float TruePeakLimiter::process(float x[kMaxChannels]) {
+    constexpr int taps = 2 * kHalfTaps;
+    const int alen = (int) audio[0].size();
+    for (int c = 0; c < chans; c++) {
+        hist[c][(size_t) (pos % taps)] = x[c];
+        audio[c][(size_t) (pos % alen)] = x[c];
+    }
+    // The sample kHalfTaps back, and the waveform between it and the next one.
+    float peak = 0, interval = 0;
+    if (pos >= taps - 1) {
+        for (int c = 0; c < chans; c++) {
+            const std::vector<float>& h = hist[c];
+            peak = std::max(peak, std::fabs(h[(size_t) ((pos - kHalfTaps) % taps)]));
+            for (int p = 0; p < factor - 1; p++) {
+                const float* k = coeff.data() + (size_t) p * taps;
+                float v = 0;
+                for (int i = 0; i < taps; i++) v += k[i] * h[(size_t) ((pos - (taps - 1) + i) % taps)];
+                interval = std::max(interval, std::fabs(v));
+            }
+        }
+    }
+    const float tp = std::max(peak, std::max(interval, lastInterval));
+    lastInterval = interval;
+    const float need = tp > ceiling ? ceiling / tp : 1.0f;
+    // Smallest gain needed in the look-ahead window (monotonic deque, capacity window + 1).
+    // Expired entries leave first, so it never holds more than window entries.
+    const int cap = window + 1;
+    while (head != tail && heldAt[(size_t) head] <= pos - window) head = (head + 1) % cap;
+    while (head != tail && held[(size_t) ((tail - 1 + cap) % cap)] >= need) tail = (tail - 1 + cap) % cap;
+    held[(size_t) tail] = need;
+    heldAt[(size_t) tail] = pos;
+    tail = (tail + 1) % cap;
+    const float h = held[(size_t) head];
+    // Down at once, and held there for the rest of the song (no pumping); after newSong() it
+    // rises back to exactly 1 at 60 dB/s.
+    if (recovering) {
+        released *= recoverC;
+        if (released >= 1.0f) { released = 1.0f; recovering = false; }
+    }
+    released = std::min(h, released);
+    // Ramped in over the window (box average), so the held gain is reached when its peak comes out.
+    const size_t slot = (size_t) (pos % window);
+    if (ramp[slot] < 1.0f) below--;
+    if (released < 1.0f) below++;
+    rampSum += (double) released - ramp[slot];
+    ramp[slot] = released;
+    float g = 1.0f;
+    if (below == 0) rampSum = window;  // exactly unity: bit-transparent
+    else g = (float) std::min(1.0, rampSum / window);
+    const long out = pos - delay();
+    for (int c = 0; c < chans; c++) x[c] = out >= 0 ? audio[c][(size_t) (out % alen)] * g : 0.0f;
+    pos++;
+    return g;
+}
 
 // ---- LR4 --------------------------------------------------------------------------------------
 
@@ -316,6 +504,8 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     voc.fill1.setupHighpass(kLosslessFillHz, 2.0 * sr, kButterQ1);
     voc.fill2.setupHighpass(kLosslessFillHz, 2.0 * sr, kButterQ2);
     cutoffDet.setup(sr);
+    declip.setup(sr, chans);
+    limiter.setup(sr, chans, kLimiterCeilingDb - 0.05f);  // margin for the short interpolator
     attFast = pole(kAttFastS, sr);
     relFast = pole(kRelFastS, sr);
     attSlow = pole(kAttSlowS, sr);
@@ -326,8 +516,9 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     voc.down1.setup(aaHz, 2.0 * sr, kButterQ1);
     voc.down2.setup(aaHz, 2.0 * sr, kButterQ2);
     for (Smoothed* s : {&compMix, &bassMix, &impMix, &ratioMinusOne, &transition, &hfTransition,
-                        &bassRatio, &bassPivot, &impactAmount, &volumeDb,
-                        &vocalMix, &presence, &detail, &air, &eqMix, &eqPreamp, &convMix})
+                        &bassRatio, &bassPivot, &impactAmount, &volumeDb, &preGainDb,
+                        &vocalMix, &presence, &detail, &air, &eqMix, &eqPreamp, &convMix,
+                        &declipMix, &limiterMix})
         s->reset(sr, kSmoothingSeconds);
     reset();
 }
@@ -347,7 +538,10 @@ void Chain::reset() {
     bassDet.levelDb = powerToDb(kDetectorFloor);
     voc.reset();
     for (auto& f : eqFilters) f.reset();
-    compFresh = bassFresh = impFresh = vocFresh = eqFresh = convFresh = true;
+    declip.reset();
+    limiter.reset(/* keepHold= */ true);  // a seek within the song keeps the level
+    declipRate = 0;
+    compFresh = bassFresh = impFresh = vocFresh = eqFresh = convFresh = declipFresh = true;  // (not the limiter: it keeps its level)
     m = Meters {};
 }
 
@@ -489,11 +683,13 @@ void Chain::setParams(const Params& p) {
     bassPivot.set(p.bassTransitionDb, snapNow);
     impactAmount.set(clampf(p.impactPercent, 0.0f, 100.0f) / 100.0f, snapNow);
     volumeDb.set(p.volumeDb, snapNow);
+    preGainDb.set(p.preGainDb, snapNow);
     vocalMix.set(p.vocalOn ? 1.0f : 0.0f, snapNow);
     presence.set(clampf(p.presencePercent, 0.0f, 100.0f) / 100.0f, snapNow);
     detail.set(clampf(p.detailPercent, 0.0f, 100.0f) / 100.0f, snapNow);
     air.set(clampf(p.airPercent, 0.0f, 100.0f) / 100.0f, snapNow);
-    softClip = p.softClip;
+    declipMix.set(p.declipOn ? 1.0f : 0.0f, snapNow);
+    limiterMix.set(p.limiterOn ? 1.0f : 0.0f, snapNow);
     if (p.impactReleaseMs != lastReleaseMs) {
         lastReleaseMs = p.impactReleaseMs;
         for (auto& t : trans) t.releaseC = onePole(0.001 * clampf(p.impactReleaseMs, 1.0f, 10000.0f) * t.releaseScale, sr);
@@ -708,10 +904,29 @@ void Chain::runVocal(float x[kMaxChannels], int n) {
 
 void Chain::process(float* data, int frames) {
     takeOfferedConvolution();  // a new convolution kernel, if one was handed over
-    float peak = 0;
+    float peak = 0, minGain = 1;
+    // Off and settled: skipped, and started fresh (silent delay line) when switched on again.
+    const bool declipRuns = declipMix.targetValue() > 0 || !declipMix.idle();
+    const bool limiterRuns = limiterMix.targetValue() > 0 || !limiterMix.idle();
+    if (!declipRuns) declipFresh = true;
+    else if (declipFresh) { declip.reset(); declipFresh = false; }
+    if (!limiterRuns) limiterFresh = true;
+    else if (limiterFresh) { limiter.reset(); limiterFresh = false; }
     for (int i = 0; i < frames; i++) {
         float* f = data + (long) i * chans;
         float x[kMaxChannels] = {f[0], chans > 1 ? f[1] : 0.0f};
+        // Pre-gain: headroom before anything raises the level (identical samples stay identical,
+        // so the De-clipper still finds clips).
+        const float pre = dbToGain(preGainDb.next());
+        if (pre != 1.0f) for (int c = 0; c < chans; c++) x[c] *= pre;
+        if (declipRuns) {  // first: repair the waveform before anything else works on it
+            const float d = declipMix.next();
+            for (int c = 0; c < chans; c++) {
+                const float y = declip.process(c, x[c]);
+                x[c] = d >= 1.0f ? y : x[c] + d * (y - x[c]);  // fully on: exactly the de-clipper's output
+            }
+            declip.endFrame();
+        }
         for (int slot = 0; slot < kNumProcessors; slot++) {
             switch (order[slot]) {
                 case kCompander: runCompander(x, chans); break;
@@ -720,16 +935,30 @@ void Chain::process(float* data, int frames) {
                 case kVocal: runVocal(x, chans); break;
             }
         }
-        runEq(x, chans);    // headphone correction last, before volume and soft clip
+        runEq(x, chans);    // headphone correction last, before volume and the limiter
         runConv(x, chans);  // (convolution EQ right after the parametric one)
         const float vol = dbToGain(volumeDb.next());
+        for (int c = 0; c < chans; c++) x[c] *= vol;
+        if (limiterRuns) {
+            const float l = limiterMix.next();
+            float y[kMaxChannels] = {x[0], x[1]};
+            const float g = limiter.process(y);
+            for (int c = 0; c < chans; c++) x[c] = l >= 1.0f ? y[c] : x[c] + l * (y[c] - x[c]);
+            minGain = std::min(minGain, 1.0f - l * (1.0f - g));
+        }
         for (int c = 0; c < chans; c++) {
-            float y = x[c] * vol;
-            if (softClip) y = softClipSample(y);
-            f[c] = y;
-            peak = std::max(peak, std::fabs(y));
+            f[c] = x[c];
+            peak = std::max(peak, std::fabs(x[c]));
         }
     }
+    if (frames > 0) {
+        const double seconds = frames / sr;
+        const float runs = (float) declip.takeRepaired() / chans;  // per channel
+        declipRate += (float) (1.0 - std::exp(-seconds)) * ((float) (runs / seconds) - declipRate);
+        if (!declipRuns) declipRate = 0;
+    }
+    m.declipPerSecond = declipRate;
+    m.limiterDb = amplitudeToDb(minGain);
     compSplit.snapToZero();
     impSplit.snapToZero();
     bassSplit.snapToZero();

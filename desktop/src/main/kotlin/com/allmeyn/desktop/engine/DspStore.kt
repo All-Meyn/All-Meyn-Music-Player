@@ -47,7 +47,9 @@ object DspStore {
             detailPercent = prefs.getFloat("detailPercent", d.detailPercent),
             airPercent = prefs.getFloat("airPercent", d.airPercent),
             volumeDb = prefs.getFloat("volumeDb", d.volumeDb),
-            softClip = prefs.getBoolean("softClip", d.softClip),
+            preGainDb = prefs.getFloat("preGainDb", d.preGainDb),
+            declipOn = prefs.getBoolean("declipOn", d.declipOn),
+            limiterOn = prefs.getBoolean("limiterOn", d.limiterOn),  // replaced Soft Clip: on unless saved off
             eqOn = prefs.getBoolean("eqOn", d.eqOn),
             eq = prefs.get("eqProfile", null)?.let { EqLibrary.decode(it).firstOrNull() } ?: d.eq,
             convOn = prefs.getBoolean("convOn", d.convOn),
@@ -90,7 +92,9 @@ object DspStore {
         prefs.putFloat("detailPercent", p.detailPercent)
         prefs.putFloat("airPercent", p.airPercent)
         prefs.putFloat("volumeDb", p.volumeDb)
-        prefs.putBoolean("softClip", p.softClip)
+        prefs.putFloat("preGainDb", p.preGainDb)
+        prefs.putBoolean("declipOn", p.declipOn)
+        prefs.putBoolean("limiterOn", p.limiterOn)
         prefs.put("order", p.order.joinToString(",") { it.name })
         prefs.putBoolean("eqOn", p.eqOn)
         prefs.put("eqProfile", EqLibrary.encode(listOf(p.eq)))  // ≤ 20 filters: well under Preferences' 8 KB

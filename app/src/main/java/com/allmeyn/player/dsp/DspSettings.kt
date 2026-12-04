@@ -42,7 +42,9 @@ object DspSettings {
             detailPercent = p.getFloat("detailPercent", d.detailPercent),
             airPercent = p.getFloat("airPercent", d.airPercent),
             volumeDb = p.getFloat("volumeDb", d.volumeDb),
-            softClip = p.getBoolean("softClip", d.softClip),
+            preGainDb = p.getFloat("preGainDb", d.preGainDb),
+            declipOn = p.getBoolean("declipOn", d.declipOn),
+            limiterOn = p.getBoolean("limiterOn", d.limiterOn),  // replaced Soft Clip: on unless saved off
             eqOn = p.getBoolean("eqOn", d.eqOn),
             eq = p.getString("eqProfile", null)?.let { EqLibrary.decode(it).firstOrNull() } ?: d.eq,
             convOn = p.getBoolean("convOn", d.convOn),
@@ -91,7 +93,9 @@ object DspSettings {
             .putFloat("detailPercent", new.detailPercent)
             .putFloat("airPercent", new.airPercent)
             .putFloat("volumeDb", new.volumeDb)
-            .putBoolean("softClip", new.softClip)
+            .putFloat("preGainDb", new.preGainDb)
+            .putBoolean("declipOn", new.declipOn)
+            .putBoolean("limiterOn", new.limiterOn)
             .putString("order", new.order.joinToString(",") { it.name })
             .putBoolean("eqOn", new.eqOn)
             .putString("eqProfile", EqLibrary.encode(listOf(new.eq)))

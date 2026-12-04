@@ -1,7 +1,15 @@
-// All-Meyn DSP chain: Compressor/Expander (4 bands), Bass Restoration, Impact Restoration, Vocal &
-// Detail Restoration, and an output stage (Volume, Soft Clip). Each processor has its own
-// crossovers and detectors, its own on/off (crossfaded, so toggling never clicks), and the
-// processors run in a user-chosen order.
+// All-Meyn DSP chain: Pre-gain and a De-clipper first, then Compressor/Expander (4 bands), Bass Restoration,
+// Impact Restoration, Vocal & Detail Restoration, and an output stage (Volume, True-peak limiter).
+// Each processor has its own crossovers and detectors, its own on/off (crossfaded, so toggling never
+// clicks), and the processors run in the order given (the app sends a fixed one).
+//
+// The De-clipper rebuilds the tops of hard-clipped waveforms (runs of identical samples at the
+// song's loudest level) with a curve that follows the slopes going into and out of the clip. The
+// True-peak limiter keeps the output, including the peaks between samples (4x / 2x oversampled),
+// at or below -1 dBTP with a 1.5 ms look-ahead, and holds the lowest level it needed until the
+// next song (no pumping); until it first needs to, it leaves the audio untouched. Both
+// delay the audio slightly while on (about 1.5 ms each) and crossfade with the undelayed audio when
+// switched, so the chain is not delayed at all with them off.
 //
 // Vocal & Detail Restoration works on the mid (L+R) signal only, so the stereo image is kept:
 // Presence lifts consonant attacks in the 300 Hz - 4.5 kHz vocal band, Detail gently raises that
@@ -28,6 +36,7 @@
 #pragma once
 
 #include <atomic>
+#include <vector>
 
 #include "convolver.h"
 
@@ -78,9 +87,12 @@ struct Params {
     float eqPreampDb = 0.0f;         // -30..+10, usually negative to leave headroom for boosts
     int   eqBandCount = 0;           // 0..kMaxEqBands
     EqBand eqBands[kMaxEqBands];
+    // Pre-gain (first: headroom for everything after it) and De-clipper (before the processors)
+    float preGainDb = 0.0f;          // -12..0
+    bool  declipOn = false;
     // Output
     float volumeDb = 0.0f;           // -40..+10
-    bool  softClip = false;
+    bool  limiterOn = false;         // true-peak limiter at -1 dBTP, last
     // Processing order of the processors (a permutation of 0..kNumProcessors-1). Vocal & Detail
     // Restoration always runs first: setParams moves it to the front whatever order is given.
     int   order[kNumProcessors] = {kVocal, kCompander, kBass, kImpact};
@@ -94,8 +106,10 @@ struct Meters {
     float outputPeak;           // largest |output| in the last call
     float vocalDb;              // Vocal & Detail Restoration gain on the vocal band
     float airCutoffHz;          // treble cutoff Air is working with; 0 = full-range source
+    float declipPerSecond;      // clipped peaks rebuilt per second (smoothed)
+    float limiterDb;            // the limiter's deepest gain reduction in the last call (<= 0)
 };
-constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1;
+constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1;
 
 /** juce::dsp::LinkwitzRileyFilter (LR4, TPT): both outputs, or the matching allpass. */
 class LR4 {
@@ -212,6 +226,76 @@ struct VocalState {
     void reset();
 };
 
+/**
+ * Rebuilds hard-clipped peaks. A clip is a run of 3 or more identical samples (same sign) within
+ * 0.1 dB of the loudest level of the last few seconds; natural peaks are never identical for long,
+ * and when one is (a quantised bass peak) its slopes are flat, so the rebuild adds next to nothing.
+ * The run is redrawn with a cubic Hermite curve from the two samples before it to the two after it,
+ * never below the clipped level and at most +6 dB above it. Runs longer than ~1.5 ms are left alone
+ * (square waves, DC). Delays its channel by delay() samples. Per channel, interleaved calls.
+ */
+class Declipper {
+public:
+    void setup(double sampleRate, int channels);
+    void reset();
+    /** One sample of channel [ch] in; the sample delay() samples earlier out (rebuilt if it was clipped). */
+    float process(int ch, float x);
+    /** Called once per frame after every channel, so the ceiling follows all channels together. */
+    void endFrame();
+    int delay() const { return len - 1; }
+    /** Clipped runs rebuilt since the last call (and cleared). */
+    int takeRepaired() { const int n = repaired; repaired = 0; return n; }
+private:
+    void rebuild(int ch, long start, int runLen);
+    float& at(int ch, long i) { return buf[ch][(size_t) (i % len)]; }
+    std::vector<float> buf[kMaxChannels];
+    int len = 1, maxRun = 0;
+    long n[kMaxChannels] {};                  // samples written per channel
+    long runStart[kMaxChannels] {};
+    int runLen[kMaxChannels] {};              // 0 = not in a run
+    long pendingEnd[kMaxChannels] {};         // last sample of a finished run waiting for 2 samples after it
+    int pendingLen[kMaxChannels] {};          // 0 = none
+    float ceiling = 0, frameMax = 0, ceilingDecay = 1;
+    int repaired = 0;
+};
+
+/**
+ * Keeps the output's true peak (the waveform between samples too) at or below [ceiling]: true peak
+ * estimated with a 4x (2x above 96 kHz) windowed-sinc interpolator, then the gain needed for the
+ * loudest peak in the next 1.5 ms is held and ramped in over those 1.5 ms (a box average of the
+ * held gain), so it's always reached in time. It never comes back up during a song (user's choice:
+ * the level steps down at a loud peak and stays there, so the volume doesn't pump); newSong() lets
+ * it rise back to 1 over ~100 ms. One gain for all channels. Gain exactly 1 (bit-transparent,
+ * apart from the delay) until it first needs to limit.
+ */
+class TruePeakLimiter {
+public:
+    static constexpr int kHalfTaps = 6;       // 12 taps per interpolated point
+    void setup(double sampleRate, int channels, float ceilingDb);
+    /** Clears the audio; [keepHold] keeps the level held so far (a seek within the song). */
+    void reset(bool keepHold = false);
+    /** A new song begins: the held level rises back to 1 (unless the new song needs it lower). */
+    void newSong() { recovering = true; }
+    /** One frame in place: the frame delay() frames earlier, limited. Returns the gain applied. */
+    float process(float x[kMaxChannels]);
+    int delay() const { return window - 1 + kHalfTaps; }
+private:
+    int chans = 1, factor = 4, window = 1;
+    float ceiling = 1, recoverC = 1;
+    std::vector<float> coeff;                 // (factor - 1) phases x 2*kHalfTaps
+    std::vector<float> hist[kMaxChannels];    // last 2*kHalfTaps input samples
+    std::vector<float> audio[kMaxChannels];   // delay line, delay() + 1
+    std::vector<float> held;                  // monotonic deque of required gains (values)
+    std::vector<long> heldAt;                 //   and their positions
+    std::vector<float> ramp;                  // released gains in the box window
+    int below = 0;                            //   how many of them are below 1
+    int head = 0, tail = 0;                   // deque [head, tail) mod (window + 1)
+    long pos = 0;
+    double rampSum = 0;
+    float released = 1, lastInterval = 0;     // released = the held level
+    bool recovering = false;
+};
+
 class Chain {
 public:
     Chain(double sampleRate, int channels);
@@ -232,7 +316,10 @@ public:
     int convolutionLatency() const { return convLatency.load(std::memory_order_relaxed); }
     /** Interleaved float frames, in place. */
     void process(float* data, int frames);
+    /** Clears all filter/envelope state (a seek); the limiter keeps the level it holds. */
     void reset();
+    /** A new song begins (gapless join or the next song): the limiter's held level is let go. */
+    void newSong() { limiter.newSong(); }
     const Meters& meters() const { return m; }
     double sampleRate() const { return sr; }
     int channels() const { return chans; }
@@ -276,10 +363,17 @@ private:
     Smoothed compMix, bassMix, impMix;  // processor on/off crossfades
     Smoothed ratioMinusOne, transition, hfTransition;
     Smoothed bassRatio, bassPivot;
-    Smoothed impactAmount, volumeDb;
+    Smoothed impactAmount, volumeDb, preGainDb;
     Smoothed vocalMix, presence, detail, air;
     float lastReleaseMs = -1;
-    bool softClip = false;
+
+    // De-clipper and true-peak limiter: crossfaded between the delayed (processed) and the
+    // undelayed audio, and skipped entirely while off.
+    Declipper declip;
+    TruePeakLimiter limiter;
+    Smoothed declipMix, limiterMix;
+    float declipRate = 0;
+    bool declipFresh = true, limiterFresh = true;
 
     VocalState voc;
     float vocLowC, vocHighC, airC, airC2;          // one-pole coefficients (airC2 at 2x rate)

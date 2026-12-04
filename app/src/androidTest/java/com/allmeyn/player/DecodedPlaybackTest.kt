@@ -120,7 +120,7 @@ class DecodedPlaybackTest {
     /** DSP on: integer audio (converted to float for the chain) and float audio (in place). */
     @Test fun dspOnIntegerAndFloatAudio() {
         DspSettings.update(context) {
-            it.copy(enabled = true, companderOn = true, bassOn = true, impactOn = true, expansionPercent = -30f, softClip = true)
+            it.copy(enabled = true, companderOn = true, bassOn = true, impactOn = true, expansionPercent = -30f, declipOn = true, limiterOn = true)
         }
         try {
             play(asset("clip16.ape"), dop = false, rate = 44_100, encoding = C.ENCODING_PCM_16BIT, expectDsp = true)

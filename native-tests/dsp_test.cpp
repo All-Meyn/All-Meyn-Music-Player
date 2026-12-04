@@ -251,15 +251,10 @@ int main() {
         check(same == 0.0, "an invalid order is ignored (default order kept)", same);
     }
 
-    // 11. Volume and Soft Clip.
+    // 11. Volume.
     {
         Params p; p.volumeDb = -6;
         check(std::fabs(gainDb(p, 1000, -20) + 6) < 0.01, "volume -6 dB", gainDb(p, 1000, -20));
-        Params c; c.volumeDb = 10; c.softClip = true;
-        auto out = run(c, sine(1000, -3, 0.5));
-        float peak = 0;
-        for (float v : out) peak = std::fmax(peak, std::fabs(v));
-        check(peak <= 1.0f, "soft clip keeps peaks at or below 0 dBFS", peak);
     }
 
     // 12. Mono input works.
@@ -704,6 +699,173 @@ int main() {
         stop = true;
         offer.join();
         check(finite, "convolution: kernels swapped from another thread while playing (no crash, finite)", 0);
+    }
+
+    // Pre-gain: -6 dB, first.
+    {
+        Params p; p.preGainDb = -6;
+        check(std::fabs(gainDb(p, 1000, -20) + 6) < 0.01, "pre-gain -6 dB", gainDb(p, 1000, -20));
+    }
+
+    // De-clipper: rebuilds hard-clipped peaks, leaves everything else alone.
+    {
+        Declipper probe; probe.setup(SR, 2);
+        const int D = probe.delay();
+        const int n = (int) (SR * 1.0);
+        // A 997 Hz sine at 1.6 clipped at 1.0 (4 dB of clipping), as a loud master would be.
+        std::vector<float> orig(2 * n), clipped(2 * n);
+        for (int i = 0; i < n; i++) {
+            const double v = 1.6 * std::sin(2 * PI * 997 * i / SR);
+            orig[2 * i] = orig[2 * i + 1] = (float) v;
+            clipped[2 * i] = clipped[2 * i + 1] = (float) std::fmax(-1.0, std::fmin(1.0, v));
+        }
+        Params p; p.declipOn = true;
+        auto out = run(p, clipped);
+        double errClip = 0, errOut = 0;
+        int count = 0;
+        for (int i = 2000; i < n - 2000; i++) {
+            if (std::fabs(clipped[2 * i]) < 1.0f) continue;  // only where the clip was
+            errClip += std::pow(clipped[2 * i] - orig[2 * i], 2);
+            errOut += std::pow(out[2 * (i + D)] - orig[2 * i], 2);
+            count++;
+        }
+        const double reduction = 10 * std::log10(errClip / std::fmax(errOut, 1e-30));
+        check(count > 0 && reduction > 10, "de-clip: clipped 997 Hz sine rebuilt (error down by dB)", reduction);
+        float outPeak = 0;
+        for (int i = 2000; i < n - 2000; i++) outPeak = std::fmax(outPeak, std::fabs(out[2 * i]));
+        check(outPeak > 1.3f && outPeak <= 2.0f, "de-clip: rebuilt peaks rise above the clip, at most +6 dB", outPeak);
+
+        // Unclipped music-like signal: identical, only delayed.
+        std::vector<float> music(2 * n);
+        for (int i = 0; i < n; i++)
+            music[2 * i] = music[2 * i + 1] = (float) (0.6 * std::sin(2 * PI * 220 * i / SR) + 0.3 * std::sin(2 * PI * 3100 * i / SR));
+        auto m2 = run(p, music);
+        double diff = 0;
+        for (int i = 0; i + D < n; i++) diff = std::fmax(diff, std::fabs(m2[2 * (i + D)] - music[2 * i]));
+        check(diff == 0.0, "de-clip: unclipped audio comes out identical (delayed)", diff);
+
+        // A full-scale 40 Hz sine quantised to 16 bits repeats samples at its peaks: next to no change.
+        std::vector<float> bass(2 * n);
+        for (int i = 0; i < n; i++)
+            bass[2 * i] = bass[2 * i + 1] = (float) (std::round(32767 * std::sin(2 * PI * 40 * i / SR)) / 32768.0);
+        auto b2 = run(p, bass);
+        double bdiff = 0;
+        for (int i = 0; i + D < n; i++) bdiff = std::fmax(bdiff, std::fabs(b2[2 * (i + D)] - bass[2 * i]));
+        check(bdiff < 0.001, "de-clip: quantised full-scale bass peaks barely touched", bdiff);
+
+        // A 100 Hz square wave's flat tops are too long to be clips: untouched.
+        std::vector<float> sq(2 * n);
+        for (int i = 0; i < n; i++) sq[2 * i] = sq[2 * i + 1] = std::sin(2 * PI * 100 * i / SR) >= 0 ? 0.9f : -0.9f;
+        auto s2 = run(p, sq);
+        double sdiff = 0;
+        for (int i = 0; i + D < n; i++) sdiff = std::fmax(sdiff, std::fabs(s2[2 * (i + D)] - sq[2 * i]));
+        check(sdiff == 0.0, "de-clip: square wave left alone", sdiff);
+
+        // Meter: clipped peaks per second (997 Hz, both half-cycles, ~1994/s).
+        Chain c(SR, 2);
+        c.setParams(p);
+        auto buf = clipped;
+        for (int i = 0; i < n; i += 480) c.process(buf.data() + 2 * i, std::min(480, n - i));
+        check(c.meters().declipPerSecond > 1000 && c.meters().declipPerSecond < 1994, "de-clip: meter counts rebuilt peaks per second (rising to ~1994)", c.meters().declipPerSecond);
+    }
+
+    // True-peak limiter: at or below -1 dBTP, untouched below it.
+    {
+        TruePeakLimiter probe; probe.setup(SR, 2, -1.0f);
+        const int D = probe.delay();
+        // True peak of a mono track: 16x oversampled with a long windowed sinc.
+        auto truePeakDb = [](const std::vector<float>& v, int from) {
+            const int L = 16, half = 32;
+            double tp = 0;
+            const int n = (int) v.size() / 2;
+            for (int i = from + half; i < n - half; i++)
+                for (int ph = 0; ph < L; ph++) {
+                    double acc = 0;
+                    for (int k = -half + 1; k <= half; k++) {
+                        const double t = (double) ph / L - k;
+                        const double sinc = t == 0 ? 1 : std::sin(PI * t) / (PI * t);
+                        const double w = 0.5 + 0.5 * std::cos(PI * t / half);
+                        acc += v[2 * (i + k)] * sinc * w;
+                    }
+                    tp = std::fmax(tp, std::fabs(acc));
+                }
+            return 20 * std::log10(tp);
+        };
+        Params p; p.limiterOn = true;
+        const int n = (int) (SR * 0.5);
+        // fs/4 at 45 degrees: samples at 0.707 of the waveform's peak; peak +3 dBTP.
+        std::vector<float> isp(2 * n);
+        for (int i = 0; i < n; i++) isp[2 * i] = isp[2 * i + 1] = (float) (1.41 * std::sin(PI / 2 * i + PI / 4));
+        const double inTp = truePeakDb(isp, 0);
+        auto o1 = run(p, isp);
+        const double outTp = truePeakDb(o1, 4800);
+        check(inTp > 2.5 && outTp <= -1.0, "limiter: inter-sample peak +3 dBTP held to -1 dBTP", outTp);
+        // A loud 1 kHz tone with bursts 6 dB over.
+        std::vector<float> loud(2 * n);
+        for (int i = 0; i < n; i++) {
+            const double burst = (i / 2400) % 3 == 0 ? 2.0 : 1.0;
+            loud[2 * i] = loud[2 * i + 1] = (float) (0.9 * burst * std::sin(2 * PI * 1000 * i / SR));
+        }
+        auto o2 = run(p, loud);
+        const double loudTp = truePeakDb(o2, 4800);
+        check(loudTp <= -1.0, "limiter: bursts 6 dB over held to -1 dBTP", loudTp);
+        // Quiet audio: bit-identical, only delayed.
+        auto quiet = sine(1000, -12, 0.5);
+        auto o3 = run(p, quiet);
+        double diff = 0;
+        for (int i = 0; i + D < n; i++) diff = std::fmax(diff, std::fabs(o3[2 * (i + D)] - quiet[2 * i]));
+        check(diff == 0.0, "limiter: audio below the ceiling comes out identical (delayed)", diff);
+        // After a burst the level stays down (no pumping) for the rest of the song...
+        std::vector<float> after(2 * n);
+        for (int i = 0; i < n; i++) after[2 * i] = after[2 * i + 1] = (float) ((i < 4800 ? 1.8 : 0.25) * std::sin(2 * PI * 500 * i / SR));
+        {
+            Chain c(SR, 2);
+            c.setParams(p);
+            auto buf = after;
+            for (int i = 0; i < n; i += 480) c.process(buf.data() + 2 * i, std::min(480, n - i));
+            // Ratio out/in over the quiet part: constant, at the burst's reduction (0.891 x 0.989 / 1.8).
+            double lo = 1e9, hi = 0;
+            for (int i = (int) (0.15 * SR); i + D < n; i++) {
+                const double in = after[2 * i];
+                if (std::fabs(in) < 0.1) continue;
+                const double r = buf[2 * (i + D)] / in;
+                lo = std::fmin(lo, r); hi = std::fmax(hi, r);
+            }
+            check(hi - lo < 1e-5 && hi < 0.5, "limiter: holds its lowest level after a burst (no pumping)", hi);
+            // ...a seek keeps it...
+            c.reset();
+            auto q2 = sine(500, -12, 0.2);
+            c.process(q2.data(), (int) q2.size() / 2);
+            check(c.meters().limiterDb < -5.5f, "limiter: a seek within the song keeps the held level", c.meters().limiterDb);
+            // ...and the next song starts back at exactly unity (after ~100 ms).
+            c.newSong();
+            auto next = sine(500, -12, 0.5);
+            const auto nextIn = next;
+            c.process(next.data(), (int) next.size() / 2);
+            double tail = 0;
+            for (int i = (int) (0.3 * SR); i + D < (int) next.size() / 2; i++) tail = std::fmax(tail, std::fabs(next[2 * (i + D)] - nextIn[2 * i]));
+            check(tail == 0.0, "limiter: the next song is back to exactly unity", tail);
+        }
+        // Meter shows the reduction.
+        Chain c(SR, 2);
+        c.setParams(p);
+        auto buf = loud;
+        float deepest = 0;
+        for (int i = 0; i < n; i += 480) { c.process(buf.data() + 2 * i, std::min(480, n - i)); deepest = std::fmin(deepest, c.meters().limiterDb); }
+        check(deepest < -5 && deepest > -8, "limiter: meter shows about -7 dB on bursts 6 dB over", deepest);
+        // Switching it on and off while playing: no jumps bigger than the music's own steps.
+        Chain t(SR, 2);
+        auto tone = sine(440, -6, 1.0);
+        float prev = 0, maxStep = 0;
+        for (int blk = 0; blk * 480 < (int) tone.size() / 2; blk++) {
+            Params q; q.limiterOn = (blk / 20) % 2 == 0;
+            t.setParams(q);
+            const int fr = std::min(480, (int) tone.size() / 2 - blk * 480);
+            t.process(tone.data() + 2 * blk * 480, fr);
+            for (int i = 0; i < fr; i++) { const float v = tone[2 * (blk * 480 + i)]; maxStep = std::fmax(maxStep, std::fabs(v - prev)); prev = v; }
+        }
+        const float steady = (float) (std::pow(10.0, -6 / 20.0) * std::sqrt(2.0) * 2 * PI * 440 / SR);
+        check(maxStep <= steady * 1.5f, "limiter: switching on/off while playing doesn't click", maxStep / steady);
     }
 
     std::printf(failures ? "%d DSP test(s) FAILED\n" : "DSP tests passed\n", failures);

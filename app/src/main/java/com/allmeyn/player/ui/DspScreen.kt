@@ -38,6 +38,7 @@ import com.allmeyn.player.dsp.DspMeters
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspProcessor
 import com.allmeyn.player.dsp.DspSettings
+import com.allmeyn.player.dsp.DECLIPPER_LABEL
 import com.allmeyn.player.dsp.ConvKind
 import com.allmeyn.player.dsp.ConvolutionFiles
 import com.allmeyn.player.dsp.ConvolutionFilter
@@ -73,8 +74,8 @@ internal fun openOpraPresets(context: Context): java.io.InputStream =
     runCatching { context.assets.open(OpraPresets.ASSET) }.getOrElse { context.assets.open(OpraPresets.ASSET + ".gz") }
 
 /**
- * The Restoration Engine: its switch, processor order (drag), each processor's settings and meters,
- * and Volume / Soft Clip. Changes apply immediately and are saved.
+ * The Restoration Engine: its switch, the fixed chain (De-clipper first), each stage's settings and
+ * meters, and Volume / the true-peak limiter. Changes apply immediately and are saved.
  */
 @Composable
 fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
@@ -105,13 +106,52 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
         item(key = "chainTitle") {
             Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         }
-        // The chain runs in a fixed order: Vocal & Detail, Bass, Impact, Compressor / Expander.
+        // The chain runs in a fixed order: De-clipper, Vocal & Detail, Bass, Impact, Compressor / Expander.
+        item(key = "chain-declip") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(start = 16.dp, end = 12.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("1", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(24.dp))
+                    Text(DECLIPPER_LABEL, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Switch(checked = p.declipOn, onCheckedChange = { v -> onChange { it.copy(declipOn = v) } }, enabled = p.enabled)
+                }
+            }
+        }
         itemsIndexed(DspParams.CHAIN, key = { _, proc -> "chain-" + proc.name }) { i, proc ->
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 16.dp, end = 12.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${i + 1}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(24.dp))
+                    Text("${i + 2}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(24.dp))
                     Text(proc.label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
                     Switch(checked = isOn(p, proc), onCheckedChange = { v -> onChange { setOn(it, proc, v) } }, enabled = p.enabled)
+                }
+            }
+        }
+        item(key = "pregain") {
+            Section("Pre-gain", on = p.enabled && p.preGainDb != 0f) {
+                LabeledSlider("Pre-gain", "${signed(p.preGainDb)} dB", p.preGainDb, -12f..0f, 0.5f) { v -> onChange { it.copy(preGainDb = v) } }
+                Text(
+                    "Turns the music down before the chain, so Impact, Air, rebuilt peaks and boosts have room " +
+                        "and the limiter has less to do. The default −6 dB follows the usual advice for restoring " +
+                        "clipped masters; turn Volume up if you want the level back.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        item(key = "declip") {
+            Section(DECLIPPER_LABEL, on = p.enabled && p.declipOn) {
+                Text(
+                    "Rebuilds the tops of clipped peaks (flattened by loud mastering) with the curve the waveform " +
+                        "was following, before anything else processes it. Rebuilt peaks can go over 0 dBFS, so keep " +
+                        "the limiter on. Works on hard clipping in lossless files; MP3/AAC smear the clipped tops, so it " +
+                        "finds little there.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (p.enabled && p.declipOn && meters != null) {
+                    val rate = meters?.declipPerSecond ?: 0f
+                    Text(
+                        if (rate >= 0.5f) "Rebuilding about ${rate.roundToInt()} clipped peaks per second" else "No clipping found right now",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
             }
         }
@@ -165,9 +205,25 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
             }
         }
         item(key = "output") {
-            Section("Output", on = p.enabled) {
+            Section("Output", on = p.enabled || p.limiterOn) {
                 LabeledSlider("Volume", "${signed(p.volumeDb)} dB", p.volumeDb, -40f..10f, 0.5f) { v -> onChange { it.copy(volumeDb = v) } }
-                SwitchRow("Soft Clip (peaks never exceed 0 dBFS)", p.softClip, { v -> onChange { it.copy(softClip = v) } })
+                SwitchRow("True-peak limiter (−1 dBTP)", p.limiterOn, { v -> onChange { it.copy(limiterOn = v) } })
+                Text(
+                    "Keeps the output, including the peaks between samples, at or below −1 dBTP, so rebuilt peaks and " +
+                        "EQ boosts never clip your DAC. At a loud peak it turns the song down just enough and holds that " +
+                        "level until the song ends, so the volume never pumps; the next song starts at full level again. " +
+                        "Until then it doesn't touch the audio. Also guards the Headphone EQ with the engine off; " +
+                        "untouched audio stays bit-perfect.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (p.limiterOn && p.processes && meters != null) {
+                    val gr = meters?.limiterDb ?: 0f
+                    Text(
+                        if (gr < -0.05f) "Holding %.1f dB for this song".format(gr) else "Limiter: not limiting",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 val peak = meters?.outputPeak ?: 0f
                 val peakDb = if (peak > 0f) 20 * log10(peak) else -100f
                 Text(

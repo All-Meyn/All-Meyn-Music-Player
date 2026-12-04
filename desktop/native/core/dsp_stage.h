@@ -24,8 +24,9 @@ struct DspSettings {
     dsp::Params params;
     /** Whether the chain changes the audio at all (master on and something to do). */
     bool processes() const {
-        return enabled && (params.companderOn || params.bassOn || params.impactOn || params.vocalOn ||
-                           params.volumeDb != 0.0f || params.softClip ||
+        // (the limiter alone doesn't count: it only guards audio that's processed anyway)
+        return enabled && (params.declipOn || params.preGainDb != 0.0f || params.companderOn || params.bassOn || params.impactOn || params.vocalOn ||
+                           params.volumeDb != 0.0f ||
                            (params.eqOn && (params.eqBandCount > 0 || params.eqPreampDb != 0.0f)) ||
                            params.convOn);  // (the app sends convOn only with a filter set)
     }
@@ -73,7 +74,7 @@ public:
     bool meters(dsp::Meters& out) const;
 
 private:
-    struct PendingSource { int64_t at; AirHint hint; };
+    struct PendingSource { int64_t at; AirHint hint; bool newSong = false; };  // newSong: a gapless join (the limiter lets go)
     static constexpr int kMaxPendingSources = 8;
 
     std::mutex chainLock_;  // held by process(); configure/release only when the output isn't pulling (after convLock_)

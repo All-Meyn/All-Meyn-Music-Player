@@ -242,6 +242,21 @@ class CaptureAudioSink(
         return out
     }
 
+    /**
+     * Media3 sets this when the first audio of each song reaches the sink (the renderers'
+     * processFirstSampleOfStream / onOutputStreamOffsetUsChanged); every song in the queue, and
+     * each repeat, has its own offset, and a seek within a song keeps it. So a new offset = a new
+     * song, exactly where its audio starts: the limiter lets go of the level it held.
+     */
+    override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
+        if (outputStreamOffsetUs != streamOffsetUs) {
+            if (streamOffsetUs != C.TIME_UNSET && chain != 0L) NativeDsp.newSong(chain)
+            streamOffsetUs = outputStreamOffsetUs
+        }
+        super.setOutputStreamOffsetUs(outputStreamOffsetUs)
+    }
+    private var streamOffsetUs = C.TIME_UNSET
+
     override fun flush() {
         resetTap()
         pendingOut = null

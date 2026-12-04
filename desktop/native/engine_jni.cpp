@@ -154,12 +154,13 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetOut
 /**
  * The DSP chain (the Android app's), applied at once. [values] as the Android NativeDsp.setParams:
  * [companderOn, expansion%, transitionDb, hfTransitionDb, bassOn, bass%, bassTransitionDb, impactOn,
- *  impact%, impactReleaseMs, volumeDb, softClip, vocalOn, presence%, detail%, air%]; [order]: the
+ *  impact%, impactReleaseMs, volumeDb, limiterOn, vocalOn, presence%, detail%, air%, then the EQ,
+ *  convOn, declipOn and preGainDb as on Android]; [order]: the
  * processor ids (Vocal is always put first). With the DSP processing, DSD songs open as PCM.
  */
 JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetDsp(JNIEnv* env, jclass, jboolean enabled, jfloatArray values, jintArray order) {
     using allmeyn::dsp::kMaxEqBands;
-    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 1;
+    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 3;
     if (!values || !order || env->GetArrayLength(values) < kValues || env->GetArrayLength(order) < allmeyn::dsp::kNumProcessors) return;
     const jsize length = std::min<jsize>(env->GetArrayLength(values), kMaxValues);
     jfloat v[kMaxValues] = {};
@@ -172,7 +173,7 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetDsp
     p.companderOn = v[0] != 0; p.expansionPercent = v[1]; p.transitionDb = v[2]; p.hfTransitionDb = v[3];
     p.bassOn = v[4] != 0; p.bassPercent = v[5]; p.bassTransitionDb = v[6];
     p.impactOn = v[7] != 0; p.impactPercent = v[8]; p.impactReleaseMs = v[9];
-    p.volumeDb = v[10]; p.softClip = v[11] != 0;
+    p.volumeDb = v[10]; p.limiterOn = v[11] != 0;
     p.vocalOn = v[12] != 0; p.presencePercent = v[13]; p.detailPercent = v[14]; p.airPercent = v[15];
     // Headphone EQ: [on, preampDb, bandCount, (type, Hz, dB, Q) x bandCount] (as on Android)
     if (length >= kValues + kEqHead) {
@@ -186,6 +187,8 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetDsp
         }
         const int convAt = kValues + kEqHead + 4 * n;  // then the convolution EQ's on/off
         p.convOn = length > convAt && v[convAt] != 0;
+        p.declipOn = length > convAt + 1 && v[convAt + 1] != 0;  // then the De-clipper
+        if (length > convAt + 2) p.preGainDb = v[convAt + 2];   // then Pre-gain
     }
     for (int i = 0; i < allmeyn::dsp::kNumProcessors; i++) p.order[i] = o[i];
     player().setDsp(s);
