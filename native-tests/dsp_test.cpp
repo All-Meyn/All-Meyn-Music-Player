@@ -809,13 +809,37 @@ int main() {
         double diff = 0;
         for (int i = 0; i + D < n; i++) diff = std::fmax(diff, std::fabs(o3[2 * (i + D)] - quiet[2 * i]));
         check(diff == 0.0, "limiter: audio below the ceiling comes out identical (delayed)", diff);
-        // After a burst, back to exactly unity.
+        // After a burst the level stays down (no pumping) for the rest of the song...
         std::vector<float> after(2 * n);
         for (int i = 0; i < n; i++) after[2 * i] = after[2 * i + 1] = (float) ((i < 4800 ? 1.8 : 0.25) * std::sin(2 * PI * 500 * i / SR));
-        auto o4 = run(p, after);
-        double tail = 0;
-        for (int i = (int) (0.4 * SR); i + D < n; i++) tail = std::fmax(tail, std::fabs(o4[2 * (i + D)] - after[2 * i]));
-        check(tail == 0.0, "limiter: recovers to exactly unity after a burst", tail);
+        {
+            Chain c(SR, 2);
+            c.setParams(p);
+            auto buf = after;
+            for (int i = 0; i < n; i += 480) c.process(buf.data() + 2 * i, std::min(480, n - i));
+            // Ratio out/in over the quiet part: constant, at the burst's reduction (0.891 x 0.989 / 1.8).
+            double lo = 1e9, hi = 0;
+            for (int i = (int) (0.15 * SR); i + D < n; i++) {
+                const double in = after[2 * i];
+                if (std::fabs(in) < 0.1) continue;
+                const double r = buf[2 * (i + D)] / in;
+                lo = std::fmin(lo, r); hi = std::fmax(hi, r);
+            }
+            check(hi - lo < 1e-5 && hi < 0.5, "limiter: holds its lowest level after a burst (no pumping)", hi);
+            // ...a seek keeps it...
+            c.reset();
+            auto q2 = sine(500, -12, 0.2);
+            c.process(q2.data(), (int) q2.size() / 2);
+            check(c.meters().limiterDb < -5.5f, "limiter: a seek within the song keeps the held level", c.meters().limiterDb);
+            // ...and the next song starts back at exactly unity (after ~100 ms).
+            c.newSong();
+            auto next = sine(500, -12, 0.5);
+            const auto nextIn = next;
+            c.process(next.data(), (int) next.size() / 2);
+            double tail = 0;
+            for (int i = (int) (0.3 * SR); i + D < (int) next.size() / 2; i++) tail = std::fmax(tail, std::fabs(next[2 * (i + D)] - nextIn[2 * i]));
+            check(tail == 0.0, "limiter: the next song is back to exactly unity", tail);
+        }
         // Meter shows the reduction.
         Chain c(SR, 2);
         c.setParams(p);

@@ -35,6 +35,10 @@ JNIEXPORT void JNICALL Java_com_allmeyn_player_dsp_NativeDsp_reset(JNIEnv*, jcla
     if (h != 0) chainOf(h)->reset();
 }
 
+JNIEXPORT void JNICALL Java_com_allmeyn_player_dsp_NativeDsp_newSong(JNIEnv*, jclass, jlong h) {
+    if (h != 0) chainOf(h)->newSong();
+}
+
 /**
  * values: [companderOn, expansion%, transitionDb, hfTransitionDb, bassOn, bass%, bassTransitionDb,
  *          impactOn, impact%, impactReleaseMs, volumeDb, limiterOn, vocalOn, presence%, detail%,

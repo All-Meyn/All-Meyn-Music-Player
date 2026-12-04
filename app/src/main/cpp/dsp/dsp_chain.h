@@ -6,7 +6,8 @@
 // The De-clipper rebuilds the tops of hard-clipped waveforms (runs of identical samples at the
 // song's loudest level) with a curve that follows the slopes going into and out of the clip. The
 // True-peak limiter keeps the output, including the peaks between samples (4x / 2x oversampled),
-// at or below -1 dBTP with a 1.5 ms look-ahead; below that it leaves the audio untouched. Both
+// at or below -1 dBTP with a 1.5 ms look-ahead, and holds the lowest level it needed until the
+// next song (no pumping); until it first needs to, it leaves the audio untouched. Both
 // delay the audio slightly while on (about 1.5 ms each) and crossfade with the undelayed audio when
 // switched, so the chain is not delayed at all with them off.
 //
@@ -261,20 +262,25 @@ private:
  * Keeps the output's true peak (the waveform between samples too) at or below [ceiling]: true peak
  * estimated with a 4x (2x above 96 kHz) windowed-sinc interpolator, then the gain needed for the
  * loudest peak in the next 1.5 ms is held and ramped in over those 1.5 ms (a box average of the
- * held gain), so it's always reached in time; it recovers over ~100 ms. One gain for all channels.
- * Gain exactly 1 (bit-transparent, apart from the delay) whenever nothing is near the ceiling.
+ * held gain), so it's always reached in time. It never comes back up during a song (user's choice:
+ * the level steps down at a loud peak and stays there, so the volume doesn't pump); newSong() lets
+ * it rise back to 1 over ~100 ms. One gain for all channels. Gain exactly 1 (bit-transparent,
+ * apart from the delay) until it first needs to limit.
  */
 class TruePeakLimiter {
 public:
     static constexpr int kHalfTaps = 6;       // 12 taps per interpolated point
     void setup(double sampleRate, int channels, float ceilingDb);
-    void reset();
+    /** Clears the audio; [keepHold] keeps the level held so far (a seek within the song). */
+    void reset(bool keepHold = false);
+    /** A new song begins: the held level rises back to 1 (unless the new song needs it lower). */
+    void newSong() { recovering = true; }
     /** One frame in place: the frame delay() frames earlier, limited. Returns the gain applied. */
     float process(float x[kMaxChannels]);
     int delay() const { return window - 1 + kHalfTaps; }
 private:
     int chans = 1, factor = 4, window = 1;
-    float ceiling = 1, releaseC = 0;
+    float ceiling = 1, recoverC = 1;
     std::vector<float> coeff;                 // (factor - 1) phases x 2*kHalfTaps
     std::vector<float> hist[kMaxChannels];    // last 2*kHalfTaps input samples
     std::vector<float> audio[kMaxChannels];   // delay line, delay() + 1
@@ -285,7 +291,8 @@ private:
     int head = 0, tail = 0;                   // deque [head, tail) mod (window + 1)
     long pos = 0;
     double rampSum = 0;
-    float released = 1, lastInterval = 0;
+    float released = 1, lastInterval = 0;     // released = the held level
+    bool recovering = false;
 };
 
 class Chain {
@@ -308,7 +315,10 @@ public:
     int convolutionLatency() const { return convLatency.load(std::memory_order_relaxed); }
     /** Interleaved float frames, in place. */
     void process(float* data, int frames);
+    /** Clears all filter/envelope state (a seek); the limiter keeps the level it holds. */
     void reset();
+    /** A new song begins (gapless join or the next song): the limiter's held level is let go. */
+    void newSong() { limiter.newSong(); }
     const Meters& meters() const { return m; }
     double sampleRate() const { return sr; }
     int channels() const { return chans; }

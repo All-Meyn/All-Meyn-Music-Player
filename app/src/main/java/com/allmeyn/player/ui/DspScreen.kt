@@ -199,14 +199,16 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                 SwitchRow("True-peak limiter (−1 dBTP)", p.limiterOn, { v -> onChange { it.copy(limiterOn = v) } })
                 Text(
                     "Keeps the output, including the peaks between samples, at or below −1 dBTP, so rebuilt peaks and " +
-                        "EQ boosts never clip your DAC. Below that it doesn't touch the audio. Also guards the Headphone EQ " +
-                        "with the engine off; untouched audio stays bit-perfect.",
+                        "EQ boosts never clip your DAC. At a loud peak it turns the song down just enough and holds that " +
+                        "level until the song ends, so the volume never pumps; the next song starts at full level again. " +
+                        "Until then it doesn't touch the audio. Also guards the Headphone EQ with the engine off; " +
+                        "untouched audio stays bit-perfect.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (p.limiterOn && p.processes && meters != null) {
                     val gr = meters?.limiterDb ?: 0f
                     Text(
-                        if (gr < -0.05f) "Limiting: %.1f dB".format(gr) else "Limiter: not limiting",
+                        if (gr < -0.05f) "Holding %.1f dB for this song".format(gr) else "Limiter: not limiting",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )

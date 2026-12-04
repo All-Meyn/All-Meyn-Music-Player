@@ -54,7 +54,7 @@ Many recordings lose something before they reach you: loudness-war mastering cli
 4. **Impact Restoration:** brings back the punch of drum hits and other attacks that limiting flattened (up to +12 dB, only on the attack).
 5. **Compressor / Expander:** expands squashed dynamics or, if you prefer, evens them out, in four frequency bands.
 
-Each stage has its own switch and settings, with live meters. The Headphone EQ comes after them with its own switch, then Volume and a **true-peak limiter** that keeps the output, including the peaks between samples, at or below −1 dBTP, so rebuilt peaks and EQ boosts never clip your DAC. Below that level the limiter leaves the audio alone.
+Each stage has its own switch and settings, with live meters. The Headphone EQ comes after them with its own switch, then Volume and a **true-peak limiter** that keeps the output, including the peaks between samples, at or below −1 dBTP, so rebuilt peaks and EQ boosts never clip your DAC. At a loud peak it turns the song down just enough and holds that level to the end of the song, so the volume never pumps; until it has to, it leaves the audio alone.
 
 **The RE button** <img src="docs/restoration-engine-icon.png" height="16" alt="RE"> is on the mini player and Now playing (Android) and on the player bar (Windows): tap it to turn the engine on or off (copper means on), hold it for a second to open its settings. With the engine and the EQs off, the audio is untouched and bit-perfect; while they're on, the audio is processed, so it isn't.
 

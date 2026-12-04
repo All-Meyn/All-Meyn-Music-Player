@@ -36,7 +36,7 @@ constexpr float kDeclipMaxLift = 2.0f;           // a rebuilt peak goes at most 
 constexpr double kDeclipCeilingDbPerSecond = 0.5;
 constexpr float kLimiterCeilingDb = -1.0f;       // dBTP
 constexpr double kLimiterLookaheadSeconds = 0.0015;
-constexpr double kLimiterReleaseDbPerSecond = 40.0;  // 6 dB of reduction recovers in 150 ms
+constexpr double kLimiterSongRecoverDbPerSecond = 60.0;  // back up at a new song: 6 dB in 100 ms
 constexpr float kDetectorFloor = 1.0e-10f;
 constexpr float kImpactEnvFloor = 1.0e-5f;
 // ---- Vocal & Detail Restoration ----
@@ -160,7 +160,7 @@ void TruePeakLimiter::setup(double sampleRate, int channels, float ceilingDb) {
     factor = sampleRate <= 96000.0 ? 4 : 2;  // inter-sample overs shrink as the rate goes up
     window = std::max(8, (int) std::lround(sampleRate * kLimiterLookaheadSeconds));
     ceiling = std::pow(10.0f, ceilingDb / 20.0f);
-    releaseC = (float) std::pow(10.0, kLimiterReleaseDbPerSecond / 20.0 / sampleRate);  // per-sample growth
+    recoverC = (float) std::pow(10.0, kLimiterSongRecoverDbPerSecond / 20.0 / sampleRate);  // per-sample growth
     // Windowed-sinc interpolator (Blackman), one phase per point between two samples, each phase
     // normalised to unity gain at DC.
     constexpr int taps = 2 * kHalfTaps;
@@ -189,17 +189,20 @@ void TruePeakLimiter::setup(double sampleRate, int channels, float ceilingDb) {
     reset();
 }
 
-void TruePeakLimiter::reset() {
+void TruePeakLimiter::reset(bool keepHold) {
     for (int c = 0; c < kMaxChannels; c++) {
         std::fill(hist[c].begin(), hist[c].end(), 0.0f);
         std::fill(audio[c].begin(), audio[c].end(), 0.0f);
     }
-    std::fill(ramp.begin(), ramp.end(), 1.0f);
-    rampSum = window;
-    below = 0;
+    if (!keepHold) {
+        released = 1;
+        recovering = false;
+    }
+    std::fill(ramp.begin(), ramp.end(), released);
+    rampSum = (double) released * window;
+    below = released < 1.0f ? window : 0;
     head = tail = 0;
     pos = 0;
-    released = 1;
     lastInterval = 0;
 }
 
@@ -236,8 +239,13 @@ float TruePeakLimiter::process(float x[kMaxChannels]) {
     heldAt[(size_t) tail] = pos;
     tail = (tail + 1) % cap;
     const float h = held[(size_t) head];
-    // Down at once, back up at 40 dB/s, to exactly 1.
-    released = std::min(h, released * releaseC);
+    // Down at once, and held there for the rest of the song (no pumping); after newSong() it
+    // rises back to exactly 1 at 60 dB/s.
+    if (recovering) {
+        released *= recoverC;
+        if (released >= 1.0f) { released = 1.0f; recovering = false; }
+    }
+    released = std::min(h, released);
     // Ramped in over the window (box average), so the held gain is reached when its peak comes out.
     const size_t slot = (size_t) (pos % window);
     if (ramp[slot] < 1.0f) below--;
@@ -531,9 +539,9 @@ void Chain::reset() {
     voc.reset();
     for (auto& f : eqFilters) f.reset();
     declip.reset();
-    limiter.reset();
+    limiter.reset(/* keepHold= */ true);  // a seek within the song keeps the level
     declipRate = 0;
-    compFresh = bassFresh = impFresh = vocFresh = eqFresh = convFresh = declipFresh = limiterFresh = true;
+    compFresh = bassFresh = impFresh = vocFresh = eqFresh = convFresh = declipFresh = true;  // (not the limiter: it keeps its level)
     m = Meters {};
 }
 

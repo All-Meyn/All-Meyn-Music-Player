@@ -14,6 +14,8 @@ object NativeDsp {
     @JvmStatic external fun create(sampleRate: Int, channels: Int): Long
     @JvmStatic external fun destroy(handle: Long)
     @JvmStatic external fun reset(handle: Long)
+    /** A new song begins: the limiter lets go of the level it held for the last one. */
+    @JvmStatic external fun newSong(handle: Long)
     @JvmStatic external fun setParams(handle: Long, values: FloatArray, order: IntArray)
 
     /** The current song's source for Air (see [AirSource]). */

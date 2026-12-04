@@ -74,7 +74,7 @@ public:
     bool meters(dsp::Meters& out) const;
 
 private:
-    struct PendingSource { int64_t at; AirHint hint; };
+    struct PendingSource { int64_t at; AirHint hint; bool newSong = false; };  // newSong: a gapless join (the limiter lets go)
     static constexpr int kMaxPendingSources = 8;
 
     std::mutex chainLock_;  // held by process(); configure/release only when the output isn't pulling (after convLock_)

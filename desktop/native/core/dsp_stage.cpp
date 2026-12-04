@@ -74,7 +74,7 @@ void DspStage::sourceAt(int64_t at, AirHint hint) {
         for (int i = 1; i < sourceCount_; i++) sources_[(size_t) i - 1] = sources_[(size_t) i];
         sourceCount_--;
     }
-    sources_[(size_t) sourceCount_++] = {at, hint};
+    sources_[(size_t) sourceCount_++] = {at, hint, true};
 }
 
 void DspStage::restart(AirHint hint) {
@@ -102,6 +102,9 @@ void DspStage::process(float* data, int frames, int64_t firstFrame) {
         int used = 0;
         while (used < sourceCount_ && sources_[(size_t) used].at < firstFrame + frames) {
             chain_->setSource(sources_[(size_t) used].hint.lossy, sources_[(size_t) used].hint.priorCutoffHz);
+            // The limiter holds its level for a whole song; a new one starts fresh. (A new stream
+            // gets a new chain; a seek keeps the level: restart() isn't a new song.)
+            if (sources_[(size_t) used].newSong) chain_->newSong();
             used++;
         }
         if (used > 0) {
