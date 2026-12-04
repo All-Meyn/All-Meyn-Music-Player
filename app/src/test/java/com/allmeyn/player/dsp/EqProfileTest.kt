@@ -90,6 +90,6 @@ class EqProfileTest {
         assertEquals(1f, v[16]); assertEquals(-6.1f, v[17]); assertEquals(10f, v[18])
         assertEquals(EqFilterType.LOW_SHELF.id.toFloat(), v[19]); assertEquals(105f, v[20])
         assertTrue(p.copy(enabled = true).processes)
-        assertFalse(p.copy(enabled = true, eqOn = false, companderOn = false).processes)
+        assertFalse(p.copy(enabled = true, eqOn = false, companderOn = false, preGainDb = 0f).processes)
     }
 }
