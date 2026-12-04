@@ -505,8 +505,8 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             onLibraryLeft = { libraryLeft = it; BackdropSettings.setLibraryLeft(app, it) },
                             restorationDetail = when {
                                 !dspParams.enabled -> "Off"
-                                dspParams.processorsOn.isEmpty() -> "On, but no processor is switched on"
-                                else -> "On: " + dspParams.processorsOn.joinToString(", ") { it.label }
+                                dspParams.stagesOn.isEmpty() -> "On, but no processor is switched on"
+                                else -> "On: " + dspParams.stagesOn.joinToString(", ")
                             },
                             eqOn = dspParams.eqActive || dspParams.convActive,
                             dacLabel = if (driver.active) "${driver.deviceName ?: "USB DAC"} · All-Meyn USB driver" else (androidDac.deviceName ?: "Phone output"),

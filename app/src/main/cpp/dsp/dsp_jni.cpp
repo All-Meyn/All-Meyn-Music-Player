@@ -37,12 +37,12 @@ JNIEXPORT void JNICALL Java_com_allmeyn_player_dsp_NativeDsp_reset(JNIEnv*, jcla
 
 /**
  * values: [companderOn, expansion%, transitionDb, hfTransitionDb, bassOn, bass%, bassTransitionDb,
- *          impactOn, impact%, impactReleaseMs, volumeDb, softClip, vocalOn, presence%, detail%,
- *          air%, eqOn, eqPreampDb, eqBandCount, (eqType, Hz, dB, Q) x eqBandCount];
+ *          impactOn, impact%, impactReleaseMs, volumeDb, limiterOn, vocalOn, presence%, detail%,
+ *          air%, eqOn, eqPreampDb, eqBandCount, (eqType, Hz, dB, Q) x eqBandCount, convOn, declipOn];
  * order: kNumProcessors processor ids.
  */
 JNIEXPORT void JNICALL Java_com_allmeyn_player_dsp_NativeDsp_setParams(JNIEnv* env, jclass, jlong h, jfloatArray values, jintArray order) {
-    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 1;
+    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 2;
     const jsize length = h == 0 ? 0 : env->GetArrayLength(values);
     if (h == 0 || length < kValues || env->GetArrayLength(order) < kNumProcessors) return;
     jfloat v[kMaxValues] = {};
@@ -61,7 +61,7 @@ JNIEXPORT void JNICALL Java_com_allmeyn_player_dsp_NativeDsp_setParams(JNIEnv* e
     p.impactPercent = v[8];
     p.impactReleaseMs = v[9];
     p.volumeDb = v[10];
-    p.softClip = v[11] != 0;
+    p.limiterOn = v[11] != 0;
     p.vocalOn = v[12] != 0;
     p.presencePercent = v[13];
     p.detailPercent = v[14];
@@ -79,6 +79,7 @@ JNIEXPORT void JNICALL Java_com_allmeyn_player_dsp_NativeDsp_setParams(JNIEnv* e
         // Then the convolution EQ's on/off.
         const int convAt = kValues + kEqHead + 4 * n;
         p.convOn = std::min<jsize>(length, kMaxValues) > convAt && v[convAt] != 0;
+        p.declipOn = std::min<jsize>(length, kMaxValues) > convAt + 1 && v[convAt + 1] != 0;  // then the De-clipper
     }
     for (int i = 0; i < kNumProcessors; i++) p.order[i] = o[i];
     chainOf(h)->setParams(p);

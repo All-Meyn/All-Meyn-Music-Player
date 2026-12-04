@@ -67,6 +67,7 @@ import java.io.File
 import com.allmeyn.player.dsp.DspMeters
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspProcessor
+import com.allmeyn.player.dsp.DECLIPPER_LABEL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -114,10 +115,28 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
 
             Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             Section(null) {
-                // A fixed order: Vocal & Detail, Bass, Impact, Compressor / Expander.
+                // A fixed order: De-clipper, Vocal & Detail, Bass, Impact, Compressor / Expander.
+                ChainRow(1, DECLIPPER_LABEL, null, p.declipOn, p.enabled, { v -> onChange { it.copy(declipOn = v) } })
                 DspParams.CHAIN.forEachIndexed { i, proc ->
-                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    ChainRow(i + 1, proc.label, null, isOn(p, proc), p.enabled, { v -> onChange { setOn(it, proc, v) } })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    ChainRow(i + 2, proc.label, null, isOn(p, proc), p.enabled, { v -> onChange { setOn(it, proc, v) } })
+                }
+            }
+
+            Section(DECLIPPER_LABEL, on = p.enabled && p.declipOn) {
+                Note(
+                    "Rebuilds the tops of clipped peaks (flattened by loud mastering) with the curve the waveform " +
+                        "was following, before anything else processes it. Rebuilt peaks can go over 0 dBFS, so keep " +
+                        "the limiter on. Works on hard clipping in lossless files; MP3/AAC smear the clipped tops, so it " +
+                        "finds little there.",
+                )
+                if (p.enabled && p.declipOn && meters != null) {
+                    val rate = meters?.declipPerSecond ?: 0f
+                    Text(
+                        if (rate >= 0.5f) "Rebuilding about ${rate.roundToInt()} clipped peaks per second" else "No clipping found right now",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
             }
 
@@ -166,11 +185,24 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                     DspProcessor.VOCAL -> Unit
                 }
             }
-            Section("Output", on = p.enabled) {
+            Section("Output", on = p.enabled || p.limiterOn) {
                 LabeledSlider("Volume", "${signed(p.volumeDb)} dB", p.volumeDb, -40f..10f, 0.5f) { v -> onChange { it.copy(volumeDb = v) } }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Soft Clip (peaks never exceed 0 dBFS)", Modifier.weight(1f))
-                    Switch(checked = p.softClip, onCheckedChange = { v -> onChange { it.copy(softClip = v) } })
+                    Text("True-peak limiter (−1 dBTP)", Modifier.weight(1f))
+                    Switch(checked = p.limiterOn, onCheckedChange = { v -> onChange { it.copy(limiterOn = v) } })
+                }
+                Note(
+                    "Keeps the output, including the peaks between samples, at or below −1 dBTP, so rebuilt peaks and " +
+                        "EQ boosts never clip your DAC. Below that it doesn't touch the audio. Also guards the Headphone EQ " +
+                        "with the engine off; untouched audio stays bit-perfect.",
+                )
+                if (p.limiterOn && p.processes && meters != null) {
+                    val gr = meters?.limiterDb ?: 0f
+                    Text(
+                        if (gr < -0.05f) "Limiting: %.1f dB".format(gr) else "Limiter: not limiting",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
                 val peak = meters?.outputPeak ?: 0f
                 val peakDb = if (peak > 0f) 20 * log10(peak) else -100f

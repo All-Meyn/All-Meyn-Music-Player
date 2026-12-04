@@ -14,13 +14,16 @@ enum class DspProcessor(val id: Int, val label: String) {
 
 /**
  * All DSP settings. Ranges follow Tetra-Expand, except [expansionPercent], which also goes
- * negative for compression. [enabled] is the Restoration Engine's switch (the four processors and
- * Volume / Soft Clip); the Headphone EQ ([eqOn]) and Convolution EQ ([convOn]) have their own and
- * work with it off. Nothing processing ([processes] false) = untouched audio (bit-perfect through
+ * negative for compression. [enabled] is the Restoration Engine's switch (the De-clipper, the four
+ * processors and Volume); the Headphone EQ ([eqOn]) and Convolution EQ ([convOn]) have their own and
+ * work with it off. The true-peak limiter ([limiterOn], -1 dBTP) protects whatever is processed,
+ * engine or EQ, but on its own doesn't make the chain process. Nothing processing ([processes] false) = untouched audio (bit-perfect through
  * the USB driver), and DSD plays as native DSD / DoP again.
  */
 data class DspParams(
     val enabled: Boolean = false,
+    /** De-clipper: rebuilds hard-clipped peaks, before everything else. */
+    val declipOn: Boolean = false,
     val companderOn: Boolean = true,
     val expansionPercent: Float = 25f,   // -50..+50
     val transitionDb: Float = -20f,      // -40..0
@@ -36,8 +39,9 @@ data class DspParams(
     val detailPercent: Float = 50f,      // 0..100
     val airPercent: Float = 25f,         // 0..100
     val volumeDb: Float = 0f,            // -40..+10
-    val softClip: Boolean = false,
-    /** Headphone EQ (parametric, after the processors and before Volume / Soft Clip). */
+    /** True-peak limiter at -1 dBTP, last (replaced Soft Clip). On by default: a safety net. */
+    val limiterOn: Boolean = true,
+    /** Headphone EQ (parametric, after the processors and before Volume and the limiter). */
     val eqOn: Boolean = false,
     val eq: EqProfile = EqProfile(),
     /** Convolution EQ (right after the parametric one): an impulse response or a GraphicEQ. */
@@ -84,8 +88,11 @@ data class DspParams(
         }
     }
 
-    /** The Restoration Engine changes the audio (on, with a processor, a volume change or Soft Clip). */
-    val restorationActive: Boolean get() = enabled && (companderOn || bassOn || impactOn || vocalOn || volumeDb != 0f || softClip)
+    /** What Settings → Sound lists as on: the De-clipper, then the processors, in chain order. */
+    val stagesOn: List<String> get() = listOfNotNull(if (declipOn) DECLIPPER_LABEL else null) + processorsOn.map { it.label }
+
+    /** The Restoration Engine changes the audio (on, with the De-clipper, a processor or a volume change). */
+    val restorationActive: Boolean get() = enabled && (declipOn || companderOn || bassOn || impactOn || vocalOn || volumeDb != 0f)
 
     /** Whether the chain changes the audio at all: the Restoration Engine or either EQ. */
     val processes: Boolean get() = restorationActive || eqActive || convActive
@@ -97,20 +104,23 @@ data class DspParams(
     val eqActive: Boolean get() = eqOn && (eq.bands.isNotEmpty() || eq.preampDb != 0f)
 
     /**
-     * The layout NativeDsp.setParams expects. The Restoration Engine's switch is applied here (its
-     * processors, Volume and Soft Clip go as off while it is), so the engines need no master switch.
+     * The layout NativeDsp.setParams expects. The Restoration Engine's switch is applied here (the
+     * De-clipper, its processors and Volume go as off while it is), so the engines need no master
+     * switch. The limiter goes as set: it guards the EQs too (the chain only runs when [processes]).
      */
     fun toNativeValues() = floatArrayOf(
         if (enabled && companderOn) 1f else 0f, expansionPercent, transitionDb, hfTransitionDb,
         if (enabled && bassOn) 1f else 0f, bassPercent, bassTransitionDb,
         if (enabled && impactOn) 1f else 0f, impactPercent, impactReleaseMs,
-        if (enabled) volumeDb else 0f, if (enabled && softClip) 1f else 0f,
+        if (enabled) volumeDb else 0f, if (limiterOn) 1f else 0f,
         if (enabled && vocalOn) 1f else 0f, presencePercent, detailPercent, airPercent,
         // 16..: headphone EQ: on, preamp, band count, then (type, Hz, dB, Q) per band
         if (eqOn) 1f else 0f, eq.preampDb, eq.bands.size.toFloat(),
         *eq.bands.flatMap { listOf(it.type.id.toFloat(), it.freqHz, it.gainDb, it.q) }.toFloatArray(),
         // then: convolution on (the filter itself goes separately: NativeDsp.setConvolution)
         if (convActive) 1f else 0f,
+        // then: the De-clipper
+        if (enabled && declipOn) 1f else 0f,
     )
 
     fun toNativeOrder() = order.map { it.id }.toIntArray()
@@ -138,6 +148,8 @@ data class DspParams(
  */
 const val EQ_INDEPENDENT = "eqIndependent"
 
+const val DECLIPPER_LABEL = "De-clipper"
+
 /**
  * Settings saved before the EQs had their own switch: with the master switch off the EQs weren't
  * heard, so they're switched off too — nothing sounds different after the update.
@@ -153,8 +165,15 @@ data class DspMeters(
     val vocalDb: Float = 0f,
     /** Treble cutoff Air is working with; 0 = full-range source. */
     val airCutoffHz: Float = 0f,
+    /** Clipped peaks the De-clipper rebuilt per second (per channel, smoothed). */
+    val declipPerSecond: Float = 0f,
+    /** The limiter's deepest gain reduction in the last buffer (dB, <= 0). */
+    val limiterDb: Float = 0f,
 ) {
     companion object {
-        fun from(m: FloatArray) = DspMeters(m.copyOfRange(0, 4), m[4], m.copyOfRange(5, 9), m[9], m[10], m[11])
+        fun from(m: FloatArray) = DspMeters(
+            m.copyOfRange(0, 4), m[4], m.copyOfRange(5, 9), m[9], m[10], m[11],
+            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f },
+        )
     }
 }

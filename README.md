@@ -46,14 +46,15 @@ SHA-256 checksums in `SHA256SUMS.txt`.
 ## Restoration Engine
 <img src="docs/restoration-engine-icon.png" height="56" alt="Restoration Engine mark">
 
-Many recordings lose something before they reach you: loudness-war mastering squashes the dynamics and dulls the attacks, and MP3/AAC encoding cuts off the treble. The Restoration Engine is a chain of four processors that puts some of it back. It's All-Meyn's own DSP, built from the Tetra-Expand plugin, and it runs in this fixed order:
+Many recordings lose something before they reach you: loudness-war mastering clips the peaks, squashes the dynamics and dulls the attacks, and MP3/AAC encoding cuts off the treble. The Restoration Engine is a chain of five stages that puts some of it back. It's All-Meyn's own DSP, built from the Tetra-Expand plugin, and it runs in this fixed order:
 
-1. **Vocal & Detail Restoration:** works on the centre of the mix, where voices sit. *Presence* sharpens consonants and attacks, *Detail* lifts quiet passages a little, and *Air* adds sparkle above 9 kHz. On MP3/AAC it detects where the encoder cut the treble off and fills in above that point.
-2. **Bass Restoration:** gives low notes back their weight and movement, below 150 Hz.
-3. **Impact Restoration:** brings back the punch of drum hits and other attacks that limiting flattened (up to +12 dB, only on the attack).
-4. **Compressor / Expander:** expands squashed dynamics or, if you prefer, evens them out, in four frequency bands.
+1. **De-clipper:** finds peaks that mastering clipped flat and redraws them with the curve the waveform was following, before anything else processes the music. It works on hard clipping in lossless files (MP3/AAC smear the clipped tops, so it finds little there).
+2. **Vocal & Detail Restoration:** works on the centre of the mix, where voices sit. *Presence* sharpens consonants and attacks, *Detail* lifts quiet passages a little, and *Air* adds sparkle above 9 kHz. On MP3/AAC it detects where the encoder cut the treble off and fills in above that point.
+3. **Bass Restoration:** gives low notes back their weight and movement, below 150 Hz.
+4. **Impact Restoration:** brings back the punch of drum hits and other attacks that limiting flattened (up to +12 dB, only on the attack).
+5. **Compressor / Expander:** expands squashed dynamics or, if you prefer, evens them out, in four frequency bands.
 
-Each processor has its own switch and settings, with live meters. Volume and Soft Clip finish the chain, so peaks never go over 0 dBFS. The Headphone EQ comes after it with its own switch.
+Each stage has its own switch and settings, with live meters. The Headphone EQ comes after them with its own switch, then Volume and a **true-peak limiter** that keeps the output, including the peaks between samples, at or below −1 dBTP, so rebuilt peaks and EQ boosts never clip your DAC. Below that level the limiter leaves the audio alone.
 
 **The RE button** <img src="docs/restoration-engine-icon.png" height="16" alt="RE"> is on the mini player and Now playing (Android) and on the player bar (Windows): tap it to turn the engine on or off (copper means on), hold it for a second to open its settings. With the engine and the EQs off, the audio is untouched and bit-perfect; while they're on, the audio is processed, so it isn't.
 
