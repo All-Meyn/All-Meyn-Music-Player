@@ -18,7 +18,13 @@ constexpr float kImpactReleaseBandScale[kBands] = {1.5f, 1.15f, 0.85f, 0.6f};
 // from it), so the processors change dynamics, not the tonal balance: with fixed dBFS pivots a
 // song's naturally quieter treble sat below the pivot and was pushed down (up to 6 dB on dark or
 // bass-heavy songs) while loud bass was lifted.
+// The average rises almost at once when the music gets louder and falls over ~5 s when it gets
+// quieter. So the pivot sits near the recent loud level: expansion deepens the quieter moments
+// instead of lifting peaks above the original (no headroom needed). With a symmetric 5 s average,
+// a band entering after a quiet intro was lifted up to +12 dB, and the held limiter then kept the
+// whole song ~11 dB down (user's report: bass-heavy songs lose all dynamics).
 constexpr double kPivotAverageSeconds = 5.0;
+constexpr double kPivotRiseSeconds = 0.02;
 constexpr double kPivotWarmSeconds = 0.5;  // fades in while the average is first learned
 constexpr float kPivotSilenceDb = -70.0f;   // quieter than this doesn't move the average
 constexpr float kBassCrossoverHz = 150.0f;   // Bass Restoration acts below 150 Hz (Tetra's LF band)
@@ -738,7 +744,8 @@ float Chain::averageOf(Detector& d, float levelDb, float& warm) const {
     if (levelDb > kPivotSilenceDb) {
         d.heard++;
         // A running mean while it's young, then a ~5 s average.
-        const float c = std::max((float) (1.0 / (kPivotAverageSeconds * sr)), 1.0f / (float) d.heard);
+        const double seconds = levelDb > d.avgDb ? kPivotRiseSeconds : kPivotAverageSeconds;
+        const float c = std::max((float) (1.0 / (seconds * sr)), 1.0f / (float) d.heard);
         d.avgDb += c * (levelDb - d.avgDb);
     }
     warm = std::min(1.0f, (float) d.heard / (float) (kPivotWarmSeconds * sr));

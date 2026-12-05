@@ -146,14 +146,45 @@ int main() {
         Params z = p; z.transitionDb = 0;
         check(std::fabs(gainDb(z, hz, -20)) < 0.3, "pivot at the average: a steady tone is left as it is", gainDb(z, hz, -20));
     }
-    // Dynamics: a tone that jumps up 12 dB is lifted while it's above its average (expansion)...
+    // Dynamics: a tone that drops 12 dB is pushed further down while it's below its average
+    // (expansion deepens the quiet moments), recovering over seconds; a tone that jumps up 12 dB
+    // is not lifted (the average follows it up at once: peaks need no headroom).
     {
         Params p; p.companderOn = true; p.expansionPercent = 50;
-        auto in = sine(hz, -30, 8.0);
-        for (int i = (int) (6 * SR); i < (int) (8 * SR); i++) { in[2 * i] *= 4; in[2 * i + 1] *= 4; }
+        auto in = sine(hz, -18, 9.0);
+        for (int i = (int) (6 * SR); i < (int) (9 * SR); i++) { in[2 * i] *= 0.25f; in[2 * i + 1] *= 0.25f; }
         auto out = run(p, in);
-        const double lift = (rmsDb(out, 6.1, 6.3) - rmsDb(in, 6.1, 6.3)) - (rmsDb(out, 5.0, 5.8) - rmsDb(in, 5.0, 5.8));
-        check(lift > 4 && lift < 6.5, "expansion 50 %: a +12 dB jump is lifted about 0.5 x 12 dB at first", lift);
+        const double dip = (rmsDb(out, 6.6, 7.0) - rmsDb(in, 6.6, 7.0)) - (rmsDb(out, 5.0, 5.8) - rmsDb(in, 5.0, 5.8));
+        check(dip < -4 && dip > -6.5, "expansion 50 %: a -12 dB drop is pushed down about 0.5 x 12 dB (0.6-1 s after)", dip);
+        auto up = sine(hz, -30, 8.0);
+        for (int i = (int) (6 * SR); i < (int) (8 * SR); i++) { up[2 * i] *= 4; up[2 * i + 1] *= 4; }
+        auto outUp = run(p, up);
+        const double lift = (rmsDb(outUp, 6.05, 6.3) - rmsDb(up, 6.05, 6.3)) - (rmsDb(outUp, 5.0, 5.8) - rmsDb(up, 5.0, 5.8));
+        check(std::fabs(lift) < 0.5, "expansion 50 %: a +12 dB jump isn't lifted above the original", lift);
+    }
+    // A band coming in after a quiet intro doesn't make the held limiter turn the song down
+    // (the user's settings on a Journey-like song at 88.2 kHz used to hold -11.4 dB).
+    {
+        const double sr = 88200;
+        const int n = (int) (sr * 24);
+        std::vector<float> song(2 * n);
+        unsigned seed = 9;
+        auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0 - 0.5; };
+        double v1 = 0, v2 = 0;
+        for (int i = 0; i < n; i++) {
+            const double t = i / sr, band = t > 12 ? 1.0 : 0.0, tk = std::fmod(t, 0.5);
+            const double synth = 0.12 * std::sin(2 * PI * 220 * t) * std::sin(2 * PI * 0.5 * t) + 0.08 * std::sin(2 * PI * 330 * t);
+            const double kick = band * 0.7 * std::exp(-tk / 0.12) * std::sin(2 * PI * (55 + 30 * std::exp(-tk * 30)) * tk);
+            v1 = 0.97 * v1 + 0.03 * rnd() * 3.4; v2 = 0.6 * v2 + 0.4 * v1;
+            song[2 * i] = song[2 * i + 1] = (float) (std::tanh((synth + kick + band * 0.25 * std::sin(2 * PI * 82 * t) + band * (v1 - v2) * 3.0) * 1.3) * 0.95);
+        }
+        Params p; p.preGainDb = -6; p.limiterOn = true; p.declipOn = true; p.companderOn = true; p.expansionPercent = 33;
+        p.vocalOn = true; p.detailPercent = 60; p.bassOn = true; p.bassTransitionDb = 1.5f; p.impactOn = true; p.impactPercent = 30;
+        Chain c(sr, 2);
+        c.setParams(p);
+        float held = 0;
+        for (int i = 0; i < n; i += 1024) { c.process(song.data() + 2 * i, std::min(1024, n - i)); held = std::fmin(held, c.meters().limiterDb); }
+        check(held > -1.0f, "a band entering after a quiet intro: the limiter holds (next to) nothing", held);
     }
     // ...and the tonal balance of a song is kept, dark or bright, quiet or loud.
     {
