@@ -67,13 +67,13 @@ class DspParamsTest {
     // processors and Volume are sent as off (the engines have no master switch of their own).
     // The limiter isn't gated: it guards the EQs too.
     @Test fun restorationSwitchGatesItsProcessorsOnly() {
-        val on = DspParams(enabled = true, declipOn = true, companderOn = true, bassOn = true, impactOn = true, vocalOn = true, volumeDb = -2f, limiterOn = true)
+        val on = DspParams(enabled = true, declipOn = true, companderOn = true, bassOn = true, impactOn = true, vocalOn = true, volumeDb = -2f, limiterOn = true, transitionDb = -4f)
         val off = on.copy(enabled = false).toNativeValues()
         for (i in listOf(0, 4, 7, 10, 12, off.size - 1)) assertEquals("value $i", 0f, off[i])
         assertEquals(1f, off[11])
         assertEquals(1f, on.toNativeValues().let { it[it.size - 2] })  // De-clipper
         assertEquals(-6f, on.toNativeValues().last())                   // Pre-gain (0 when off, above)
-        assertEquals(-20f, off[2])  // settings themselves are kept
+        assertEquals(-4f, off[2])  // settings themselves are kept
         assertEquals(1f, on.toNativeValues()[0])
         assertEquals(-2f, on.toNativeValues()[10])
     }
