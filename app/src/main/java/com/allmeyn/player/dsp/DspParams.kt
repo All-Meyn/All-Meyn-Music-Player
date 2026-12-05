@@ -23,23 +23,23 @@ enum class DspProcessor(val id: Int, val label: String) {
 data class DspParams(
     val enabled: Boolean = false,
     /** Pre-gain, first in the chain: headroom so the processing after it isn't overdriven. */
-    val preGainDb: Float = -6f,
+    val preGainDb: Float = -8f,
     /** De-clipper: rebuilds hard-clipped peaks, right after Pre-gain. */
     val declipOn: Boolean = false,
     val companderOn: Boolean = true,
-    val expansionPercent: Float = 25f,   // -50..+50
-    val transitionDb: Float = -20f,      // -40..0
+    val expansionPercent: Float = 50f,   // -50..+50
+    val transitionDb: Float = 0f,        // -12..+12: pivot, dB from each band's own average level in the song
     val hfTransitionDb: Float = 0f,      // -10..+10
-    val bassOn: Boolean = false,
-    val bassPercent: Float = 50f,        // 0..100
-    val bassTransitionDb: Float = -20f,  // -40..0
-    val impactOn: Boolean = false,
-    val impactPercent: Float = 50f,      // 0..100
+    val bassOn: Boolean = false,  // it trims bass body between hits: off by default (user heard less bass)
+    val bassPercent: Float = 25f,        // 0..100
+    val bassTransitionDb: Float = 0f,    // -12..+12: the bass band's pivot, dB from its average in the song
+    val impactOn: Boolean = true,
+    val impactPercent: Float = 30f,      // 0..100
     val impactReleaseMs: Float = 200f,   // 25..1500
-    val vocalOn: Boolean = false,
+    val vocalOn: Boolean = true,
     val presencePercent: Float = 50f,    // 0..100
-    val detailPercent: Float = 50f,      // 0..100
-    val airPercent: Float = 25f,         // 0..100
+    val detailPercent: Float = 25f,      // 0..100
+    val airPercent: Float = 5f,         // 0..100
     val volumeDb: Float = 0f,            // -40..+10
     /** True-peak limiter at -1 dBTP, last (replaced Soft Clip). On by default: a safety net. */
     val limiterOn: Boolean = true,
@@ -64,10 +64,10 @@ data class DspParams(
     fun sanitized(): DspParams {
         return copy(
             expansionPercent = expansionPercent.coerceIn(-50f, 50f),
-            transitionDb = transitionDb.coerceIn(-40f, 0f),
+            transitionDb = transitionDb.coerceIn(-12f, 12f),
             hfTransitionDb = hfTransitionDb.coerceIn(-10f, 10f),
             bassPercent = bassPercent.coerceIn(0f, 100f),
-            bassTransitionDb = bassTransitionDb.coerceIn(-40f, 0f),
+            bassTransitionDb = bassTransitionDb.coerceIn(-12f, 12f),
             impactPercent = impactPercent.coerceIn(0f, 100f),
             impactReleaseMs = impactReleaseMs.coerceIn(25f, 1500f),
             presencePercent = presencePercent.coerceIn(0f, 100f),
@@ -154,6 +154,11 @@ const val EQ_INDEPENDENT = "eqIndependent"
 
 const val DECLIPPER_LABEL = "De-clipper"
 
+/** The Restoration Engine screen's line about how much this song is being restored. */
+fun restoreLabel(amount: Float): String =
+    if (amount >= 0.95f) "Restoring fully: this song has lost dynamics"
+    else "Restoring ${(amount * 100).toInt().coerceIn(0, 100)} %: this song is already dynamic, so it gets less"
+
 /**
  * Settings saved before the EQs had their own switch: with the master switch off the EQs weren't
  * heard, so they're switched off too — nothing sounds different after the update.
@@ -173,11 +178,13 @@ data class DspMeters(
     val declipPerSecond: Float = 0f,
     /** The limiter's deepest gain reduction in the last buffer (dB, <= 0). */
     val limiterDb: Float = 0f,
+    /** 0..1: how much restoring this song gets (less when it's already dynamic). */
+    val restoreAmount: Float = 1f,
 ) {
     companion object {
         fun from(m: FloatArray) = DspMeters(
             m.copyOfRange(0, 4), m[4], m.copyOfRange(5, 9), m[9], m[10], m[11],
-            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f },
+            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f }, m.getOrElse(14) { 1f },
         )
     }
 }

@@ -113,6 +113,7 @@ class CaptureAudioSink(
         presentationTimeUs: Long,
         encodedAccessUnitCount: Int,
     ): Boolean {
+        publishMeters()
         if (isPcm && (buffer !== lastBuffer || presentationTimeUs != lastPresentationTimeUs)) {
             lastBuffer = buffer
             lastPresentationTimeUs = presentationTimeUs
@@ -121,7 +122,7 @@ class CaptureAudioSink(
             if (!gains.isEmpty && !bitPerfectOutput()) {
                 ReplayGain.scale(buffer, encoding, ReplayGain.volumeFor(ReplayGain.pick(gains, ReplayGain.liveMode)))
             }
-            applyDsp(buffer)
+            applyDsp(buffer, presentationTimeUs)
         }
         // A converted (float) copy is fed until the sink has taken all of it; the original buffer
         // counts as consumed only then.
@@ -138,7 +139,7 @@ class CaptureAudioSink(
     }
 
     /** Runs the DSP chain on a new buffer (in place for float, into [pendingOut] for int). */
-    private fun applyDsp(buffer: ByteBuffer) {
+    private fun applyDsp(buffer: ByteBuffer, presentationTimeUs: Long) {
         val params = DspSettings.live
         val processing = realPcm && params.processes
         val src = sourceFormat ?: return
@@ -149,6 +150,7 @@ class CaptureAudioSink(
         }
         if (!processing) {
             if (chain != 0L) DspSettings.meters = null
+            pendingMeters.clear()
             return
         }
         if (!ensureChain(src.sampleRate, src.channelCount)) return
@@ -177,8 +179,26 @@ class CaptureAudioSink(
             NativeDsp.process(chain, copy, 0, frames, meterValues)
             target.duplicate().put(copy)
         }
-        DspSettings.meters = DspMeters.from(meterValues)
+        // The sink plays this 0.25-0.75 s later: the reading waits for it (publishMeters).
+        if (pendingMeters.size >= MAX_PENDING_METERS) pendingMeters.removeFirst()
+        pendingMeters.addLast(presentationTimeUs + frames * 1_000_000L / src.sampleRate to DspMeters.from(meterValues))
     }
+
+    /**
+     * Shows the meter reading of the audio being heard now, not of the audio just processed (the
+     * sink buffers 0.25-0.75 s ahead, so the meters ran that far ahead of the music). Buffer times
+     * and the sink's position are on the same media clock. Called on every handleBuffer (Media3
+     * calls it every ~10 ms while playing, also when the sink is full).
+     */
+    private fun publishMeters() {
+        if (pendingMeters.isEmpty()) return
+        val now = super.getCurrentPositionUs(false)
+        if (now == AudioSink.CURRENT_POSITION_NOT_SET) return
+        var heard: DspMeters? = null
+        while (pendingMeters.isNotEmpty() && pendingMeters.first().first <= now) heard = pendingMeters.removeFirst().second
+        if (heard != null) DspSettings.meters = heard
+    }
+    private val pendingMeters = ArrayDeque<Pair<Long, DspMeters>>()
 
     private fun ensureChain(rate: Int, channels: Int): Boolean {
         if (chain != 0L && chainRate == rate && chainChannels == channels) return true
@@ -211,6 +231,7 @@ class CaptureAudioSink(
     private fun releaseChain() {
         if (chain != 0L) NativeDsp.destroy(chain)
         chain = 0L
+        pendingMeters.clear()
         DspSettings.meters = null
     }
 
@@ -260,6 +281,7 @@ class CaptureAudioSink(
     override fun flush() {
         resetTap()
         pendingOut = null
+        pendingMeters.clear()  // a seek: what was buffered won't be heard
         if (chain != 0L) NativeDsp.reset(chain)
         PluginHost.dispatchFlush()
         super.flush()
@@ -286,6 +308,8 @@ class CaptureAudioSink(
     }
 
     private companion object {
+        /** Meter readings waiting to be heard (a buffer is >= ~1 ms, the sink holds <= 0.75 s). */
+        const val MAX_PENDING_METERS = 1024
         val DSP_ENCODINGS = setOf(C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT)
         fun asFloat(f: Format): Format = f.buildUpon().setPcmEncoding(C.ENCODING_PCM_FLOAT).build()
     }

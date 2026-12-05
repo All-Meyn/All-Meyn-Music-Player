@@ -51,18 +51,6 @@ static double gainDb(Params p, double hz, double level) {
     return rmsDb(out, 2.0, 3.0) - rmsDb(in, 2.0, 3.0);
 }
 
-// Analytic LR4 magnitude (dB) of 4-band band b at hz (crossovers 150 / 1k / 6k).
-static double bandRespDb(double hz, int b) {
-    const double xo[3] = {150, 1000, 6000};
-    double mag = 1;
-    for (int k = 0; k < 3; k++) {
-        const double r4 = std::pow(hz / xo[k], 4.0);
-        if (k < b) mag *= r4 / (1 + r4);
-        else if (k == b) mag *= 1 / (1 + r4);
-    }
-    return 20 * std::log10(mag);
-}
-
 #include <complex>
 #include <functional>
 
@@ -141,35 +129,93 @@ int main() {
         check(worst < 0.05, "neutral chain is flat 40 Hz - 15 kHz (max |dB|)", worst);
     }
 
-    // 3/4. Expansion and compression law. A tone also leaks into the neighbouring bands, whose
-    // (phase-aligned) outputs add back in, so the expected output sums all four bands: each band
-    // sees the tone at its filter response and applies ratio x (level - its pivot), clamped.
-    const double hz = 387, level = -10;
-    auto expected = [&](double percent, double pivot) {
-        const double off[4] = {0, -2.89, -3.14, 0};
-        double amp = 0;
-        for (int b = 0; b < 4; b++) {
-            const double resp = bandRespDb(hz, b);
-            double g = percent / 100.0 * (level + resp - (pivot + off[b]));
-            g = std::fmin(12.0, std::fmax(-40.0, g));
-            amp += std::pow(10.0, (resp + g) / 20.0);
+    // 3/4. Expansion and compression follow each band's own average level in the song: a steady
+    // tone sits at its average, so it's only changed by the Transition offset (gain = ratio x
+    // (level - (average + offset))), whatever its level. (A tone also leaks into neighbouring bands,
+    // which see it lower and their own average lower by the same amount: same gain.)
+    const double hz = 387;
+    for (double level : {-10.0, -30.0}) {
+        Params p; p.companderOn = true; p.expansionPercent = 50; p.transitionDb = -10;  // pivot 10 dB under the average
+        const double got = gainDb(p, hz, level);
+        check(std::fabs(got - 5.0) < 0.3, level > -20 ? "expansion 50 %, pivot -10 dB: steady tone +5 dB (at -10 dBFS)" : "...and the same at -30 dBFS", got);
+    }
+    {
+        Params p; p.companderOn = true; p.expansionPercent = -50; p.transitionDb = -10;
+        const double got = gainDb(p, hz, -20);
+        check(std::fabs(got + 5.0) < 0.3, "compression -50 %, pivot -10 dB: steady tone -5 dB", got);
+        Params z = p; z.transitionDb = 0;
+        check(std::fabs(gainDb(z, hz, -20)) < 0.3, "pivot at the average: a steady tone is left as it is", gainDb(z, hz, -20));
+    }
+    // Dynamics: a tone that drops 12 dB is pushed further down while it's below its average
+    // (expansion deepens the quiet moments), recovering over seconds; a tone that jumps up 12 dB
+    // is not lifted (the average follows it up at once: peaks need no headroom).
+    {
+        Params p; p.companderOn = true; p.expansionPercent = 50;
+        auto in = sine(hz, -18, 9.0);
+        for (int i = (int) (6 * SR); i < (int) (9 * SR); i++) { in[2 * i] *= 0.25f; in[2 * i + 1] *= 0.25f; }
+        auto out = run(p, in);
+        const double dip = (rmsDb(out, 6.6, 7.0) - rmsDb(in, 6.6, 7.0)) - (rmsDb(out, 5.0, 5.8) - rmsDb(in, 5.0, 5.8));
+        check(dip < -4 && dip > -6.5, "expansion 50 %: a -12 dB drop is pushed down about 0.5 x 12 dB (0.6-1 s after)", dip);
+        auto up = sine(hz, -30, 8.0);
+        for (int i = (int) (6 * SR); i < (int) (8 * SR); i++) { up[2 * i] *= 4; up[2 * i + 1] *= 4; }
+        auto outUp = run(p, up);
+        const double lift = (rmsDb(outUp, 6.05, 6.3) - rmsDb(up, 6.05, 6.3)) - (rmsDb(outUp, 5.0, 5.8) - rmsDb(up, 5.0, 5.8));
+        check(std::fabs(lift) < 0.5, "expansion 50 %: a +12 dB jump isn't lifted above the original", lift);
+    }
+    // A band coming in after a quiet intro doesn't make the held limiter turn the song down
+    // (the user's settings on a Journey-like song at 88.2 kHz used to hold -11.4 dB).
+    {
+        const double sr = 88200;
+        const int n = (int) (sr * 24);
+        std::vector<float> song(2 * n);
+        unsigned seed = 9;
+        auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0 - 0.5; };
+        double v1 = 0, v2 = 0;
+        for (int i = 0; i < n; i++) {
+            const double t = i / sr, band = t > 12 ? 1.0 : 0.0, tk = std::fmod(t, 0.5);
+            const double synth = 0.12 * std::sin(2 * PI * 220 * t) * std::sin(2 * PI * 0.5 * t) + 0.08 * std::sin(2 * PI * 330 * t);
+            const double kick = band * 0.7 * std::exp(-tk / 0.12) * std::sin(2 * PI * (55 + 30 * std::exp(-tk * 30)) * tk);
+            v1 = 0.97 * v1 + 0.03 * rnd() * 3.4; v2 = 0.6 * v2 + 0.4 * v1;
+            song[2 * i] = song[2 * i + 1] = (float) (std::tanh((synth + kick + band * 0.25 * std::sin(2 * PI * 82 * t) + band * (v1 - v2) * 3.0) * 1.3) * 0.95);
         }
-        return 20 * std::log10(amp);
-    };
-    {
-        Params p; p.companderOn = true; p.expansionPercent = 50; p.transitionDb = -20;
-        const double got = gainDb(p, hz, level), want = expected(50, -20);
-        check(std::fabs(got - want) < 0.3, "expansion 50 %: gain = 0.5 x (level - pivot), all bands", got - want);
+        Params p; p.preGainDb = -6; p.limiterOn = true; p.declipOn = true; p.companderOn = true; p.expansionPercent = 33;
+        p.vocalOn = true; p.detailPercent = 60; p.bassOn = true; p.bassTransitionDb = 1.5f; p.impactOn = true; p.impactPercent = 30;
+        Chain c(sr, 2);
+        c.setParams(p);
+        float held = 0;
+        for (int i = 0; i < n; i += 1024) { c.process(song.data() + 2 * i, std::min(1024, n - i)); held = std::fmin(held, c.meters().limiterDb); }
+        check(held > -1.0f, "a band entering after a quiet intro: the limiter holds (next to) nothing", held);
     }
+    // ...and the tonal balance of a song is kept, dark or bright, quiet or loud.
     {
-        Params p; p.companderOn = true; p.expansionPercent = -50; p.transitionDb = -20;
-        const double got = gainDb(p, hz, level), want = expected(-50, -20);
-        check(got < -3 && std::fabs(got - want) < 0.3, "compression -50 %: gain = -0.5 x (level - pivot), all bands", got - want);
+        Params p; p.companderOn = p.bassOn = true;
+        for (double tilt : {-6.0, 3.0}) for (double scale : {0.05, 0.5}) {
+            auto in = shapedNoise([&](double f) { return std::pow(f / 1000.0, (tilt - 3) / 6.0) * (f < 20 ? 0 : 1); }, SR, 6.0, (unsigned) (tilt + 10));
+            for (auto& v : in) v *= (float) scale;
+            auto out = run(p, in);
+            double worst = 0;
+            const double total = rmsDb(out, 2, 6) - rmsDb(in, 2, 6);
+            for (double f : {60.0, 400.0, 2500.0, 10000.0}) {
+                // band level via a narrow one-pole bandpass pair around f
+                auto bandRms = [&](const std::vector<float>& v) {
+                    const double a1 = std::exp(-2 * PI * f * 0.7 / SR), a2 = std::exp(-2 * PI * f * 1.4 / SR);
+                    double h = 0, hp = 0, l = 0, e = 0; int cnt = 0;
+                    for (size_t i = 0; i < v.size() / 2; i++) {
+                        const double x = v[2 * i];
+                        h = a1 * (h + x - hp); hp = x; l = (1 - a2) * h + a2 * l;
+                        if (i > 2 * SR) { e += l * l; cnt++; }
+                    }
+                    return 10 * std::log10(e / cnt);
+                };
+                worst = std::fmax(worst, std::fabs(bandRms(out) - bandRms(in) - total));
+            }
+            check(worst < 1.0, "compressor/expander + bass keep a song's tonal balance (max dB off, per band)", worst);
+        }
     }
-    // 5. Gain limits: upward capped at +12 dB (compression of a very quiet tone).
+    // 5. Gain limits: upward capped at +12 dB.
     {
-        Params p; p.companderOn = true; p.expansionPercent = -50; p.transitionDb = 0;
-        const double got = gainDb(p, hz, -60);
+        Params p; p.companderOn = true; p.expansionPercent = -50; p.transitionDb = 40;
+        const double got = gainDb(p, hz, -30);
         check(got < 12.3 && got > 10.5, "upward gain capped at +12 dB", got);
     }
     // 6. HF Transition only moves the top band.
@@ -181,13 +227,13 @@ int main() {
         check(std::fabs(hfShift - 5.0) < 0.5 && std::fabs(midShift) < 0.1, "HF Transition +10 dB lowers HF gain by 5 dB only", hfShift);
     }
 
-    // 7. Bass Restoration: 100 % adds ratio +0.5 below 150 Hz around its own pivot; mids untouched.
+    // 7. Bass Restoration: 100 % adds ratio +0.5 below 150 Hz around its own average; mids untouched.
     {
-        Params p; p.bassOn = true; p.bassPercent = 100; p.bassTransitionDb = -20;
+        Params p; p.bassOn = true; p.bassPercent = 100; p.bassTransitionDb = -10;
         const double got = gainDb(p, 50, -10);
-        check(std::fabs(got - 0.5 * (-10 - (-20))) < 0.6, "bass 100 %: 50 Hz at -10 dBFS gets +5 dB", got);
+        check(std::fabs(got - 5.0) < 0.6, "bass 100 %, pivot -10 dB: steady 50 Hz +5 dB", got);
         const double quiet = gainDb(p, 50, -30);
-        check(std::fabs(quiet - (-5.0)) < 0.6, "bass 100 %: 50 Hz at -30 dBFS gets -5 dB", quiet);
+        check(std::fabs(quiet - 5.0) < 0.6, "...the same at -30 dBFS (follows the song)", quiet);
         check(std::fabs(gainDb(p, 2000, -10)) < 0.1, "bass restoration leaves 2 kHz alone", gainDb(p, 2000, -10));
     }
 
@@ -212,6 +258,36 @@ int main() {
         auto out2 = in; c2.process(out2.data(), (int) (out2.size() / 2));
         const double boost2 = rmsDb(out2, 0.501, 0.511) - rmsDb(in, 0.501, 0.511);
         check(boost2 <= 6.5 && boost2 < boost - 4, "impact 50 %: boost about +6 dB at most", boost2);
+    }
+
+    // 8b. Impact doesn't distort a kick: a click-free 52 Hz kick gains (next to) no energy above
+    // 300 Hz relative to its total (the instant 0.5 ms attack used to add +2.4 dB at 50 %).
+    {
+        const int n = (int) (SR * 3);
+        std::vector<float> kick(2 * n);
+        for (int i = 0; i < n; i++) {
+            const double t = std::fmod(i / SR, 0.5), on = t < 0.004 ? 0.5 - 0.5 * std::cos(PI * t / 0.004) : 1;
+            kick[2 * i] = kick[2 * i + 1] = (float) (0.5 * on * std::exp(-t / 0.15) * std::sin(2 * PI * 52 * t));
+        }
+        Params p; p.impactOn = true; p.impactPercent = 50;
+        auto out = run(p, kick);
+        auto hfShare = [&](const std::vector<float>& v) {
+            const double a = std::exp(-2 * PI * 300 / SR);
+            double s[4] = {}, pv[4] = {}, e = 0, tot = 0;
+            for (int i = 0; i < n; i++) {
+                double x = v[2 * i];
+                tot += x * x;
+                for (int k = 0; k < 4; k++) { const double o = a * (s[k] + x - pv[k]); pv[k] = x; s[k] = o; x = o; }
+                e += x * x;
+            }
+            return 10 * std::log10(e / tot);
+        };
+        const double added = hfShare(out) - hfShare(kick);
+        check(added < 0.0, "impact 50 %: no added distortion on a kick (dB above 300 Hz)", added);
+        p.impactPercent = 100;
+        auto out100 = run(p, kick);
+        const double added100 = hfShare(out100) - hfShare(kick);
+        check(added100 < 1.0, "impact 100 %: under 1 dB added above 300 Hz", added100);
     }
 
     // 9. Switching a processor on mid-tone doesn't click (crossfaded).
@@ -302,14 +378,23 @@ int main() {
         check(maxDiff < 1e-6, "vocal: all 0 % output equals input (max diff)", maxDiff);
     }
     {
-        // Side-only content (L = -R) is never touched: the processor works on the mid signal.
-        Params p; p.vocalOn = true; p.presencePercent = p.detailPercent = p.airPercent = 100;
-        auto in = sine(2000, -20, 0.5);
+        // The vocal stage listens to the mid (the phantom centre) but applies the same gain to the
+        // side, so the stereo image keeps its width: side-only content (L = -R) gets no presence or
+        // detail of its own (the mid is silent), only Air's treble lift, like the mid would.
+        Params p; p.vocalOn = true; p.presencePercent = p.detailPercent = 100; p.airPercent = 0;
+        auto in = sine(2000, -20, 3.0);
         for (size_t i = 0; i < in.size(); i += 2) in[i + 1] = -in[i];
         auto out = run(p, in);
-        double maxDiff = 0;
-        for (size_t i = 0; i < in.size(); i++) maxDiff = std::fmax(maxDiff, std::fabs(out[i] - in[i]));
-        check(maxDiff < 1e-6, "vocal: side-only signal untouched at 100 % (max diff)", maxDiff);
+        double maxDiff = 0;  // after the detectors settle (they start at full scale)
+        for (size_t i = in.size() * 2 / 3; i < in.size(); i++) maxDiff = std::fmax(maxDiff, std::fabs(out[i] - in[i]));
+        check(maxDiff < 1e-6, "vocal: side-only signal untouched with Air off, once settled (max diff)", maxDiff);
+        // A centred vocal-band tone with some side: the side/mid ratio is unchanged by presence.
+        Params q; q.vocalOn = true; q.presencePercent = 100; q.detailPercent = 100; q.airPercent = 0;
+        auto st = sine(1500, -30, 2.0);
+        for (size_t i = 0; i < st.size(); i += 2) { const float m = st[i]; st[i] = 1.3f * m; st[i + 1] = 0.7f * m; }
+        auto o2 = run(q, st);
+        auto width = [&](const std::vector<float>& v) { double mm = 0, ss = 0; for (size_t i = v.size() / 2; i < v.size(); i += 2) { const double M = v[i] + v[i + 1], S = v[i] - v[i + 1]; mm += M * M; ss += S * S; } return 10 * std::log10(ss / mm); };
+        check(std::fabs(width(o2) - width(st)) < 0.05, "vocal: keeps the stereo width (side/mid change, dB)", width(o2) - width(st));
     }
     {
         // Detail lifts a quiet vocal-band tone, leaves a loud one alone, and ignores bass.
@@ -735,6 +820,32 @@ int main() {
         for (int i = 2000; i < n - 2000; i++) outPeak = std::fmax(outPeak, std::fabs(out[2 * i]));
         check(outPeak > 1.3f && outPeak <= 2.0f, "de-clip: rebuilt peaks rise above the clip, at most +6 dB", outPeak);
 
+        // Music-like (several tones), clipped 3 dB: the sparse rebuild gets much closer to the
+        // original than the clipped signal (the old curve through the neighbouring samples gave
+        // +0.5 to +0.8 dB on the user's songs).
+        {
+            const double f[] = {110, 440, 1250, 2900, 5100}, a[] = {0.5, 0.35, 0.25, 0.15, 0.1};
+            std::vector<float> mo(2 * n), mc(2 * n);
+            double pk = 0;
+            for (int i = 0; i < n; i++) {
+                double v = 0;
+                for (int k = 0; k < 5; k++) v += a[k] * std::sin(2 * PI * f[k] * i / SR + k * 1.3);
+                mo[2 * i] = mo[2 * i + 1] = (float) v;
+                pk = std::fmax(pk, std::fabs(v));
+            }
+            const float th = (float) (pk * std::pow(10.0, -3 / 20.0));
+            for (int i = 0; i < 2 * n; i++) mc[i] = std::fmax(-th, std::fmin(th, mo[i]));
+            auto mr = run(p, mc);
+            double eClip = 0, eOut = 0;
+            for (int i = 2000; i < n - 2000; i++) {
+                if (std::fabs(mc[2 * i]) < th) continue;
+                eClip += std::pow(mc[2 * i] - mo[2 * i], 2);
+                eOut += std::pow(mr[2 * (i + D)] - mo[2 * i], 2);
+            }
+            const double gain = 10 * std::log10(eClip / std::fmax(eOut, 1e-30));
+            check(gain > 6, "de-clip: several tones clipped 3 dB, rebuilt sparsely (error down by dB)", gain);
+        }
+
         // Unclipped music-like signal: identical, only delayed.
         std::vector<float> music(2 * n);
         for (int i = 0; i < n; i++)
@@ -866,6 +977,59 @@ int main() {
         }
         const float steady = (float) (std::pow(10.0, -6 / 20.0) * std::sqrt(2.0) * 2 * PI * 440 / SR);
         check(maxStep <= steady * 1.5f, "limiter: switching on/off while playing doesn't click", maxStep / steady);
+    }
+
+    // Dynamics detection: a squashed song gets full restoring; a wide-ranging one (quiet and loud
+    // sections) or a very punchy one gets next to none, and its expansion and Impact stay near 0 dB.
+    {
+        const int n = (int) (SR * 30);
+        unsigned seed = 3;
+        auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0 - 0.5; };
+        std::vector<float> squashed(2 * n), wide(2 * n), punchy(2 * n);
+        double lp = 0;
+        for (int i = 0; i < n; i++) {
+            lp = 0.7 * lp + 0.3 * rnd();
+            const double v = std::tanh(lp * 12.0) * 0.6;                       // dense, flat-topped
+            squashed[2 * i] = squashed[2 * i + 1] = (float) v;
+            const double sec = std::fmod(i / SR, 8.0) < 4.0 ? 1.0 : 0.03;          // +-15 dB sections
+            wide[2 * i] = wide[2 * i + 1] = (float) (lp * 0.8 * sec);
+            const double t = std::fmod(i / SR, 0.5);                               // sharp hits over quiet
+            punchy[2 * i] = punchy[2 * i + 1] = (float) (0.9 * std::exp(-t / 0.01) * std::sin(2 * PI * 200 * t) + 0.02 * lp);
+        }
+        Params p; p.companderOn = true; p.expansionPercent = 50; p.impactOn = true; p.impactPercent = 50;
+        auto amountOf = [&](std::vector<float> v, float* maxComp, float* maxImp) {
+            Chain c(SR, 2);
+            c.setParams(p);
+            *maxComp = 0; *maxImp = 0;
+            for (int i = 0; i < n; i += 512) {
+                c.process(v.data() + 2 * i, std::min(512, n - i));
+                if (i > n / 2) for (int b = 0; b < kBands; b++) {
+                    *maxComp = std::fmax(*maxComp, std::fabs(c.meters().companderDb[b]));
+                    *maxImp = std::fmax(*maxImp, c.meters().impactDb[b]);
+                }
+            }
+            return c.meters().restoreAmount;
+        };
+        float mc, mi;
+        const float sq = amountOf(squashed, &mc, &mi);
+        check(sq > 0.95f, "dynamics detection: a squashed song gets full restoring", sq);
+        const float wd = amountOf(wide, &mc, &mi);
+        check(wd < 0.15f, "dynamics detection: a wide-ranging song gets next to none", wd);
+        check(mc < 1.5f, "...and its expansion stays near 0 dB (max |dB|, 2nd half)", mc);
+        const float pu = amountOf(punchy, &mc, &mi);
+        check(pu < 0.15f, "dynamics detection: a very punchy song gets next to none", pu);
+        check(mi < 1.0f, "...and Impact stays near 0 dB (max dB, 2nd half)", mi);
+    }
+
+    // Band coupling: a band can't stray more than the spread from its neighbours (outer bands 1.5x).
+    {
+        float db[kBands] = {0.0f, 8.0f, 0.0f, -9.0f};
+        Chain::coupleBands(db, 3.0f);
+        check(std::fabs(db[1] - (-4.5f + 3.0f)) < 1e-4f || db[1] <= 3.0f + 1e-4f, "band coupling: a band 8 dB above its neighbours is held to +3 dB", db[1]);
+        check(db[3] >= -4.5f - 1e-4f, "band coupling: the top band may stray 1.5 x (4.5 dB)", db[3]);
+        float flat[kBands] = {2.0f, 2.5f, 1.5f, 2.0f};
+        Chain::coupleBands(flat, 3.0f);
+        check(flat[0] == 2.0f && flat[1] == 2.5f && flat[2] == 1.5f && flat[3] == 2.0f, "band coupling: neighbouring gains within the spread are untouched", 0);
     }
 
     std::printf(failures ? "%d DSP test(s) FAILED\n" : "DSP tests passed\n", failures);

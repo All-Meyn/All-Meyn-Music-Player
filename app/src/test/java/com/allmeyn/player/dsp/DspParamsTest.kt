@@ -7,12 +7,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DspParamsTest {
+    // Every Restoration Engine stage off (the defaults turn most of them on).
+    private val none = DspParams(companderOn = false, bassOn = false, impactOn = false, vocalOn = false, declipOn = false, preGainDb = 0f)
+
     @Test fun clampsAndFixesOrder() {
-        val p = DspParams(expansionPercent = -80f, transitionDb = 5f, impactReleaseMs = 1f, volumeDb = 30f,
+        val p = DspParams(expansionPercent = -80f, transitionDb = 20f, impactReleaseMs = 1f, volumeDb = 30f,
             presencePercent = 150f, detailPercent = -5f, airPercent = 101f,
             order = listOf(DspProcessor.IMPACT, DspProcessor.IMPACT)).sanitized()
         assertEquals(-50f, p.expansionPercent)
-        assertEquals(0f, p.transitionDb)
+        assertEquals(12f, p.transitionDb)  // an offset from the song's average now: -12..+12
         assertEquals(25f, p.impactReleaseMs)
         assertEquals(10f, p.volumeDb)
         assertEquals(100f, p.presencePercent)
@@ -36,20 +39,20 @@ class DspParamsTest {
 
     // Settings → Sound lists what's actually on, in chain order.
     @Test fun processorsOn() {
-        assertEquals(listOf(DspProcessor.COMPANDER), DspParams(companderOn = true).processorsOn)
+        assertEquals(listOf(DspProcessor.COMPANDER), none.copy(companderOn = true).processorsOn)
         assertEquals(listOf(DspProcessor.VOCAL, DspProcessor.IMPACT, DspProcessor.COMPANDER),
-            DspParams(companderOn = true, impactOn = true, vocalOn = true).processorsOn)
-        assertEquals(emptyList<DspProcessor>(), DspParams(companderOn = false).processorsOn)
+            none.copy(companderOn = true, impactOn = true, vocalOn = true).processorsOn)
+        assertEquals(emptyList<DspProcessor>(), none.processorsOn)
     }
 
     @Test fun processesOnlyWhenOnAndSomethingToDo() {
         assertFalse(DspParams(enabled = false).processes)
-        assertFalse(DspParams(enabled = true, companderOn = false, bassOn = false, impactOn = false, preGainDb = 0f).processes)
-        assertTrue(DspParams(enabled = true, companderOn = false, preGainDb = -6f).processes)  // Pre-gain alone changes the level
-        assertTrue(DspParams(enabled = true, companderOn = false, volumeDb = -3f).processes)
-        assertTrue(DspParams(enabled = true, companderOn = false, vocalOn = true).processes)
+        assertFalse(none.copy(enabled = true).processes)
+        assertTrue(none.copy(enabled = true, preGainDb = -6f).processes)  // Pre-gain alone changes the level
+        assertTrue(none.copy(enabled = true, volumeDb = -3f).processes)
+        assertTrue(none.copy(enabled = true, vocalOn = true).processes)
         assertFalse(DspParams(enabled = false, vocalOn = true).processes)
-        assertTrue(DspParams(enabled = true).processes) // compressor/expander on by default
+        assertTrue(DspParams(enabled = true).processes) // stages on by default
     }
 
     @Test fun nativeLayout() {
@@ -59,7 +62,7 @@ class DspParamsTest {
             vocalOn = true, presencePercent = 60f, detailPercent = 30f, airPercent = 10f,
             order = listOf(DspProcessor.VOCAL, DspProcessor.BASS, DspProcessor.IMPACT, DspProcessor.COMPANDER))
         // The 16 processor values, the headphone EQ (off, 0 dB preamp, no filters), convolution off, De-clipper on, Pre-gain.
-        assertArrayEquals(floatArrayOf(1f, -20f, -25f, 2f, 0f, 40f, -18f, 1f, 75f, 300f, -2f, 1f, 1f, 60f, 30f, 10f, 0f, 0f, 0f, 0f, 1f, -6f), p.toNativeValues(), 0f)
+        assertArrayEquals(floatArrayOf(1f, -20f, -25f, 2f, 0f, 40f, -18f, 1f, 75f, 300f, -2f, 1f, 1f, 60f, 30f, 10f, 0f, 0f, 0f, 0f, 1f, -8f), p.toNativeValues(), 0f)
         assertArrayEquals(intArrayOf(3, 1, 2, 0), p.toNativeOrder())
     }
 
@@ -67,13 +70,13 @@ class DspParamsTest {
     // processors and Volume are sent as off (the engines have no master switch of their own).
     // The limiter isn't gated: it guards the EQs too.
     @Test fun restorationSwitchGatesItsProcessorsOnly() {
-        val on = DspParams(enabled = true, declipOn = true, companderOn = true, bassOn = true, impactOn = true, vocalOn = true, volumeDb = -2f, limiterOn = true)
+        val on = DspParams(enabled = true, declipOn = true, companderOn = true, bassOn = true, impactOn = true, vocalOn = true, volumeDb = -2f, limiterOn = true, transitionDb = -4f)
         val off = on.copy(enabled = false).toNativeValues()
         for (i in listOf(0, 4, 7, 10, 12, off.size - 1)) assertEquals("value $i", 0f, off[i])
         assertEquals(1f, off[11])
         assertEquals(1f, on.toNativeValues().let { it[it.size - 2] })  // De-clipper
-        assertEquals(-6f, on.toNativeValues().last())                   // Pre-gain (0 when off, above)
-        assertEquals(-20f, off[2])  // settings themselves are kept
+        assertEquals(-8f, on.toNativeValues().last())                   // Pre-gain (0 when off, above)
+        assertEquals(-4f, off[2])  // settings themselves are kept
         assertEquals(1f, on.toNativeValues()[0])
         assertEquals(-2f, on.toNativeValues()[10])
     }
@@ -103,23 +106,42 @@ class DspParamsTest {
     // The limiter (on by default) never makes untouched audio processed; the De-clipper does.
     @Test fun limiterAloneDoesNotProcess() {
         assertTrue(DspParams().limiterOn)
-        assertFalse(DspParams(enabled = true, companderOn = false, preGainDb = 0f, limiterOn = true).processes)
-        assertTrue(DspParams(enabled = true, companderOn = false, declipOn = true).processes)
+        assertFalse(none.copy(enabled = true, limiterOn = true).processes)
+        assertTrue(none.copy(enabled = true, declipOn = true).processes)
         assertFalse(DspParams(enabled = false, declipOn = true).processes)
         assertEquals(0f, DspParams(limiterOn = false).toNativeValues()[11])
     }
 
-    // Pre-gain: -6 dB by default, -12..0 dB.
+    // Pre-gain: -8 dB by default (measured on the user's songs: the limiter then almost never has
+    // to act), -12..0 dB.
     @Test fun preGain() {
-        assertEquals(-6f, DspParams().preGainDb)
+        assertEquals(-8f, DspParams().preGainDb)
         assertEquals(-12f, DspParams(preGainDb = -20f).sanitized().preGainDb)
         assertEquals(0f, DspParams(preGainDb = 3f).sanitized().preGainDb)
     }
 
     // Settings → Sound: the De-clipper first, then the processors on.
     @Test fun stagesOn() {
-        assertEquals(listOf("De-clipper", "Compressor / Expander"), DspParams(declipOn = true, companderOn = true).stagesOn)
-        assertEquals(listOf("Compressor / Expander"), DspParams(companderOn = true).stagesOn)
+        assertEquals(listOf("De-clipper", "Compressor / Expander"), none.copy(declipOn = true, companderOn = true).stagesOn)
+        assertEquals(listOf("Compressor / Expander"), none.copy(companderOn = true).stagesOn)
+    }
+
+    // Transition and Bass Transition are offsets from each band's average in the song (default 0).
+    @Test fun transitionsFollowTheSong() {
+        assertEquals(0f, DspParams().transitionDb)
+        assertEquals(0f, DspParams().bassTransitionDb)
+        assertEquals(-12f, DspParams(bassTransitionDb = -20f).sanitized().bassTransitionDb)
+    }
+
+    // Defaults tuned on the user's songs (Separate Ways, The Heat Goes On, I Think I'm Paranoid,
+    // Magic Theater, Cellular City, Urgent, Reflections, a symphony MP3); Bass Restoration off and
+    // Air 5 % after the user heard less bass and more treble at Bass 25 % / Air 10 %.
+    @Test fun tunedDefaults() {
+        val d = DspParams()
+        assertEquals(listOf(true, false, true, true), listOf(d.companderOn, d.bassOn, d.impactOn, d.vocalOn))
+        assertEquals(listOf(50f, 25f, 30f, 50f, 25f, 5f), listOf(d.expansionPercent, d.bassPercent, d.impactPercent, d.presencePercent, d.detailPercent, d.airPercent))
+        assertFalse(d.declipOn)
+        assertFalse(d.enabled)
     }
 
     @Test fun ratioLabel() {
@@ -138,6 +160,13 @@ class DspParamsTest {
         assertEquals(11f, m.airCutoffHz)
         assertEquals(12f, m.declipPerSecond)
         assertEquals(13f, m.limiterDb)
+        assertEquals(14f, m.restoreAmount)
+        assertEquals(1f, DspMeters.from(FloatArray(14)).restoreAmount)  // an older layout: full
+    }
+
+    @Test fun restoreLabel() {
+        assertEquals("Restoring fully: this song has lost dynamics", restoreLabel(0.99f))
+        assertEquals("Restoring 4 %: this song is already dynamic, so it gets less", restoreLabel(0.04f))
     }
 
     // These labels once used a format string containing "% (", which crashed the DSP screen.

@@ -65,12 +65,12 @@ struct Params {
     // Compressor / Expander
     bool  companderOn = false;
     float expansionPercent = 25.0f;  // -50..+50: ratio 1:0.5 .. 1:1.5 (negative = compression)
-    float transitionDb = -20.0f;     // pivot, RMS dBFS
+    float transitionDb = 0.0f;       // pivot: dB from each band's own average level in the song
     float hfTransitionDb = 0.0f;     // offset on the top band's pivot
     // Bass Restoration
     bool  bassOn = false;
     float bassPercent = 50.0f;       // 0..100: expansion ratio +0..+0.5 below 150 Hz
-    float bassTransitionDb = -20.0f; // pivot of the bass band, RMS dBFS
+    float bassTransitionDb = 0.0f;   // pivot of the bass band: dB from its average level in the song
     // Impact Restoration
     bool  impactOn = false;
     float impactPercent = 50.0f;     // 0..100: ceiling of the boost, 100 % = +12 dB
@@ -108,8 +108,9 @@ struct Meters {
     float airCutoffHz;          // treble cutoff Air is working with; 0 = full-range source
     float declipPerSecond;      // clipped peaks rebuilt per second (smoothed)
     float limiterDb;            // the limiter's deepest gain reduction in the last call (<= 0)
+    float restoreAmount;        // 0..1: how much restoring the song gets (less when it's already dynamic)
 };
-constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1;
+constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1 + 1;
 
 /** juce::dsp::LinkwitzRileyFilter (LR4, TPT): both outputs, or the matching allpass. */
 class LR4 {
@@ -217,6 +218,8 @@ private:
 /** Vocal & Detail Restoration state (mid signal only). */
 struct VocalState {
     float lp = 0, bp = 0;              // vocal band: highpass ~300 Hz, then lowpass ~4.5 kHz
+    float sideLp = 0, sideBp = 0;      // the same band of the side signal (gets the same gain)
+    float sideAirHp = 0;               // the side's air highpass (gets the same treble lift)
     float envFast = 0, envSlow = 0;    // attack (1 ms / 15 ms) and body (35 ms / 120 ms) followers
     float airHp = 0, airHp2 = 0;       // air highpass ~9 kHz, at 1x and at 2x rate
     float airEnv = 0;                  // level of the harmonic source band (2x rate)
@@ -228,11 +231,20 @@ struct VocalState {
 
 /**
  * Rebuilds hard-clipped peaks. A clip is a run of 3 or more identical samples (same sign) within
- * 0.1 dB of the loudest level of the last few seconds; natural peaks are never identical for long,
- * and when one is (a quantised bass peak) its slopes are flat, so the rebuild adds next to nothing.
- * The run is redrawn with a cubic Hermite curve from the two samples before it to the two after it,
- * never below the clipped level and at most +6 dB above it. Runs longer than ~1.5 ms are left alone
- * (square waves, DC). Delays its channel by delay() samples. Per channel, interleaved calls.
+ * 0.1 dB of the loudest level of the last few seconds; runs longer than ~1.5 ms are left alone
+ * (square waves, DC).
+ *
+ * Reconstruction is sparse (A-SPADE, Kitić et al. 2015 / Záviška et al. 2019; the approach CEDAR's
+ * real-time Declip 2 builds on): for each clipped spot, a ~11.6 ms Hann window around it is
+ * re-expressed with as few frequencies as possible (8 more per step, 30 steps) while every
+ * unclipped sample stays exactly as it was and every clipped one stays at or above the clip
+ * level; the clipped samples in the window's middle half are replaced. On the user's songs,
+ * clipped 1-6 dB, the clipped regions came out +1.4 to +14 dB closer to the original (the earlier
+ * curve through the 2 samples either side: +0.5 to +0.8 dB). Rebuilt peaks are capped at +6 dB
+ * over the clip. Very short clips (< 0.2 ms) and windows more than 20 % clipped get the simple
+ * curve through the neighbouring samples instead (measured better there). A budget of 60 solves
+ * per second per channel (fewer above 96 kHz) keeps it real-time on a phone; beyond it a spot gets
+ * the simple curve. Delays its channel by delay() samples (~12 ms).
  */
 class Declipper {
 public:
@@ -242,21 +254,34 @@ public:
     float process(int ch, float x);
     /** Called once per frame after every channel, so the ceiling follows all channels together. */
     void endFrame();
-    int delay() const { return len - 1; }
+    int delay() const { return window; }
     /** Clipped runs rebuilt since the last call (and cleared). */
     int takeRepaired() { const int n = repaired; repaired = 0; return n; }
 private:
-    void rebuild(int ch, long start, int runLen);
+    struct Run { long start; int len; };
+    void solve(int ch, long p);                 // sparse rebuild of the clips in [p, p + window/2)
+    void curve(int ch, long start, int runLen);  // the simple fallback
     float& at(int ch, long i) { return buf[ch][(size_t) (i % len)]; }
+    float& input(int ch, long i) { return orig[ch][(size_t) (i % len)]; }
+    signed char& flag(int ch, long i) { return clip[ch][(size_t) (i % len)]; }
     std::vector<float> buf[kMaxChannels];
-    int len = 1, maxRun = 0;
-    long n[kMaxChannels] {};                  // samples written per channel
+    std::vector<float> orig[kMaxChannels];        // the input as it came (solves read this, not repairs)
+    std::vector<signed char> clip[kMaxChannels];  // +1 / -1 = part of a detected clip
+    std::vector<Run> runs[kMaxChannels];          // detected, not yet rebuilt (oldest first)
+    int len = 1, maxRun = 0, window = 256, minSparseRun = 3;
+    long n[kMaxChannels] {};
     long runStart[kMaxChannels] {};
-    int runLen[kMaxChannels] {};              // 0 = not in a run
-    long pendingEnd[kMaxChannels] {};         // last sample of a finished run waiting for 2 samples after it
-    int pendingLen[kMaxChannels] {};          // 0 = none
+    int runLen[kMaxChannels] {};
     float ceiling = 0, frameMax = 0, ceilingDecay = 1;
     int repaired = 0;
+    // Solve budget (tokens per channel).
+    float tokens[kMaxChannels] {}, tokenRate = 0;
+    // Sparse solver scratch (allocated in setup).
+    Fft fft;
+    std::vector<float> hann, wx, wb, lo, hi;
+    std::vector<signed char> kind;
+    std::vector<cfloat> spec, u, z, c;
+    std::vector<float> mag, sorted;
 };
 
 /**
@@ -296,6 +321,30 @@ private:
     bool recovering = false;
 };
 
+/**
+ * How dynamic the song already is, measured as it plays (Stereo Tool's "Dynamics Detection" idea:
+ * restore less where nothing is missing). Two measures, from the chain's input:
+ *  - punch: peak-to-loudness (3 s peak hold vs 3 s RMS, averaged over ~5 s). Brickwalled ~9 dB,
+ *    80s rock ~14 dB, open acoustic / classical 17-20 dB.
+ *  - loudness range: the spread of 400 ms loudness (~15 s), x 2.75 ~ EBU loudness range
+ *    (calibrated on the user's songs: rock 3-10 LU, a symphony 21 LU).
+ * micro() = 1 up to 14 dB of peak-to-loudness, 0 at 20 dB; macro() = 1 up to 10 LU, 0 at 20 LU.
+ */
+class DynamicsMeter {
+public:
+    void setup(double sampleRate);
+    void reset();
+    void frame(const float* x, int channels);
+    float micro() const { return microAmount; }
+    float macro() const { return macroAmount; }
+private:
+    double sr = 48000;
+    float peak = 0, peakDecay = 1, rmsMs = 0, rmsC = 0, psrDb = 14, psrC = 0;
+    float shortMs = 0, shortC = 0, meanDb = 0, varDb = 0, spreadC = 0;
+    long tick = 0, tickEvery = 1, heard = 0;
+    float microAmount = 1, macroAmount = 1, amountC = 0;
+};
+
 class Chain {
 public:
     Chain(double sampleRate, int channels);
@@ -316,6 +365,11 @@ public:
     int convolutionLatency() const { return convLatency.load(std::memory_order_relaxed); }
     /** Interleaved float frames, in place. */
     void process(float* data, int frames);
+    /**
+     * Band coupling (Stereo Tool's idea): a band's gain may stray at most [spreadDb] from its
+     * neighbours' average (the outer bands 1.5x), so the processors change dynamics, not the tone.
+     */
+    static void coupleBands(float db[kBands], float spreadDb);
     /** Clears all filter/envelope state (a seek); the limiter keeps the level it holds. */
     void reset();
     /** A new song begins (gapless join or the next song): the limiter's held level is let go. */
@@ -328,16 +382,25 @@ private:
     struct Detector {  // two-stage level detector: true RMS, then dB ballistics
         float meanSquare, levelDb;
         float rmsC, attC, relC;
+        // The band's average level in the song (the pivot follows it), and how much music it has
+        // heard since it started (a running mean at first, then a ~5 s average).
+        float avgDb;
+        long heard;
     };
     struct Transient {  // impact: fast peak follower vs its slow dB average
         float fastEnv, slowEnvDb, gainDb;
         float fastAttC, fastRelC, slowC, releaseC, releaseScale;
+        float gainAttC;  // the boost ramps in (slower in the low bands: no waveform distortion)
     };
 
     static float levelOf(Detector& d, float meanSquareIn);
+    /** Updates and returns the band's average level; [warm] = 0..1 while it's still learning it. */
+    float averageOf(Detector& d, float levelDb, float& warm) const;
+    static void startDetector(Detector& d);
     static float impactOf(Transient& t, float absIn, float amount);
 
     void runCompander(float x[kMaxChannels], int n);
+    DynamicsMeter dynMeter;
     void runBass(float x[kMaxChannels], int n);
     void runImpact(float x[kMaxChannels], int n);
     void runVocal(float x[kMaxChannels], int n);
