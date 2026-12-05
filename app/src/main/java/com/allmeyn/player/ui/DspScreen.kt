@@ -144,8 +144,8 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
         item(key = "declip") {
             Section(DECLIPPER_LABEL, on = p.enabled && p.declipOn) {
                 Text(
-                    "Rebuilds the tops of clipped peaks (flattened by loud mastering) with the curve the waveform " +
-                        "was following, before anything else processes it. Rebuilt peaks can go over 0 dBFS, so keep " +
+                    "Rebuilds the tops of clipped peaks (flattened by loud mastering) from the frequencies of the " +
+                        "music around them, before anything else processes it. Rebuilt peaks can go over 0 dBFS, so keep " +
                         "the limiter on. Works on hard clipping in lossless files; MP3/AAC smear the clipped tops, so it " +
                         "finds little there.",
                     style = MaterialTheme.typography.bodySmall,

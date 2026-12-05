@@ -231,11 +231,20 @@ struct VocalState {
 
 /**
  * Rebuilds hard-clipped peaks. A clip is a run of 3 or more identical samples (same sign) within
- * 0.1 dB of the loudest level of the last few seconds; natural peaks are never identical for long,
- * and when one is (a quantised bass peak) its slopes are flat, so the rebuild adds next to nothing.
- * The run is redrawn with a cubic Hermite curve from the two samples before it to the two after it,
- * never below the clipped level and at most +6 dB above it. Runs longer than ~1.5 ms are left alone
- * (square waves, DC). Delays its channel by delay() samples. Per channel, interleaved calls.
+ * 0.1 dB of the loudest level of the last few seconds; runs longer than ~1.5 ms are left alone
+ * (square waves, DC).
+ *
+ * Reconstruction is sparse (A-SPADE, Kitić et al. 2015 / Záviška et al. 2019; the approach CEDAR's
+ * real-time Declip 2 builds on): for each clipped spot, a ~11.6 ms Hann window around it is
+ * re-expressed with as few frequencies as possible (8 more per step, 30 steps) while every
+ * unclipped sample stays exactly as it was and every clipped one stays at or above the clip
+ * level; the clipped samples in the window's middle half are replaced. On the user's songs,
+ * clipped 1-6 dB, the clipped regions came out +1.4 to +14 dB closer to the original (the earlier
+ * curve through the 2 samples either side: +0.5 to +0.8 dB). Rebuilt peaks are capped at +6 dB
+ * over the clip. Very short clips (< 0.2 ms) and windows more than 20 % clipped get the simple
+ * curve through the neighbouring samples instead (measured better there). A budget of 60 solves
+ * per second per channel (fewer above 96 kHz) keeps it real-time on a phone; beyond it a spot gets
+ * the simple curve. Delays its channel by delay() samples (~12 ms).
  */
 class Declipper {
 public:
@@ -245,21 +254,34 @@ public:
     float process(int ch, float x);
     /** Called once per frame after every channel, so the ceiling follows all channels together. */
     void endFrame();
-    int delay() const { return len - 1; }
+    int delay() const { return window; }
     /** Clipped runs rebuilt since the last call (and cleared). */
     int takeRepaired() { const int n = repaired; repaired = 0; return n; }
 private:
-    void rebuild(int ch, long start, int runLen);
+    struct Run { long start; int len; };
+    void solve(int ch, long p);                 // sparse rebuild of the clips in [p, p + window/2)
+    void curve(int ch, long start, int runLen);  // the simple fallback
     float& at(int ch, long i) { return buf[ch][(size_t) (i % len)]; }
+    float& input(int ch, long i) { return orig[ch][(size_t) (i % len)]; }
+    signed char& flag(int ch, long i) { return clip[ch][(size_t) (i % len)]; }
     std::vector<float> buf[kMaxChannels];
-    int len = 1, maxRun = 0;
-    long n[kMaxChannels] {};                  // samples written per channel
+    std::vector<float> orig[kMaxChannels];        // the input as it came (solves read this, not repairs)
+    std::vector<signed char> clip[kMaxChannels];  // +1 / -1 = part of a detected clip
+    std::vector<Run> runs[kMaxChannels];          // detected, not yet rebuilt (oldest first)
+    int len = 1, maxRun = 0, window = 256, minSparseRun = 3;
+    long n[kMaxChannels] {};
     long runStart[kMaxChannels] {};
-    int runLen[kMaxChannels] {};              // 0 = not in a run
-    long pendingEnd[kMaxChannels] {};         // last sample of a finished run waiting for 2 samples after it
-    int pendingLen[kMaxChannels] {};          // 0 = none
+    int runLen[kMaxChannels] {};
     float ceiling = 0, frameMax = 0, ceilingDecay = 1;
     int repaired = 0;
+    // Solve budget (tokens per channel).
+    float tokens[kMaxChannels] {}, tokenRate = 0;
+    // Sparse solver scratch (allocated in setup).
+    Fft fft;
+    std::vector<float> hann, wx, wb, lo, hi;
+    std::vector<signed char> kind;
+    std::vector<cfloat> spec, u, z, c;
+    std::vector<float> mag, sorted;
 };
 
 /**

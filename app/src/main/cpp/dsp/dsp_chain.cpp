@@ -94,18 +94,56 @@ inline void snap(float& v) { if (std::fabs(v) < 1.0e-15f) v = 0; }
 
 // ---- De-clipper ------------------------------------------------------------------------------
 
+constexpr double kDeclipWindowSeconds = 0.0116;  // ~512 samples at 44.1 kHz
+constexpr int kSpadeStep = 8, kSpadeSteps = 30;     // frequencies added per step, steps
+// Solve budget per channel: 60 a second up to 96 kHz; a solve costs ~ its window, so fewer above
+// (30 at 176.4 / 192 kHz). Host cost: a real clipped master (88.2 kHz) +0.8 % of a core, a song
+// clipped 6 dB at 176.4 kHz +7.9 % before this cap.
+constexpr float kDeclipSolvesPerSecond = 60.0f, kDeclipSolveBurst = 4.0f;
+// Past this share of clipped samples in a window there's too little left to rebuild from (a
+// sine clipped by 4 dB is ~43 % flat): the simple curve does better there.
+constexpr float kDeclipMaxClippedShare = 0.2f;
+// Very short clips (light clipping) get the simple curve: the sparse rebuild overshoots their tiny
+// tops (on the user's songs at 1 dB of clipping it lost on 3 of 6 songs; at 3-6 dB it won on all).
+constexpr double kSparseMinRunSeconds = 0.0002;
+
 void Declipper::setup(double sampleRate, int channels) {
     (void) channels;
     maxRun = std::clamp((int) std::lround(sampleRate * kDeclipMaxRunSeconds), 8, 2048);
-    len = maxRun + 5;  // a run, the 2 samples before it and the 2 after it all stay in the buffer
-    for (auto& b : buf) b.assign((size_t) len, 0.0f);
+    window = 256;
+    while (window < 8192 && window * 1.5 < sampleRate * kDeclipWindowSeconds) window *= 2;
+    len = window + maxRun + 16;
+    for (int c = 0; c < kMaxChannels; c++) {
+        buf[c].assign((size_t) len, 0.0f);
+        orig[c].assign((size_t) len, 0.0f);
+        clip[c].assign((size_t) len, 0);
+        runs[c].clear();
+        runs[c].reserve(256);
+    }
     ceilingDecay = (float) std::pow(10.0, -kDeclipCeilingDbPerSecond / 20.0 / sampleRate);
+    tokenRate = (float) (kDeclipSolvesPerSecond * std::min(1.0, 1024.0 / window) / sampleRate);
+    minSparseRun = std::max(3, (int) std::lround(sampleRate * kSparseMinRunSeconds));
+    const int N = 2 * window;
+    fft.setup(N);
+    hann.resize((size_t) window);
+    for (int i = 0; i < window; i++) hann[(size_t) i] = 0.5f - 0.5f * std::cos(2.0f * 3.14159265f * (float) i / (float) window);
+    wx.assign((size_t) window, 0); wb.assign((size_t) window, 0); lo.assign((size_t) window, 0); hi.assign((size_t) window, 0);
+    kind.assign((size_t) window, 0);
+    spec.assign((size_t) N, 0); u.assign((size_t) N / 2 + 1, 0); z.assign((size_t) N / 2 + 1, 0); c.assign((size_t) N / 2 + 1, 0);
+    mag.assign((size_t) N / 2 + 1, 0); sorted.assign((size_t) N / 2 + 1, 0);
     reset();
 }
 
 void Declipper::reset() {
-    for (auto& b : buf) std::fill(b.begin(), b.end(), 0.0f);
-    for (int c = 0; c < kMaxChannels; c++) n[c] = runStart[c] = pendingEnd[c] = runLen[c] = pendingLen[c] = 0;
+    for (int c = 0; c < kMaxChannels; c++) {
+        std::fill(buf[c].begin(), buf[c].end(), 0.0f);
+        std::fill(orig[c].begin(), orig[c].end(), 0.0f);
+        std::fill(clip[c].begin(), clip[c].end(), 0);
+        runs[c].clear();
+        n[c] = runStart[c] = 0;
+        runLen[c] = 0;
+        tokens[c] = kDeclipSolveBurst;
+    }
     ceiling = frameMax = 0;
     repaired = 0;
 }
@@ -113,12 +151,15 @@ void Declipper::reset() {
 float Declipper::process(int ch, float x) {
     const long i = n[ch]++;
     at(ch, i) = x;
+    input(ch, i) = x;
+    flag(ch, i) = 0;
+    tokens[ch] = std::min(kDeclipSolveBurst, tokens[ch] + tokenRate);
     const float a = std::fabs(x);
     frameMax = std::max(frameMax, a);
     // Identical to the previous sample, at the recent loudest level: part of a clipped run.
     bool same = false;
     if (i >= 1 && a >= kDeclipMinLevel && a >= ceiling * kDeclipNear) {
-        const float prev = at(ch, i - 1);
+        const float prev = input(ch, i - 1);
         same = std::fabs(x - prev) <= kDeclipSame * a && (x > 0) == (prev > 0);
     }
     if (runLen[ch] > 0) {
@@ -126,9 +167,11 @@ float Declipper::process(int ch, float x) {
             if (runLen[ch] <= maxRun) runLen[ch]++;
             else runLen[ch] = maxRun + 1;  // too long: left alone when it ends
         } else {
-            if (runLen[ch] >= 3 && runLen[ch] <= maxRun && runStart[ch] >= 2) {
-                pendingEnd[ch] = i - 1;
-                pendingLen[ch] = runLen[ch];
+            const int rl = runLen[ch];
+            if (rl >= 3 && rl <= maxRun && runStart[ch] >= window) {
+                const signed char sign = input(ch, runStart[ch]) > 0 ? 1 : -1;
+                for (long k = runStart[ch]; k < runStart[ch] + rl; k++) flag(ch, k) = sign;
+                if (runs[ch].size() < runs[ch].capacity()) runs[ch].push_back({runStart[ch], rl});
             }
             runLen[ch] = 0;
         }
@@ -136,12 +179,33 @@ float Declipper::process(int ch, float x) {
         runStart[ch] = i - 1;
         runLen[ch] = 2;
     }
-    // A finished run is rebuilt once the 2 samples after it are in.
-    if (pendingLen[ch] > 0 && i == pendingEnd[ch] + 2) {
-        rebuild(ch, pendingEnd[ch] - pendingLen[ch] + 1, pendingLen[ch]);
-        pendingLen[ch] = 0;
+    // The oldest waiting clip is rebuilt once 3/4 of a window past it has arrived.
+    while (!runs[ch].empty() && i >= runs[ch].front().start + 3 * window / 4) {
+        const Run r = runs[ch].front();
+        int clipped = 0, longest = 0;
+        for (long k = r.start - window / 4; k < r.start + 3 * window / 4; k++) clipped += flag(ch, k) != 0;
+        for (const Run& q : runs[ch]) if (q.start < r.start + window / 2) longest = std::max(longest, q.len);
+        if (tokens[ch] >= 1.0f && clipped <= kDeclipMaxClippedShare * (float) window && longest >= minSparseRun) {
+            tokens[ch] -= 1.0f;
+            solve(ch, r.start);
+            // Everything that started in the rebuilt stretch is done; a clip running past it
+            // keeps its rest.
+            const long done = r.start + window / 2;
+            size_t k = 0;
+            while (k < runs[ch].size() && runs[ch][k].start < done) {
+                Run& q = runs[ch][k];
+                if (q.start + q.len > done) { q.len = (int) (q.start + q.len - done); q.start = done; break; }
+                k++;
+            }
+            repaired += std::max(1, (int) k);  // a clip that runs past the stretch counts once
+            runs[ch].erase(runs[ch].begin(), runs[ch].begin() + (long) k);
+        } else {
+            curve(ch, r.start, r.len);
+            runs[ch].erase(runs[ch].begin());
+            repaired++;
+        }
     }
-    const long out = i - (len - 1);
+    const long out = i - window;
     return out >= 0 ? at(ch, out) : 0.0f;
 }
 
@@ -150,24 +214,87 @@ void Declipper::endFrame() {
     frameMax = 0;
 }
 
-void Declipper::rebuild(int ch, long start, int runLen) {
+void Declipper::solve(int ch, long p) {
+    const int w = window, N = 2 * w, half = N / 2;
+    const long start = p - w / 4;  // p sits at the start of the window's middle half
+    const float scale = 1.0f / std::sqrt((float) N);
+    // Every sample at the detected clip level counts as clipped, also flat spots of 1-2 samples the
+    // run detector skips: held at the clip level next to a rebuilt peak, they'd dent the waveform.
+    float level = 1e30f;
+    for (int k = 0; k < w; k++) if (flag(ch, start + k) != 0) level = std::min(level, std::fabs(input(ch, start + k)));
+    const float atLevel = level * (1.0f - kDeclipSame * 10.0f);
+    for (int k = 0; k < w; k++) {
+        const float y = input(ch, start + k), g = hann[(size_t) k];
+        const signed char f = flag(ch, start + k) != 0 ? flag(ch, start + k)
+                            : std::fabs(y) >= atLevel ? (y > 0 ? 1 : -1) : 0;
+        kind[(size_t) k] = f;
+        wb[(size_t) k] = g * y;
+        lo[(size_t) k] = f > 0 ? g * std::fabs(y) : -1e30f;  // a high clip stays at or above its level
+        hi[(size_t) k] = f < 0 ? -g * std::fabs(y) : 1e30f;  // a low clip at or below
+        wx[(size_t) k] = wb[(size_t) k];
+    }
+    std::fill(u.begin(), u.end(), cfloat(0));
+    auto analyse = [&](cfloat* outHalf) {  // A x = F(x zero-padded) / sqrt(N), bins 0..N/2
+        for (int k = 0; k < w; k++) spec[(size_t) k] = cfloat(wx[(size_t) k], 0);
+        std::fill(spec.begin() + w, spec.end(), cfloat(0));
+        fft.transform(spec.data(), false);
+        for (int k = 0; k <= half; k++) outHalf[k] = spec[(size_t) k] * scale;
+    };
+    int keep = kSpadeStep;
+    for (int it = 0; it < kSpadeSteps; it++, keep += kSpadeStep) {
+        analyse(c.data());
+        for (int k = 0; k <= half; k++) { c[(size_t) k] += u[(size_t) k]; mag[(size_t) k] = std::norm(c[(size_t) k]); }
+        // Keep the [keep] strongest frequencies (hard threshold).
+        float thr = 0;
+        if (keep <= half) {
+            std::copy(mag.begin(), mag.end(), sorted.begin());
+            std::nth_element(sorted.begin(), sorted.end() - keep, sorted.end());
+            thr = sorted[sorted.size() - (size_t) keep];
+        }
+        for (int k = 0; k <= half; k++) z[(size_t) k] = mag[(size_t) k] >= thr ? c[(size_t) k] : cfloat(0);
+        // Back to samples: A^H (z - u), a real signal (conjugate-symmetric spectrum).
+        for (int k = 0; k <= half; k++) spec[(size_t) k] = z[(size_t) k] - u[(size_t) k];
+        for (int k = half + 1; k < N; k++) spec[(size_t) k] = std::conj(spec[(size_t) (N - k)]);
+        fft.transform(spec.data(), true);
+        // Consistent with what's known: unclipped samples exactly, clipped ones at least the clip.
+        for (int k = 0; k < w; k++) {
+            const float v = spec[(size_t) k].real() * scale;
+            wx[(size_t) k] = kind[(size_t) k] == 0 ? wb[(size_t) k] : std::min(std::max(v, lo[(size_t) k]), hi[(size_t) k]);
+        }
+        analyse(c.data());
+        for (int k = 0; k <= half; k++) u[(size_t) k] += c[(size_t) k] - z[(size_t) k];
+    }
+    // Write back the clipped samples of the middle half.
+    for (int k = w / 4; k < 3 * w / 4; k++) {
+        if (kind[(size_t) k] == 0) continue;
+        const long idx = start + k;
+        const float clipLevel = std::fabs(input(ch, idx));
+        float v = wx[(size_t) k] / hann[(size_t) k];
+        const float sg = kind[(size_t) k] > 0 ? 1.0f : -1.0f;
+        if (sg * v < clipLevel) v = sg * clipLevel;
+        if (std::fabs(v) > clipLevel * kDeclipMaxLift) v = sg * clipLevel * kDeclipMaxLift;
+        at(ch, idx) = v;
+        flag(ch, idx) = 0;
+    }
+}
+
+void Declipper::curve(int ch, long start, int runLen) {
     const long end = start + runLen - 1;
-    const float c = at(ch, start);
-    const float sg = c > 0 ? 1.0f : -1.0f;
+    const float c0 = at(ch, start);
+    const float sg = c0 > 0 ? 1.0f : -1.0f;
     const float s0 = at(ch, start - 2), p0 = at(ch, start - 1), p1 = at(ch, end + 1), s3 = at(ch, end + 2);
-    // Only a waveform that rises into the clip and falls out of it (same sign, below the clip).
-    if (sg * p0 <= 0 || sg * p1 <= 0 || sg * p0 >= sg * c || sg * p1 >= sg * c) return;
+    if (sg * p0 <= 0 || sg * p1 <= 0 || sg * p0 >= sg * c0 || sg * p1 >= sg * c0) return;
     const float span = (float) (runLen + 1);
-    const float m0 = (p0 - s0) * span, m1 = (s3 - p1) * span;  // slopes over the whole gap
-    const float cap = std::fabs(c) * kDeclipMaxLift;
+    const float m0 = (p0 - s0) * span, m1 = (s3 - p1) * span;
+    const float cap = std::fabs(c0) * kDeclipMaxLift;
     for (int k = 1; k <= runLen; k++) {
         const float t = (float) k / span, t2 = t * t, t3 = t2 * t;
         float y = (2 * t3 - 3 * t2 + 1) * p0 + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * p1 + (t3 - t2) * m1;
-        if (sg * y < sg * c) y = c;                        // never below the clipped level
+        if (sg * y < sg * c0) y = c0;
         if (std::fabs(y) > cap) y = sg * cap;
         at(ch, start + k - 1) = y;
+        flag(ch, start + k - 1) = 0;
     }
-    repaired++;
 }
 
 // ---- True-peak limiter ------------------------------------------------------------------------

@@ -50,7 +50,7 @@ Many recordings lose something before they reach you: loudness-war mastering cli
 
 It starts with **Pre-gain** (−8 dB by default), which turns the music down so the stages after it have room to restore peaks and punch without overdriving.
 
-1. **De-clipper:** finds peaks that mastering clipped flat and redraws them with the curve the waveform was following, before anything else processes the music. It works on hard clipping in lossless files (MP3/AAC smear the clipped tops, so it finds little there).
+1. **De-clipper:** finds peaks that mastering clipped flat and rebuilds them from the frequencies of the music around them (a sparse reconstruction, the approach behind real-time studio de-clippers), before anything else processes the music. It works on hard clipping in lossless files (MP3/AAC smear the clipped tops, so it finds little there).
 2. **Vocal & Detail Restoration:** works on the centre of the mix, where voices sit. *Presence* sharpens consonants and attacks, *Detail* lifts quiet passages a little, and *Air* adds sparkle above 9 kHz. On MP3/AAC it detects where the encoder cut the treble off and fills in above that point.
 3. **Bass Restoration:** gives low notes back their weight and movement, below 150 Hz.
 4. **Impact Restoration:** brings back the punch of drum hits and other attacks that limiting flattened (up to +12 dB, only on the attack).

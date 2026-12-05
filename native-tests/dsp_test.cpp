@@ -820,6 +820,32 @@ int main() {
         for (int i = 2000; i < n - 2000; i++) outPeak = std::fmax(outPeak, std::fabs(out[2 * i]));
         check(outPeak > 1.3f && outPeak <= 2.0f, "de-clip: rebuilt peaks rise above the clip, at most +6 dB", outPeak);
 
+        // Music-like (several tones), clipped 3 dB: the sparse rebuild gets much closer to the
+        // original than the clipped signal (the old curve through the neighbouring samples gave
+        // +0.5 to +0.8 dB on the user's songs).
+        {
+            const double f[] = {110, 440, 1250, 2900, 5100}, a[] = {0.5, 0.35, 0.25, 0.15, 0.1};
+            std::vector<float> mo(2 * n), mc(2 * n);
+            double pk = 0;
+            for (int i = 0; i < n; i++) {
+                double v = 0;
+                for (int k = 0; k < 5; k++) v += a[k] * std::sin(2 * PI * f[k] * i / SR + k * 1.3);
+                mo[2 * i] = mo[2 * i + 1] = (float) v;
+                pk = std::fmax(pk, std::fabs(v));
+            }
+            const float th = (float) (pk * std::pow(10.0, -3 / 20.0));
+            for (int i = 0; i < 2 * n; i++) mc[i] = std::fmax(-th, std::fmin(th, mo[i]));
+            auto mr = run(p, mc);
+            double eClip = 0, eOut = 0;
+            for (int i = 2000; i < n - 2000; i++) {
+                if (std::fabs(mc[2 * i]) < th) continue;
+                eClip += std::pow(mc[2 * i] - mo[2 * i], 2);
+                eOut += std::pow(mr[2 * (i + D)] - mo[2 * i], 2);
+            }
+            const double gain = 10 * std::log10(eClip / std::fmax(eOut, 1e-30));
+            check(gain > 6, "de-clip: several tones clipped 3 dB, rebuilt sparsely (error down by dB)", gain);
+        }
+
         // Unclipped music-like signal: identical, only delayed.
         std::vector<float> music(2 * n);
         for (int i = 0; i < n; i++)
