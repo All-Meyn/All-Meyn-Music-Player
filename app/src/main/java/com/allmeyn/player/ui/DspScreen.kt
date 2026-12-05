@@ -39,6 +39,7 @@ import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspProcessor
 import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.dsp.DECLIPPER_LABEL
+import com.allmeyn.player.dsp.restoreLabel
 import com.allmeyn.player.dsp.ConvKind
 import com.allmeyn.player.dsp.ConvolutionFiles
 import com.allmeyn.player.dsp.ConvolutionFilter
@@ -100,6 +101,10 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                             "and DSD plays as PCM. Off = untouched audio again. The Headphone EQ has its own switch.",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    val amount = meters?.restoreAmount
+                    if (p.enabled && amount != null) {
+                        Text(restoreLabel(amount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }

@@ -278,6 +278,75 @@ float TruePeakLimiter::process(float x[kMaxChannels]) {
     return g;
 }
 
+// ---- Dynamics meter ---------------------------------------------------------------------------
+
+constexpr float kMicroFullDb = 14.0f, kMicroNoneDb = 20.0f;  // peak-to-loudness
+constexpr float kMacroFullLu = 10.0f, kMacroNoneLu = 20.0f;   // loudness range
+constexpr float kLraPerStd = 2.75f;                           // EBU LRA ~ 2.75 x std of 400 ms dB
+
+void DynamicsMeter::setup(double sampleRate) {
+    sr = sampleRate;
+    peakDecay = std::pow(10.0f, -20.0f / 20.0f / (float) (3.0 * sampleRate));  // -20 dB over 3 s
+    rmsC = onePole(3.0, sampleRate);
+    psrC = onePole(5.0, sampleRate);
+    shortC = onePole(0.4, sampleRate);
+    tickEvery = std::max(1L, std::lround(sampleRate * 0.1));             // a loudness reading / 100 ms
+    spreadC = (float) (1.0 / (15.0 / 0.1));                             // ~15 s of readings
+    amountC = onePole(3.0, sampleRate);
+    reset();
+}
+
+void DynamicsMeter::reset() {
+    peak = rmsMs = shortMs = 0;
+    psrDb = kMicroFullDb;
+    meanDb = varDb = 0;
+    tick = heard = 0;
+    microAmount = macroAmount = 1;  // full restoring until the song says otherwise
+}
+
+void DynamicsMeter::frame(const float* x, int channels) {
+    float a = 0, ms = 0;
+    for (int c = 0; c < channels; c++) { a = std::max(a, std::fabs(x[c])); ms += x[c] * x[c]; }
+    ms /= (float) channels;
+    peak = std::max(a, peak * peakDecay);
+    rmsMs += rmsC * (ms - rmsMs);
+    shortMs += shortC * (ms - shortMs);
+    const float rmsDb = powerToDb(rmsMs + 1e-20f);
+    if (rmsDb > -60.0f) psrDb += psrC * ((amplitudeToDb(peak + 1e-12f) - rmsDb) - psrDb);
+    if (++tick >= tickEvery) {
+        tick = 0;
+        const float d = powerToDb(shortMs + 1e-20f);
+        if (d > -70.0f && (heard == 0 || d > meanDb - 20.0f)) {  // gated like EBU loudness range
+            heard++;
+            const float c = std::max(spreadC, 1.0f / (float) heard);
+            const float delta = d - meanDb;
+            meanDb += c * delta;
+            varDb = (1 - c) * (varDb + c * delta * delta);
+        }
+    }
+    const float lra = kLraPerStd * std::sqrt(std::max(varDb, 0.0f));
+    const float micro = clampf((kMicroNoneDb - psrDb) / (kMicroNoneDb - kMicroFullDb), 0.0f, 1.0f);
+    // The loudness range needs a few seconds of music before it means anything.
+    const float macro = heard < 30 ? 1.0f : clampf((kMacroNoneLu - lra) / (kMacroNoneLu - kMacroFullLu), 0.0f, 1.0f);
+    microAmount += amountC * (micro - microAmount);
+    macroAmount += amountC * (macro - macroAmount);
+}
+
+// Measured on the user's songs these rarely bind (the song-following pivots already keep bands
+// together); they're a guard against a single band running away.
+constexpr float kCoupleCompanderDb = 3.0f, kCoupleImpactDb = 4.0f;
+
+void Chain::coupleBands(float db[kBands], float spreadDb) {
+    float out[kBands];
+    for (int b = 0; b < kBands; b++) {
+        // Outer bands have one neighbour and a little more freedom.
+        const float near = b == 0 ? db[1] : b == kBands - 1 ? db[kBands - 2] : 0.5f * (db[b - 1] + db[b + 1]);
+        const float s = (b == 0 || b == kBands - 1) ? spreadDb * 1.5f : spreadDb;
+        out[b] = clampf(db[b], near - s, near + s);
+    }
+    for (int b = 0; b < kBands; b++) db[b] = out[b];
+}
+
 // ---- LR4 --------------------------------------------------------------------------------------
 
 void LR4::setup(double cutoffHz, double sampleRate) {
@@ -523,6 +592,7 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     voc.fill2.setupHighpass(kLosslessFillHz, 2.0 * sr, kButterQ2);
     cutoffDet.setup(sr);
     declip.setup(sr, chans);
+    dynMeter.setup(sr);
     limiter.setup(sr, chans, kLimiterCeilingDb - 0.05f);  // margin for the short interpolator
     attFast = pole(kAttFastS, sr);
     relFast = pole(kRelFastS, sr);
@@ -558,6 +628,7 @@ void Chain::reset() {
     for (auto& f : eqFilters) f.reset();
     declip.reset();
     limiter.reset(/* keepHold= */ true);  // a seek within the song keeps the level
+    // (the dynamics meter keeps its reading too: it describes the song, not the position)
     declipRate = 0;
     compFresh = bassFresh = impFresh = vocFresh = eqFresh = convFresh = declipFresh = true;  // (not the limiter: it keeps its level)
     m = Meters {};
@@ -777,12 +848,22 @@ void Chain::runCompander(float x[kMaxChannels], int n) {
         compSplit.process(c, x[c], band[c]);
         for (int b = 0; b < kBands; b++) ms[b] += band[c][b] * band[c][b];
     }
-    float gain[kBands];
+    // Expansion restores less on songs that are already dynamic (compression is left as set).
+    const float rEff = r > 0 ? r * std::min(dynMeter.micro(), dynMeter.macro()) : r;
+    // Coupling applies to the music-driven part only; the Transition / HF Trim offsets are the
+    // user's tone settings and stay as set.
+    float dyn[kBands], warm[kBands], gain[kBands];
     for (int b = 0; b < kBands; b++) {
         const float level = levelOf(compDet[b], ms[b] / (float) n);
-        float warm;
-        const float bandPivot = averageOf(compDet[b], level, warm) + pivot + (b == kBands - 1 ? hf : 0.0f);
-        const float db = warm * clampf(r * (level - bandPivot), kMaxDownDb, kMaxUpDb);
+        const float avg = averageOf(compDet[b], level, warm[b]);
+        // A band that hasn't heard music yet (warm 0, no average) counts as 0 dB, so coupling
+        // never pulls its neighbours toward a meaningless value.
+        dyn[b] = warm[b] * clampf(rEff * (level - avg), kMaxDownDb, kMaxUpDb);
+    }
+    coupleBands(dyn, kCoupleCompanderDb);
+    for (int b = 0; b < kBands; b++) {
+        const float offset = pivot + (b == kBands - 1 ? hf : 0.0f);
+        const float db = clampf(dyn[b] - warm[b] * rEff * offset, kMaxDownDb, kMaxUpDb);
         gain[b] = dbToGain(db);
         m.companderDb[b] = mix * db;
     }
@@ -813,7 +894,8 @@ void Chain::runBass(float x[kMaxChannels], int n) {
     const float level = levelOf(bassDet, ms / (float) n);
     float warm;
     const float avg = averageOf(bassDet, level, warm);
-    const float db = warm * clampf(r * (level - (avg + pivot)), kMaxDownDb, kMaxUpDb);
+    const float rEff = r * std::min(dynMeter.micro(), dynMeter.macro());
+    const float db = warm * clampf(rEff * (level - (avg + pivot)), kMaxDownDb, kMaxUpDb);
     const float g = dbToGain(db);
     m.bassDb = mix * db;
     for (int c = 0; c < n; c++) x[c] += mix * (low[c] * g + high[c] - x[c]);
@@ -837,11 +919,14 @@ void Chain::runImpact(float x[kMaxChannels], int n) {
         impSplit.process(c, x[c], band[c]);
         for (int b = 0; b < kBands; b++) ab[b] += std::fabs(band[c][b]);
     }
-    float gain[kBands];
+    // Punch is restored less where the song is already dynamic (punchy or wide-ranging).
+    const float amountEff = amount * std::min(dynMeter.micro(), dynMeter.macro());
+    float dbs[kBands], gain[kBands];
+    for (int b = 0; b < kBands; b++) dbs[b] = impactOf(trans[b], ab[b] / (float) n, amountEff * kImpactBandAmount[b]);
+    coupleBands(dbs, kCoupleImpactDb);
     for (int b = 0; b < kBands; b++) {
-        const float db = impactOf(trans[b], ab[b] / (float) n, amount * kImpactBandAmount[b]);
-        gain[b] = dbToGain(db);
-        m.impactDb[b] = mix * db;
+        gain[b] = dbToGain(dbs[b]);
+        m.impactDb[b] = mix * dbs[b];
     }
     for (int c = 0; c < n; c++) {
         float y = 0;
@@ -872,7 +957,10 @@ float Chain::airSubSample(float x, float amount) {
 
 void Chain::runVocal(float x[kMaxChannels], int n) {
     const float mix = vocalMix.next();
-    const float p = presence.next(), d = detail.next(), a = air.next();
+    // Presence (attack lift) and Detail (quiet-passage lift) are dynamics effects: they follow the
+    // song's restore amount too. Air is a treble effect and stays as set.
+    const float restore = std::min(dynMeter.micro(), dynMeter.macro());
+    const float p = presence.next() * restore, d = detail.next() * restore, a = air.next();
     if (mix <= 0.0f && vocalMix.idle()) {
         if (!vocFresh) { vocFresh = true; m.vocalDb = 0; }
         return;
@@ -959,6 +1047,7 @@ void Chain::process(float* data, int frames) {
         // so the De-clipper still finds clips).
         const float pre = dbToGain(preGainDb.next());
         if (pre != 1.0f) for (int c = 0; c < chans; c++) x[c] *= pre;
+        dynMeter.frame(x, chans);
         if (declipRuns) {  // first: repair the waveform before anything else works on it
             const float d = declipMix.next();
             for (int c = 0; c < chans; c++) {
@@ -999,6 +1088,7 @@ void Chain::process(float* data, int frames) {
     }
     m.declipPerSecond = declipRate;
     m.limiterDb = amplitudeToDb(minGain);
+    m.restoreAmount = std::min(dynMeter.micro(), dynMeter.macro());
     compSplit.snapToZero();
     impSplit.snapToZero();
     bassSplit.snapToZero();

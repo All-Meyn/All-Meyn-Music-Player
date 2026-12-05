@@ -160,6 +160,13 @@ class DspParamsTest {
         assertEquals(11f, m.airCutoffHz)
         assertEquals(12f, m.declipPerSecond)
         assertEquals(13f, m.limiterDb)
+        assertEquals(14f, m.restoreAmount)
+        assertEquals(1f, DspMeters.from(FloatArray(14)).restoreAmount)  // an older layout: full
+    }
+
+    @Test fun restoreLabel() {
+        assertEquals("Restoring fully: this song has lost dynamics", restoreLabel(0.99f))
+        assertEquals("Restoring 4 %: this song is already dynamic, so it gets less", restoreLabel(0.04f))
     }
 
     // These labels once used a format string containing "% (", which crashed the DSP screen.

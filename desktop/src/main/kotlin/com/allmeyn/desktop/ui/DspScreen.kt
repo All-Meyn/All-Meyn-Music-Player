@@ -68,6 +68,7 @@ import com.allmeyn.player.dsp.DspMeters
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspProcessor
 import com.allmeyn.player.dsp.DECLIPPER_LABEL
+import com.allmeyn.player.dsp.restoreLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -111,6 +112,10 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         "Processes the music, so it's no longer bit-perfect while on (also with exclusive mode or ASIO), " +
                         "and DSD plays as PCM. Off = untouched audio again. The Headphone EQ has its own switch.",
                 )
+                val amount = meters?.restoreAmount
+                if (p.enabled && amount != null) {
+                    Text(restoreLabel(amount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
             }
 
             Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)

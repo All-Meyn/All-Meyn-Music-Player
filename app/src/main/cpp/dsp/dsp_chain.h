@@ -108,8 +108,9 @@ struct Meters {
     float airCutoffHz;          // treble cutoff Air is working with; 0 = full-range source
     float declipPerSecond;      // clipped peaks rebuilt per second (smoothed)
     float limiterDb;            // the limiter's deepest gain reduction in the last call (<= 0)
+    float restoreAmount;        // 0..1: how much restoring the song gets (less when it's already dynamic)
 };
-constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1;
+constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1 + 1;
 
 /** juce::dsp::LinkwitzRileyFilter (LR4, TPT): both outputs, or the matching allpass. */
 class LR4 {
@@ -298,6 +299,30 @@ private:
     bool recovering = false;
 };
 
+/**
+ * How dynamic the song already is, measured as it plays (Stereo Tool's "Dynamics Detection" idea:
+ * restore less where nothing is missing). Two measures, from the chain's input:
+ *  - punch: peak-to-loudness (3 s peak hold vs 3 s RMS, averaged over ~5 s). Brickwalled ~9 dB,
+ *    80s rock ~14 dB, open acoustic / classical 17-20 dB.
+ *  - loudness range: the spread of 400 ms loudness (~15 s), x 2.75 ~ EBU loudness range
+ *    (calibrated on the user's songs: rock 3-10 LU, a symphony 21 LU).
+ * micro() = 1 up to 14 dB of peak-to-loudness, 0 at 20 dB; macro() = 1 up to 10 LU, 0 at 20 LU.
+ */
+class DynamicsMeter {
+public:
+    void setup(double sampleRate);
+    void reset();
+    void frame(const float* x, int channels);
+    float micro() const { return microAmount; }
+    float macro() const { return macroAmount; }
+private:
+    double sr = 48000;
+    float peak = 0, peakDecay = 1, rmsMs = 0, rmsC = 0, psrDb = 14, psrC = 0;
+    float shortMs = 0, shortC = 0, meanDb = 0, varDb = 0, spreadC = 0;
+    long tick = 0, tickEvery = 1, heard = 0;
+    float microAmount = 1, macroAmount = 1, amountC = 0;
+};
+
 class Chain {
 public:
     Chain(double sampleRate, int channels);
@@ -318,6 +343,11 @@ public:
     int convolutionLatency() const { return convLatency.load(std::memory_order_relaxed); }
     /** Interleaved float frames, in place. */
     void process(float* data, int frames);
+    /**
+     * Band coupling (Stereo Tool's idea): a band's gain may stray at most [spreadDb] from its
+     * neighbours' average (the outer bands 1.5x), so the processors change dynamics, not the tone.
+     */
+    static void coupleBands(float db[kBands], float spreadDb);
     /** Clears all filter/envelope state (a seek); the limiter keeps the level it holds. */
     void reset();
     /** A new song begins (gapless join or the next song): the limiter's held level is let go. */
@@ -348,6 +378,7 @@ private:
     static float impactOf(Transient& t, float absIn, float amount);
 
     void runCompander(float x[kMaxChannels], int n);
+    DynamicsMeter dynMeter;
     void runBass(float x[kMaxChannels], int n);
     void runImpact(float x[kMaxChannels], int n);
     void runVocal(float x[kMaxChannels], int n);

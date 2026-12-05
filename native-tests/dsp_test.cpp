@@ -953,6 +953,59 @@ int main() {
         check(maxStep <= steady * 1.5f, "limiter: switching on/off while playing doesn't click", maxStep / steady);
     }
 
+    // Dynamics detection: a squashed song gets full restoring; a wide-ranging one (quiet and loud
+    // sections) or a very punchy one gets next to none, and its expansion and Impact stay near 0 dB.
+    {
+        const int n = (int) (SR * 30);
+        unsigned seed = 3;
+        auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0 - 0.5; };
+        std::vector<float> squashed(2 * n), wide(2 * n), punchy(2 * n);
+        double lp = 0;
+        for (int i = 0; i < n; i++) {
+            lp = 0.7 * lp + 0.3 * rnd();
+            const double v = std::tanh(lp * 12.0) * 0.6;                       // dense, flat-topped
+            squashed[2 * i] = squashed[2 * i + 1] = (float) v;
+            const double sec = std::fmod(i / SR, 8.0) < 4.0 ? 1.0 : 0.03;          // +-15 dB sections
+            wide[2 * i] = wide[2 * i + 1] = (float) (lp * 0.8 * sec);
+            const double t = std::fmod(i / SR, 0.5);                               // sharp hits over quiet
+            punchy[2 * i] = punchy[2 * i + 1] = (float) (0.9 * std::exp(-t / 0.01) * std::sin(2 * PI * 200 * t) + 0.02 * lp);
+        }
+        Params p; p.companderOn = true; p.expansionPercent = 50; p.impactOn = true; p.impactPercent = 50;
+        auto amountOf = [&](std::vector<float> v, float* maxComp, float* maxImp) {
+            Chain c(SR, 2);
+            c.setParams(p);
+            *maxComp = 0; *maxImp = 0;
+            for (int i = 0; i < n; i += 512) {
+                c.process(v.data() + 2 * i, std::min(512, n - i));
+                if (i > n / 2) for (int b = 0; b < kBands; b++) {
+                    *maxComp = std::fmax(*maxComp, std::fabs(c.meters().companderDb[b]));
+                    *maxImp = std::fmax(*maxImp, c.meters().impactDb[b]);
+                }
+            }
+            return c.meters().restoreAmount;
+        };
+        float mc, mi;
+        const float sq = amountOf(squashed, &mc, &mi);
+        check(sq > 0.95f, "dynamics detection: a squashed song gets full restoring", sq);
+        const float wd = amountOf(wide, &mc, &mi);
+        check(wd < 0.15f, "dynamics detection: a wide-ranging song gets next to none", wd);
+        check(mc < 1.5f, "...and its expansion stays near 0 dB (max |dB|, 2nd half)", mc);
+        const float pu = amountOf(punchy, &mc, &mi);
+        check(pu < 0.15f, "dynamics detection: a very punchy song gets next to none", pu);
+        check(mi < 1.0f, "...and Impact stays near 0 dB (max dB, 2nd half)", mi);
+    }
+
+    // Band coupling: a band can't stray more than the spread from its neighbours (outer bands 1.5x).
+    {
+        float db[kBands] = {0.0f, 8.0f, 0.0f, -9.0f};
+        Chain::coupleBands(db, 3.0f);
+        check(std::fabs(db[1] - (-4.5f + 3.0f)) < 1e-4f || db[1] <= 3.0f + 1e-4f, "band coupling: a band 8 dB above its neighbours is held to +3 dB", db[1]);
+        check(db[3] >= -4.5f - 1e-4f, "band coupling: the top band may stray 1.5 x (4.5 dB)", db[3]);
+        float flat[kBands] = {2.0f, 2.5f, 1.5f, 2.0f};
+        Chain::coupleBands(flat, 3.0f);
+        check(flat[0] == 2.0f && flat[1] == 2.5f && flat[2] == 1.5f && flat[3] == 2.0f, "band coupling: neighbouring gains within the spread are untouched", 0);
+    }
+
     std::printf(failures ? "%d DSP test(s) FAILED\n" : "DSP tests passed\n", failures);
     return failures ? 1 : 0;
 }

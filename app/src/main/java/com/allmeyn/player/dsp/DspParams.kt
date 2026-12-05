@@ -154,6 +154,11 @@ const val EQ_INDEPENDENT = "eqIndependent"
 
 const val DECLIPPER_LABEL = "De-clipper"
 
+/** The Restoration Engine screen's line about how much this song is being restored. */
+fun restoreLabel(amount: Float): String =
+    if (amount >= 0.95f) "Restoring fully: this song has lost dynamics"
+    else "Restoring ${(amount * 100).toInt().coerceIn(0, 100)} %: this song is already dynamic, so it gets less"
+
 /**
  * Settings saved before the EQs had their own switch: with the master switch off the EQs weren't
  * heard, so they're switched off too — nothing sounds different after the update.
@@ -173,11 +178,13 @@ data class DspMeters(
     val declipPerSecond: Float = 0f,
     /** The limiter's deepest gain reduction in the last buffer (dB, <= 0). */
     val limiterDb: Float = 0f,
+    /** 0..1: how much restoring this song gets (less when it's already dynamic). */
+    val restoreAmount: Float = 1f,
 ) {
     companion object {
         fun from(m: FloatArray) = DspMeters(
             m.copyOfRange(0, 4), m[4], m.copyOfRange(5, 9), m[9], m[10], m[11],
-            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f },
+            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f }, m.getOrElse(14) { 1f },
         )
     }
 }
