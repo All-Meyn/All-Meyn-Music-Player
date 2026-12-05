@@ -30,7 +30,7 @@ data class DspParams(
     val expansionPercent: Float = 50f,   // -50..+50
     val transitionDb: Float = 0f,        // -12..+12: pivot, dB from each band's own average level in the song
     val hfTransitionDb: Float = 0f,      // -10..+10
-    val bassOn: Boolean = true,
+    val bassOn: Boolean = false,  // it trims bass body between hits: off by default (user heard less bass)
     val bassPercent: Float = 25f,        // 0..100
     val bassTransitionDb: Float = 0f,    // -12..+12: the bass band's pivot, dB from its average in the song
     val impactOn: Boolean = true,
@@ -39,7 +39,7 @@ data class DspParams(
     val vocalOn: Boolean = true,
     val presencePercent: Float = 50f,    // 0..100
     val detailPercent: Float = 25f,      // 0..100
-    val airPercent: Float = 10f,         // 0..100
+    val airPercent: Float = 5f,         // 0..100
     val volumeDb: Float = 0f,            // -40..+10
     /** True-peak limiter at -1 dBTP, last (replaced Soft Clip). On by default: a safety net. */
     val limiterOn: Boolean = true,

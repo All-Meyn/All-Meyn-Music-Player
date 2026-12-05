@@ -134,11 +134,12 @@ class DspParamsTest {
     }
 
     // Defaults tuned on the user's songs (Separate Ways, The Heat Goes On, I Think I'm Paranoid,
-    // Magic Theater, Cellular City, Urgent, Reflections, a symphony MP3): every stage on.
+    // Magic Theater, Cellular City, Urgent, Reflections, a symphony MP3); Bass Restoration off and
+    // Air 5 % after the user heard less bass and more treble at Bass 25 % / Air 10 %.
     @Test fun tunedDefaults() {
         val d = DspParams()
-        assertEquals(listOf(true, true, true, true), listOf(d.companderOn, d.bassOn, d.impactOn, d.vocalOn))
-        assertEquals(listOf(50f, 25f, 30f, 50f, 25f, 10f), listOf(d.expansionPercent, d.bassPercent, d.impactPercent, d.presencePercent, d.detailPercent, d.airPercent))
+        assertEquals(listOf(true, false, true, true), listOf(d.companderOn, d.bassOn, d.impactOn, d.vocalOn))
+        assertEquals(listOf(50f, 25f, 30f, 50f, 25f, 5f), listOf(d.expansionPercent, d.bassPercent, d.impactPercent, d.presencePercent, d.detailPercent, d.airPercent))
         assertFalse(d.declipOn)
         assertFalse(d.enabled)
     }
