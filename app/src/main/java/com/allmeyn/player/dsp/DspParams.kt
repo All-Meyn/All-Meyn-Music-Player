@@ -23,23 +23,23 @@ enum class DspProcessor(val id: Int, val label: String) {
 data class DspParams(
     val enabled: Boolean = false,
     /** Pre-gain, first in the chain: headroom so the processing after it isn't overdriven. */
-    val preGainDb: Float = -6f,
+    val preGainDb: Float = -8f,
     /** De-clipper: rebuilds hard-clipped peaks, right after Pre-gain. */
     val declipOn: Boolean = false,
     val companderOn: Boolean = true,
-    val expansionPercent: Float = 25f,   // -50..+50
+    val expansionPercent: Float = 50f,   // -50..+50
     val transitionDb: Float = 0f,        // -12..+12: pivot, dB from each band's own average level in the song
     val hfTransitionDb: Float = 0f,      // -10..+10
-    val bassOn: Boolean = false,
-    val bassPercent: Float = 50f,        // 0..100
+    val bassOn: Boolean = true,
+    val bassPercent: Float = 25f,        // 0..100
     val bassTransitionDb: Float = 0f,    // -12..+12: the bass band's pivot, dB from its average in the song
-    val impactOn: Boolean = false,
-    val impactPercent: Float = 50f,      // 0..100
+    val impactOn: Boolean = true,
+    val impactPercent: Float = 30f,      // 0..100
     val impactReleaseMs: Float = 200f,   // 25..1500
-    val vocalOn: Boolean = false,
+    val vocalOn: Boolean = true,
     val presencePercent: Float = 50f,    // 0..100
-    val detailPercent: Float = 50f,      // 0..100
-    val airPercent: Float = 25f,         // 0..100
+    val detailPercent: Float = 25f,      // 0..100
+    val airPercent: Float = 10f,         // 0..100
     val volumeDb: Float = 0f,            // -40..+10
     /** True-peak limiter at -1 dBTP, last (replaced Soft Clip). On by default: a safety net. */
     val limiterOn: Boolean = true,

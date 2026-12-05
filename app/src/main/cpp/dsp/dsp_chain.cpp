@@ -37,6 +37,10 @@ constexpr float kImpactSensitivity = 0.5f;
 // Impact's attack per band: a 0.5 ms (and instant-gain) attack reshaped bass waveforms within a
 // cycle; slower in the low bands, as fast as before in the treble.
 constexpr float kImpactAttackSeconds[kBands] = {0.010f, 0.004f, 0.001f, 0.0005f};
+// Impact's share per band. Cymbals and hi-hats are nearly all "attack", so at full share the top
+// bands were boosted almost all the time: +0.9 dB of treble on the user's songs at 30 % (+1.5 dB at
+// 50 %). At these shares the treble stays as recorded (-0.1 dB) with the same punch.
+constexpr float kImpactBandAmount[kBands] = {1.0f, 1.0f, 0.7f, 0.4f};
 constexpr float kImpactDeadbandDb = 2.0f;
 constexpr double kSmoothingSeconds = 0.05;
 constexpr double kPi = 3.14159265358979323846;
@@ -341,7 +345,7 @@ void Biquad::setupHighpass(double cutoffHz, double sampleRate, double q) {
 void Biquad::snapToZero() { snap(z1); snap(z2); }
 
 void VocalState::reset() {
-    lp = bp = envFast = envSlow = airHp = airHp2 = airEnv = 0;
+    lp = bp = sideLp = sideBp = sideAirHp = envFast = envSlow = airHp = airHp2 = airEnv = 0;
     up1.reset(); up2.reset(); down1.reset(); down2.reset(); fill1.reset(); fill2.reset();
     gain = 1;
 }
@@ -835,7 +839,7 @@ void Chain::runImpact(float x[kMaxChannels], int n) {
     }
     float gain[kBands];
     for (int b = 0; b < kBands; b++) {
-        const float db = impactOf(trans[b], ab[b] / (float) n, amount);
+        const float db = impactOf(trans[b], ab[b] / (float) n, amount * kImpactBandAmount[b]);
         gain[b] = dbToGain(db);
         m.impactDb[b] = mix * db;
     }
@@ -921,9 +925,18 @@ void Chain::runVocal(float x[kMaxChannels], int n) {
     airSubSample(0.0f, a);
 
     const float outMid = mid + band * (voc.gain - 1.0f) * (0.5f + 0.5f * p) + airOut;
+    // The side gets the same vocal-band gain and treble lift: lifting the mid alone narrowed the
+    // stereo image (-0.65 dB side/mid on the user's songs).
+    float outSide = side;
     if (n > 1) {
-        x[0] += mix * ((outMid + side) - x[0]);
-        x[1] += mix * ((outMid - side) - x[1]);
+        voc.sideLp += vocLowC * (side - voc.sideLp);
+        voc.sideBp += vocHighC * ((side - voc.sideLp) - voc.sideBp);
+        voc.sideAirHp += airC * (side - voc.sideAirHp);
+        outSide += voc.sideBp * (voc.gain - 1.0f) * (0.5f + 0.5f * p) + (kAirDrive - 1.0f) * (side - voc.sideAirHp) * a * kAirMax;
+    }
+    if (n > 1) {
+        x[0] += mix * ((outMid + outSide) - x[0]);
+        x[1] += mix * ((outMid - outSide) - x[1]);
     } else {
         x[0] += mix * (outMid - x[0]);
     }
@@ -989,7 +1002,7 @@ void Chain::process(float* data, int frames) {
     compSplit.snapToZero();
     impSplit.snapToZero();
     bassSplit.snapToZero();
-    for (float* v : {&voc.lp, &voc.bp, &voc.envFast, &voc.envSlow, &voc.airHp, &voc.airHp2}) snap(*v);
+    for (float* v : {&voc.lp, &voc.bp, &voc.sideLp, &voc.sideBp, &voc.sideAirHp, &voc.envFast, &voc.envSlow, &voc.airHp, &voc.airHp2}) snap(*v);
     voc.up1.snapToZero(); voc.up2.snapToZero(); voc.down1.snapToZero(); voc.down2.snapToZero();
     voc.fill1.snapToZero(); voc.fill2.snapToZero(); snap(voc.airEnv);
     for (int i = 0; i < eqCount; i++)

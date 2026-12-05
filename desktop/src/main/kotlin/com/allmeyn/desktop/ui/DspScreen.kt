@@ -127,7 +127,7 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                 LabeledSlider("Pre-gain", "${signed(p.preGainDb)} dB", p.preGainDb, -12f..0f, 0.5f) { v -> onChange { it.copy(preGainDb = v) } }
                 Note(
                     "Turns the music down before the chain, so Impact, Air, rebuilt peaks and boosts have room " +
-                        "and the limiter has less to do. The default −6 dB follows the usual advice for restoring " +
+                        "and the limiter has less to do. The default −8 dB leaves enough room that the limiter rarely has to act; see the usual advice for restoring " +
                         "clipped masters; turn Volume up if you want the level back.",
                 )
             }

@@ -378,14 +378,23 @@ int main() {
         check(maxDiff < 1e-6, "vocal: all 0 % output equals input (max diff)", maxDiff);
     }
     {
-        // Side-only content (L = -R) is never touched: the processor works on the mid signal.
-        Params p; p.vocalOn = true; p.presencePercent = p.detailPercent = p.airPercent = 100;
-        auto in = sine(2000, -20, 0.5);
+        // The vocal stage listens to the mid (the phantom centre) but applies the same gain to the
+        // side, so the stereo image keeps its width: side-only content (L = -R) gets no presence or
+        // detail of its own (the mid is silent), only Air's treble lift, like the mid would.
+        Params p; p.vocalOn = true; p.presencePercent = p.detailPercent = 100; p.airPercent = 0;
+        auto in = sine(2000, -20, 3.0);
         for (size_t i = 0; i < in.size(); i += 2) in[i + 1] = -in[i];
         auto out = run(p, in);
-        double maxDiff = 0;
-        for (size_t i = 0; i < in.size(); i++) maxDiff = std::fmax(maxDiff, std::fabs(out[i] - in[i]));
-        check(maxDiff < 1e-6, "vocal: side-only signal untouched at 100 % (max diff)", maxDiff);
+        double maxDiff = 0;  // after the detectors settle (they start at full scale)
+        for (size_t i = in.size() * 2 / 3; i < in.size(); i++) maxDiff = std::fmax(maxDiff, std::fabs(out[i] - in[i]));
+        check(maxDiff < 1e-6, "vocal: side-only signal untouched with Air off, once settled (max diff)", maxDiff);
+        // A centred vocal-band tone with some side: the side/mid ratio is unchanged by presence.
+        Params q; q.vocalOn = true; q.presencePercent = 100; q.detailPercent = 100; q.airPercent = 0;
+        auto st = sine(1500, -30, 2.0);
+        for (size_t i = 0; i < st.size(); i += 2) { const float m = st[i]; st[i] = 1.3f * m; st[i + 1] = 0.7f * m; }
+        auto o2 = run(q, st);
+        auto width = [&](const std::vector<float>& v) { double mm = 0, ss = 0; for (size_t i = v.size() / 2; i < v.size(); i += 2) { const double M = v[i] + v[i + 1], S = v[i] - v[i + 1]; mm += M * M; ss += S * S; } return 10 * std::log10(ss / mm); };
+        check(std::fabs(width(o2) - width(st)) < 0.05, "vocal: keeps the stereo width (side/mid change, dB)", width(o2) - width(st));
     }
     {
         // Detail lifts a quiet vocal-band tone, leaves a loud one alone, and ignores bass.

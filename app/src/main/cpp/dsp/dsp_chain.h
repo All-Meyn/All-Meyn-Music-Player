@@ -217,6 +217,8 @@ private:
 /** Vocal & Detail Restoration state (mid signal only). */
 struct VocalState {
     float lp = 0, bp = 0;              // vocal band: highpass ~300 Hz, then lowpass ~4.5 kHz
+    float sideLp = 0, sideBp = 0;      // the same band of the side signal (gets the same gain)
+    float sideAirHp = 0;               // the side's air highpass (gets the same treble lift)
     float envFast = 0, envSlow = 0;    // attack (1 ms / 15 ms) and body (35 ms / 120 ms) followers
     float airHp = 0, airHp2 = 0;       // air highpass ~9 kHz, at 1x and at 2x rate
     float airEnv = 0;                  // level of the harmonic source band (2x rate)

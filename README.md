@@ -48,7 +48,7 @@ SHA-256 checksums in `SHA256SUMS.txt`.
 
 Many recordings lose something before they reach you: loudness-war mastering clips the peaks, squashes the dynamics and dulls the attacks, and MP3/AAC encoding cuts off the treble. The Restoration Engine is a chain of five stages that puts some of it back. It's All-Meyn's own DSP, built from the Tetra-Expand plugin, and it runs in this fixed order:
 
-It starts with **Pre-gain** (−6 dB by default), which turns the music down so the stages after it have room to restore peaks and punch without overdriving.
+It starts with **Pre-gain** (−8 dB by default), which turns the music down so the stages after it have room to restore peaks and punch without overdriving.
 
 1. **De-clipper:** finds peaks that mastering clipped flat and redraws them with the curve the waveform was following, before anything else processes the music. It works on hard clipping in lossless files (MP3/AAC smear the clipped tops, so it finds little there).
 2. **Vocal & Detail Restoration:** works on the centre of the mix, where voices sit. *Presence* sharpens consonants and attacks, *Detail* lifts quiet passages a little, and *Air* adds sparkle above 9 kHz. On MP3/AAC it detects where the encoder cut the treble off and fills in above that point.
