@@ -28,11 +28,11 @@ data class DspParams(
     val declipOn: Boolean = false,
     val companderOn: Boolean = true,
     val expansionPercent: Float = 25f,   // -50..+50
-    val transitionDb: Float = -20f,      // -40..0
+    val transitionDb: Float = 0f,        // -12..+12: pivot, dB from each band's own average level in the song
     val hfTransitionDb: Float = 0f,      // -10..+10
     val bassOn: Boolean = false,
     val bassPercent: Float = 50f,        // 0..100
-    val bassTransitionDb: Float = -20f,  // -40..0
+    val bassTransitionDb: Float = 0f,    // -12..+12: the bass band's pivot, dB from its average in the song
     val impactOn: Boolean = false,
     val impactPercent: Float = 50f,      // 0..100
     val impactReleaseMs: Float = 200f,   // 25..1500
@@ -64,10 +64,10 @@ data class DspParams(
     fun sanitized(): DspParams {
         return copy(
             expansionPercent = expansionPercent.coerceIn(-50f, 50f),
-            transitionDb = transitionDb.coerceIn(-40f, 0f),
+            transitionDb = transitionDb.coerceIn(-12f, 12f),
             hfTransitionDb = hfTransitionDb.coerceIn(-10f, 10f),
             bassPercent = bassPercent.coerceIn(0f, 100f),
-            bassTransitionDb = bassTransitionDb.coerceIn(-40f, 0f),
+            bassTransitionDb = bassTransitionDb.coerceIn(-12f, 12f),
             impactPercent = impactPercent.coerceIn(0f, 100f),
             impactReleaseMs = impactReleaseMs.coerceIn(25f, 1500f),
             presencePercent = presencePercent.coerceIn(0f, 100f),

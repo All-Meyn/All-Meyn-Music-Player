@@ -14,8 +14,13 @@ constexpr float kLevelReleaseSeconds[kBands] = {0.400f, 0.300f, 0.200f, 0.150f};
 constexpr float kImpactFastReleaseSeconds[kBands] = {0.080f, 0.030f, 0.015f, 0.010f};
 constexpr float kImpactSlowSeconds[kBands] = {0.150f, 0.100f, 0.060f, 0.040f};
 constexpr float kImpactReleaseBandScale[kBands] = {1.5f, 1.15f, 0.85f, 0.6f};
-// Band-width compensation: narrow mid bands carry less energy, so their pivot is lowered.
-constexpr float kBandPivotOffsetDb[kBands] = {0.0f, -2.89f, -3.14f, 0.0f};
+// Each band's pivot follows that band's own average level in the song (Transition is an offset
+// from it), so the processors change dynamics, not the tonal balance: with fixed dBFS pivots a
+// song's naturally quieter treble sat below the pivot and was pushed down (up to 6 dB on dark or
+// bass-heavy songs) while loud bass was lifted.
+constexpr double kPivotAverageSeconds = 5.0;
+constexpr double kPivotWarmSeconds = 0.5;  // fades in while the average is first learned
+constexpr float kPivotSilenceDb = -70.0f;   // quieter than this doesn't move the average
 constexpr float kBassCrossoverHz = 150.0f;   // Bass Restoration acts below 150 Hz (Tetra's LF band)
 constexpr float kMaxBassExtraRatio = 0.5f;   // 100 % Bass = +0.5 on the ratio
 constexpr float kMaxExpansionPercent = 50.0f;
@@ -23,7 +28,9 @@ constexpr float kMaxUpDb = 12.0f;
 constexpr float kMaxDownDb = -40.0f;
 constexpr float kMaxImpactDb = 12.0f;
 constexpr float kImpactSensitivity = 0.5f;
-constexpr float kImpactFastAttackSeconds = 0.0005f;
+// Impact's attack per band: a 0.5 ms (and instant-gain) attack reshaped bass waveforms within a
+// cycle; slower in the low bands, as fast as before in the treble.
+constexpr float kImpactAttackSeconds[kBands] = {0.010f, 0.004f, 0.001f, 0.0005f};
 constexpr float kImpactDeadbandDb = 2.0f;
 constexpr double kSmoothingSeconds = 0.05;
 constexpr double kPi = 3.14159265358979323846;
@@ -485,7 +492,8 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
         compDet[b].rmsC = onePole(kRmsSeconds[b], sr);
         compDet[b].attC = onePole(kLevelAttackSeconds[b], sr);
         compDet[b].relC = onePole(kLevelReleaseSeconds[b], sr);
-        trans[b].fastAttC = onePole(kImpactFastAttackSeconds, sr);
+        trans[b].fastAttC = onePole(kImpactAttackSeconds[b], sr);
+        trans[b].gainAttC = onePole(kImpactAttackSeconds[b], sr);
         trans[b].fastRelC = onePole(kImpactFastReleaseSeconds[b], sr);
         trans[b].slowC = onePole(kImpactSlowSeconds[b], sr);
         trans[b].releaseScale = kImpactReleaseBandScale[b];
@@ -545,13 +553,6 @@ void Chain::reset() {
     m = Meters {};
 }
 
-namespace {
-// A detector reading [db] (neutral = at its pivot: 0 dB gain).
-void primeDetector(float db, float& meanSquare, float& levelDb) {
-    levelDb = db;
-    meanSquare = std::pow(10.0f, db / 10.0f);
-}
-}  // namespace
 
 void EqFilter::design(const EqBand& band, double fs) {
     const double fc = std::clamp((double) band.freqHz, 10.0, 0.49 * fs);
@@ -722,9 +723,26 @@ float Chain::impactOf(Transient& t, float absIn, float amount) {
     const float fastDb = amplitudeToDb(t.fastEnv + kImpactEnvFloor);
     t.slowEnvDb += t.slowC * (fastDb - t.slowEnvDb);
     const float target = clampf(kImpactSensitivity * (fastDb - t.slowEnvDb - kImpactDeadbandDb), 0.0f, amount * kMaxImpactDb);
-    if (target > t.gainDb) t.gainDb = target;  // instant attack
-    else t.gainDb += t.releaseC * (target - t.gainDb);
+    t.gainDb += (target > t.gainDb ? t.gainAttC : t.releaseC) * (target - t.gainDb);  // ramped attack
     return t.gainDb;
+}
+
+void Chain::startDetector(Detector& d) {
+    d.meanSquare = 0;
+    d.levelDb = -200.0f;
+    d.avgDb = -200.0f;
+    d.heard = 0;
+}
+
+float Chain::averageOf(Detector& d, float levelDb, float& warm) const {
+    if (levelDb > kPivotSilenceDb) {
+        d.heard++;
+        // A running mean while it's young, then a ~5 s average.
+        const float c = std::max((float) (1.0 / (kPivotAverageSeconds * sr)), 1.0f / (float) d.heard);
+        d.avgDb += c * (levelDb - d.avgDb);
+    }
+    warm = std::min(1.0f, (float) d.heard / (float) (kPivotWarmSeconds * sr));
+    return d.avgDb;
 }
 
 // Each processor: dry in x, processed back into x, crossfaded by its on/off mix. Stereo channels
@@ -740,8 +758,7 @@ void Chain::runCompander(float x[kMaxChannels], int n) {
     if (compFresh) {
         compFresh = false;
         compSplit.reset();
-        for (int b = 0; b < kBands; b++)
-            primeDetector(pivot + kBandPivotOffsetDb[b] + (b == kBands - 1 ? hf : 0.0f), compDet[b].meanSquare, compDet[b].levelDb);
+        for (auto& d : compDet) startDetector(d);
     }
     float band[kMaxChannels][kBands];
     float ms[kBands] = {};
@@ -752,8 +769,9 @@ void Chain::runCompander(float x[kMaxChannels], int n) {
     float gain[kBands];
     for (int b = 0; b < kBands; b++) {
         const float level = levelOf(compDet[b], ms[b] / (float) n);
-        const float bandPivot = pivot + kBandPivotOffsetDb[b] + (b == kBands - 1 ? hf : 0.0f);
-        const float db = clampf(r * (level - bandPivot), kMaxDownDb, kMaxUpDb);
+        float warm;
+        const float bandPivot = averageOf(compDet[b], level, warm) + pivot + (b == kBands - 1 ? hf : 0.0f);
+        const float db = warm * clampf(r * (level - bandPivot), kMaxDownDb, kMaxUpDb);
         gain[b] = dbToGain(db);
         m.companderDb[b] = mix * db;
     }
@@ -774,7 +792,7 @@ void Chain::runBass(float x[kMaxChannels], int n) {
     if (bassFresh) {
         bassFresh = false;
         bassSplit.reset();
-        primeDetector(pivot, bassDet.meanSquare, bassDet.levelDb);
+        startDetector(bassDet);
     }
     float low[kMaxChannels], high[kMaxChannels], ms = 0;
     for (int c = 0; c < n; c++) {
@@ -782,7 +800,9 @@ void Chain::runBass(float x[kMaxChannels], int n) {
         ms += low[c] * low[c];
     }
     const float level = levelOf(bassDet, ms / (float) n);
-    const float db = clampf(r * (level - pivot), kMaxDownDb, kMaxUpDb);
+    float warm;
+    const float avg = averageOf(bassDet, level, warm);
+    const float db = warm * clampf(r * (level - (avg + pivot)), kMaxDownDb, kMaxUpDb);
     const float g = dbToGain(db);
     m.bassDb = mix * db;
     for (int c = 0; c < n; c++) x[c] += mix * (low[c] * g + high[c] - x[c]);

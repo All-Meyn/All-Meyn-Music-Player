@@ -29,11 +29,11 @@ object DspSettings {
             enabled = p.getBoolean("enabled", d.enabled),
             companderOn = p.getBoolean("companderOn", d.companderOn),
             expansionPercent = p.getFloat("expansionPercent", d.expansionPercent),
-            transitionDb = p.getFloat("transitionDb", d.transitionDb),
+            transitionDb = p.getFloat("transitionOffsetDb", d.transitionDb),  // since 1.0.4: from the song's average (the old dBFS key is ignored)
             hfTransitionDb = p.getFloat("hfTransitionDb", d.hfTransitionDb),
             bassOn = p.getBoolean("bassOn", d.bassOn),
             bassPercent = p.getFloat("bassPercent", d.bassPercent),
-            bassTransitionDb = p.getFloat("bassTransitionDb", d.bassTransitionDb),
+            bassTransitionDb = p.getFloat("bassTransitionOffsetDb", d.bassTransitionDb),
             impactOn = p.getBoolean("impactOn", d.impactOn),
             impactPercent = p.getFloat("impactPercent", d.impactPercent),
             impactReleaseMs = p.getFloat("impactReleaseMs", d.impactReleaseMs),
@@ -80,11 +80,11 @@ object DspSettings {
             .putBoolean(EQ_INDEPENDENT, true)
             .putBoolean("companderOn", new.companderOn)
             .putFloat("expansionPercent", new.expansionPercent)
-            .putFloat("transitionDb", new.transitionDb)
+            .putFloat("transitionOffsetDb", new.transitionDb)
             .putFloat("hfTransitionDb", new.hfTransitionDb)
             .putBoolean("bassOn", new.bassOn)
             .putFloat("bassPercent", new.bassPercent)
-            .putFloat("bassTransitionDb", new.bassTransitionDb)
+            .putFloat("bassTransitionOffsetDb", new.bassTransitionDb)
             .putBoolean("impactOn", new.impactOn)
             .putFloat("impactPercent", new.impactPercent)
             .putFloat("impactReleaseMs", new.impactReleaseMs)

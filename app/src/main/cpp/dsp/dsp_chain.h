@@ -65,12 +65,12 @@ struct Params {
     // Compressor / Expander
     bool  companderOn = false;
     float expansionPercent = 25.0f;  // -50..+50: ratio 1:0.5 .. 1:1.5 (negative = compression)
-    float transitionDb = -20.0f;     // pivot, RMS dBFS
+    float transitionDb = 0.0f;       // pivot: dB from each band's own average level in the song
     float hfTransitionDb = 0.0f;     // offset on the top band's pivot
     // Bass Restoration
     bool  bassOn = false;
     float bassPercent = 50.0f;       // 0..100: expansion ratio +0..+0.5 below 150 Hz
-    float bassTransitionDb = -20.0f; // pivot of the bass band, RMS dBFS
+    float bassTransitionDb = 0.0f;   // pivot of the bass band: dB from its average level in the song
     // Impact Restoration
     bool  impactOn = false;
     float impactPercent = 50.0f;     // 0..100: ceiling of the boost, 100 % = +12 dB
@@ -328,13 +328,21 @@ private:
     struct Detector {  // two-stage level detector: true RMS, then dB ballistics
         float meanSquare, levelDb;
         float rmsC, attC, relC;
+        // The band's average level in the song (the pivot follows it), and how much music it has
+        // heard since it started (a running mean at first, then a ~5 s average).
+        float avgDb;
+        long heard;
     };
     struct Transient {  // impact: fast peak follower vs its slow dB average
         float fastEnv, slowEnvDb, gainDb;
         float fastAttC, fastRelC, slowC, releaseC, releaseScale;
+        float gainAttC;  // the boost ramps in (slower in the low bands: no waveform distortion)
     };
 
     static float levelOf(Detector& d, float meanSquareIn);
+    /** Updates and returns the band's average level; [warm] = 0..1 while it's still learning it. */
+    float averageOf(Detector& d, float levelDb, float& warm) const;
+    static void startDetector(Detector& d);
     static float impactOf(Transient& t, float absIn, float amount);
 
     void runCompander(float x[kMaxChannels], int n);

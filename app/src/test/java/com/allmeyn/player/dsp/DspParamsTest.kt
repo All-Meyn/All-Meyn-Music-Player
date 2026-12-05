@@ -8,11 +8,11 @@ import org.junit.Test
 
 class DspParamsTest {
     @Test fun clampsAndFixesOrder() {
-        val p = DspParams(expansionPercent = -80f, transitionDb = 5f, impactReleaseMs = 1f, volumeDb = 30f,
+        val p = DspParams(expansionPercent = -80f, transitionDb = 20f, impactReleaseMs = 1f, volumeDb = 30f,
             presencePercent = 150f, detailPercent = -5f, airPercent = 101f,
             order = listOf(DspProcessor.IMPACT, DspProcessor.IMPACT)).sanitized()
         assertEquals(-50f, p.expansionPercent)
-        assertEquals(0f, p.transitionDb)
+        assertEquals(12f, p.transitionDb)  // an offset from the song's average now: -12..+12
         assertEquals(25f, p.impactReleaseMs)
         assertEquals(10f, p.volumeDb)
         assertEquals(100f, p.presencePercent)
@@ -120,6 +120,13 @@ class DspParamsTest {
     @Test fun stagesOn() {
         assertEquals(listOf("De-clipper", "Compressor / Expander"), DspParams(declipOn = true, companderOn = true).stagesOn)
         assertEquals(listOf("Compressor / Expander"), DspParams(companderOn = true).stagesOn)
+    }
+
+    // Transition and Bass Transition are offsets from each band's average in the song (default 0).
+    @Test fun transitionsFollowTheSong() {
+        assertEquals(0f, DspParams().transitionDb)
+        assertEquals(0f, DspParams().bassTransitionDb)
+        assertEquals(-12f, DspParams(bassTransitionDb = -20f).sanitized().bassTransitionDb)
     }
 
     @Test fun ratioLabel() {

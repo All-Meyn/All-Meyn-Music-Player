@@ -181,7 +181,7 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
         item(key = "bass") {
             Section(DspProcessor.BASS.label, on = p.enabled && p.bassOn) {
                 LabeledSlider("Amount", p.bassLabel, p.bassPercent, 0f..100f, 1f) { v -> onChange { it.copy(bassPercent = v) } }
-                LabeledSlider("Bass Transition", "${p.bassTransitionDb.roundToInt()} dBFS", p.bassTransitionDb, -40f..0f, 1f) { v -> onChange { it.copy(bassTransitionDb = v) } }
+                LabeledSlider("Bass Transition", "${signed(p.bassTransitionDb)} dB from the song", p.bassTransitionDb, -12f..12f, 0.5f) { v -> onChange { it.copy(bassTransitionDb = v) } }
                 GainMeter("Bass", meters?.bassDb ?: 0f, -20f, 12f)
             }
         }
@@ -199,7 +199,7 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         if (p.expansionPercent < 0) " (compress)" else if (p.expansionPercent > 0) " (expand)" else "",
                     p.expansionPercent, -50f..50f, 1f,
                 ) { v -> onChange { it.copy(expansionPercent = v) } }
-                LabeledSlider("Transition", "${p.transitionDb.roundToInt()} dBFS", p.transitionDb, -40f..0f, 1f) { v -> onChange { it.copy(transitionDb = v) } }
+                LabeledSlider("Transition", "${signed(p.transitionDb)} dB from the song", p.transitionDb, -12f..12f, 0.5f) { v -> onChange { it.copy(transitionDb = v) } }
                 LabeledSlider("HF Trim", "${signed(p.hfTransitionDb)} dB", p.hfTransitionDb, -10f..10f, 0.5f) { v -> onChange { it.copy(hfTransitionDb = v) } }
                 BandMeters(meters?.companderDb, -20f, 12f)
             }
