@@ -68,6 +68,7 @@ import com.allmeyn.player.dsp.DspMeters
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspProcessor
 import com.allmeyn.player.dsp.DECLIPPER_LABEL
+import com.allmeyn.player.dsp.restoreLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -111,6 +112,10 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         "Processes the music, so it's no longer bit-perfect while on (also with exclusive mode or ASIO), " +
                         "and DSD plays as PCM. Off = untouched audio again. The Headphone EQ has its own switch.",
                 )
+                val amount = meters?.restoreAmount
+                if (p.enabled && amount != null) {
+                    Text(restoreLabel(amount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
             }
 
             Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -127,15 +132,15 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                 LabeledSlider("Pre-gain", "${signed(p.preGainDb)} dB", p.preGainDb, -12f..0f, 0.5f) { v -> onChange { it.copy(preGainDb = v) } }
                 Note(
                     "Turns the music down before the chain, so Impact, Air, rebuilt peaks and boosts have room " +
-                        "and the limiter has less to do. The default −6 dB follows the usual advice for restoring " +
+                        "and the limiter has less to do. The default −8 dB leaves enough room that the limiter rarely has to act; see the usual advice for restoring " +
                         "clipped masters; turn Volume up if you want the level back.",
                 )
             }
 
             Section(DECLIPPER_LABEL, on = p.enabled && p.declipOn) {
                 Note(
-                    "Rebuilds the tops of clipped peaks (flattened by loud mastering) with the curve the waveform " +
-                        "was following, before anything else processes it. Rebuilt peaks can go over 0 dBFS, so keep " +
+                    "Rebuilds the tops of clipped peaks (flattened by loud mastering) from the frequencies of the " +
+                        "music around them, before anything else processes it. Rebuilt peaks can go over 0 dBFS, so keep " +
                         "the limiter on. Works on hard clipping in lossless files; MP3/AAC smear the clipped tops, so it " +
                         "finds little there.",
                 )
@@ -177,13 +182,13 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                                 if (p.expansionPercent < 0) " (compress)" else if (p.expansionPercent > 0) " (expand)" else "",
                             p.expansionPercent, -50f..50f, 1f,
                         ) { v -> onChange { it.copy(expansionPercent = v) } }
-                        LabeledSlider("Transition", "${p.transitionDb.roundToInt()} dBFS", p.transitionDb, -40f..0f, 1f) { v -> onChange { it.copy(transitionDb = v) } }
+                        LabeledSlider("Transition", "${signed(p.transitionDb)} dB from the song", p.transitionDb, -12f..12f, 0.5f) { v -> onChange { it.copy(transitionDb = v) } }
                         LabeledSlider("HF Trim", "${signed(p.hfTransitionDb)} dB", p.hfTransitionDb, -10f..10f, 0.5f) { v -> onChange { it.copy(hfTransitionDb = v) } }
                         BandMeters(meters?.companderDb, -20f, 12f)
                     }
                     DspProcessor.BASS -> Section(proc.label, on = p.enabled && p.bassOn) {
                         LabeledSlider("Amount", p.bassLabel, p.bassPercent, 0f..100f, 1f) { v -> onChange { it.copy(bassPercent = v) } }
-                        LabeledSlider("Bass Transition", "${p.bassTransitionDb.roundToInt()} dBFS", p.bassTransitionDb, -40f..0f, 1f) { v -> onChange { it.copy(bassTransitionDb = v) } }
+                        LabeledSlider("Bass Transition", "${signed(p.bassTransitionDb)} dB from the song", p.bassTransitionDb, -12f..12f, 0.5f) { v -> onChange { it.copy(bassTransitionDb = v) } }
                         GainMeter("Bass", meters?.bassDb ?: 0f, -20f, 12f)
                     }
                     DspProcessor.IMPACT -> Section(proc.label, on = p.enabled && p.impactOn) {
