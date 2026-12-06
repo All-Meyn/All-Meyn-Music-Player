@@ -44,11 +44,14 @@ static std::vector<float> run(Params p, std::vector<float> in, int block = 512) 
     return in;
 }
 
-/** Steady-state gain (dB) of a tone through the chain. */
+/** Seconds until restoring has faded in at the start of a song (8 s of music, see the chain). */
+static const double WARM = 9.0;
+
+/** Steady-state gain (dB) of a tone through the chain, once restoring has faded in. */
 static double gainDb(Params p, double hz, double level) {
-    auto in = sine(hz, level, 3.0);
+    auto in = sine(hz, level, WARM + 2.0);
     auto out = run(p, in);
-    return rmsDb(out, 2.0, 3.0) - rmsDb(in, 2.0, 3.0);
+    return rmsDb(out, WARM + 1.0, WARM + 2.0) - rmsDb(in, WARM + 1.0, WARM + 2.0);
 }
 
 #include <complex>
@@ -241,12 +244,12 @@ int main() {
     {
         Params p; p.impactOn = true; p.impactPercent = 100;
         check(std::fabs(gainDb(p, 1000, -20)) < 0.3, "impact: steady tone gets no boost", gainDb(p, 1000, -20));
-        // silence then a burst: compare the burst's first 10 ms with the input
-        auto in = sine(1000, -20, 1.0);
-        for (int i = 0; i < (int) (0.5 * SR); i++) in[2 * i] = in[2 * i + 1] = 0;
+        // the tone (restoring fades in), silence, then a burst: compare the burst's first 10 ms
+        auto in = sine(1000, -20, WARM + 1.0);
+        for (int i = (int) (WARM * SR); i < (int) ((WARM + 0.5) * SR); i++) in[2 * i] = in[2 * i + 1] = 0;
         Chain c(SR, 2); c.setParams(p);
         auto out = in; c.process(out.data(), (int) (out.size() / 2));
-        const double boost = rmsDb(out, 0.501, 0.511) - rmsDb(in, 0.501, 0.511);
+        const double boost = rmsDb(out, WARM + 0.501, WARM + 0.511) - rmsDb(in, WARM + 0.501, WARM + 0.511);
         // (the gain itself is capped at 12 dB, see the meter; a 10 ms window at the onset also
         // catches the filters' attack ringing, so allow a little over)
         check(boost > 3 && boost < 12.5, "impact 100 %: attack boosted (dB, about 12 max)", boost);
@@ -256,7 +259,7 @@ int main() {
         Params half = p; half.impactPercent = 50;
         Chain c2(SR, 2); c2.setParams(half);
         auto out2 = in; c2.process(out2.data(), (int) (out2.size() / 2));
-        const double boost2 = rmsDb(out2, 0.501, 0.511) - rmsDb(in, 0.501, 0.511);
+        const double boost2 = rmsDb(out2, WARM + 0.501, WARM + 0.511) - rmsDb(in, WARM + 0.501, WARM + 0.511);
         check(boost2 <= 6.5 && boost2 < boost - 4, "impact 50 %: boost about +6 dB at most", boost2);
     }
 
@@ -407,11 +410,11 @@ int main() {
     {
         // Presence lifts a burst's attack more than its steady part.
         Params p; p.vocalOn = true; p.presencePercent = 100; p.detailPercent = 0; p.airPercent = 0;
-        auto in = sine(1500, -20, 1.0);
-        for (int i = 0; i < (int) (0.5 * SR); i++) in[2 * i] = in[2 * i + 1] = 0;
+        auto in = sine(1500, -20, WARM + 1.0);
+        for (int i = (int) (WARM * SR); i < (int) ((WARM + 0.5) * SR); i++) in[2 * i] = in[2 * i + 1] = 0;
         auto out = run(p, in);
-        const double onset = rmsDb(out, 0.502, 0.512) - rmsDb(in, 0.502, 0.512);
-        const double steady = rmsDb(out, 0.9, 1.0) - rmsDb(in, 0.9, 1.0);
+        const double onset = rmsDb(out, WARM + 0.502, WARM + 0.512) - rmsDb(in, WARM + 0.502, WARM + 0.512);
+        const double steady = rmsDb(out, WARM + 0.9, WARM + 1.0) - rmsDb(in, WARM + 0.9, WARM + 1.0);
         check(onset > steady + 0.5, "vocal presence 100 %: attack lifted more than steady tone (dB)", onset - steady);
     }
     {
@@ -1016,6 +1019,28 @@ int main() {
         const float wd = amountOf(wide, &mc, &mi);
         check(wd < 0.15f, "dynamics detection: a wide-ranging song gets next to none", wd);
         check(mc < 1.5f, "...and its expansion stays near 0 dB (max |dB|, 2nd half)", mc);
+        // Restoring fades in over a song's first 8 s of music, and again after newSong(). A steady
+        // tone with Transition -10 dB is expanded +5 dB once faded in.
+        {
+            Params e; e.companderOn = true; e.expansionPercent = 50; e.transitionDb = -10;
+            Chain c(SR, 2);
+            c.setParams(e);
+            auto tone = sine(1000, -20, 12.0);
+            float early = 0, warmed = 0;
+            const int frames = (int) (tone.size() / 2);
+            for (int i = 0; i + 512 <= frames; i += 512) {
+                c.process(tone.data() + 2 * i, 512);
+                if (i < (int) SR) early = c.meters().companderDb[2];
+                warmed = c.meters().companderDb[2];
+            }
+            check(early < 1.0f, "restore fades in: expansion after 1 s of music (dB, full is +5)", early);
+            check(warmed > 4.5f, "...and is full after ~9 s", warmed);
+            check(c.meters().restoreAmount > 0.95f, "...the screen shows what the song gets, not the fade", c.meters().restoreAmount);
+            c.newSong();
+            auto again = sine(1000, -20, 0.5);
+            c.process(again.data(), (int) (again.size() / 2));
+            check(c.meters().companderDb[2] < 1.0f, "...and it starts over at the next song", c.meters().companderDb[2]);
+        }
         const float pu = amountOf(punchy, &mc, &mi);
         check(pu < 0.15f, "dynamics detection: a very punchy song gets next to none", pu);
         check(mi < 1.0f, "...and Impact stays near 0 dB (max dB, 2nd half)", mi);

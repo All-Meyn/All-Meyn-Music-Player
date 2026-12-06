@@ -335,14 +335,16 @@ public:
     void setup(double sampleRate);
     void reset();
     void frame(const float* x, int channels);
-    float micro() const { return microAmount; }
-    float macro() const { return macroAmount; }
+    float micro() const { return microAmount * warm; }
+    float macro() const { return macroAmount * warm; }
+    /** What the song measures as (0..1), without the fade-in at its start: for the screen. */
+    float measured() const { return std::min(microAmount, macroAmount); }
 private:
     double sr = 48000;
     float peak = 0, peakDecay = 1, rmsMs = 0, rmsC = 0, psrDb = 14, psrC = 0;
     float shortMs = 0, shortC = 0, meanDb = 0, varDb = 0, spreadC = 0;
     long tick = 0, tickEvery = 1, heard = 0;
-    float microAmount = 1, macroAmount = 1, amountC = 0;
+    float microAmount = 1, macroAmount = 1, amountC = 0, warm = 0, warmStep = 1;
 };
 
 class Chain {
@@ -372,8 +374,11 @@ public:
     static void coupleBands(float db[kBands], float spreadDb);
     /** Clears all filter/envelope state (a seek); the limiter keeps the level it holds. */
     void reset();
-    /** A new song begins (gapless join or the next song): the limiter's held level is let go. */
-    void newSong() { limiter.newSong(); }
+    /**
+     * A new song begins (gapless join or the next song): the limiter's held level is let go and
+     * the dynamics meter starts learning the new song (restoring fades in again).
+     */
+    void newSong() { limiter.newSong(); dynMeter.reset(); }
     const Meters& meters() const { return m; }
     double sampleRate() const { return sr; }
     int channels() const { return chans; }

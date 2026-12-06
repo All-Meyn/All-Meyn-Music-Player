@@ -10,7 +10,10 @@ namespace {
 constexpr float kCrossoverHz[kBands - 1] = {150.0f, 1000.0f, 6000.0f};
 constexpr float kRmsSeconds[kBands] = {0.050f, 0.015f, 0.008f, 0.005f};
 constexpr float kLevelAttackSeconds[kBands] = {0.030f, 0.020f, 0.012f, 0.008f};
-constexpr float kLevelReleaseSeconds[kBands] = {0.400f, 0.300f, 0.200f, 0.150f};
+// The treble band lets go slowly (0.5 s; was 0.15 s): with a fast release, expansion pushed the
+// ringing tail of each cymbal down between hits, so the hits stood out more (+1.3 dB of treble
+// attack on the user's songs) and cymbals sounded bright and spiky.
+constexpr float kLevelReleaseSeconds[kBands] = {0.400f, 0.300f, 0.200f, 0.500f};
 constexpr float kImpactFastReleaseSeconds[kBands] = {0.080f, 0.030f, 0.015f, 0.010f};
 constexpr float kImpactSlowSeconds[kBands] = {0.150f, 0.100f, 0.060f, 0.040f};
 constexpr float kImpactReleaseBandScale[kBands] = {1.5f, 1.15f, 0.85f, 0.6f};
@@ -39,8 +42,9 @@ constexpr float kImpactSensitivity = 0.5f;
 constexpr float kImpactAttackSeconds[kBands] = {0.010f, 0.004f, 0.001f, 0.0005f};
 // Impact's share per band. Cymbals and hi-hats are nearly all "attack", so at full share the top
 // bands were boosted almost all the time: +0.9 dB of treble on the user's songs at 30 % (+1.5 dB at
-// 50 %). At these shares the treble stays as recorded (-0.1 dB) with the same punch.
-constexpr float kImpactBandAmount[kBands] = {1.0f, 1.0f, 0.7f, 0.4f};
+// 50 %). At these shares the treble stays as recorded with the same punch; the top band went from
+// 0.4 to 0.2 when cymbals still sounded a little bright.
+constexpr float kImpactBandAmount[kBands] = {1.0f, 1.0f, 0.7f, 0.2f};
 constexpr float kImpactDeadbandDb = 2.0f;
 constexpr double kSmoothingSeconds = 0.05;
 constexpr double kPi = 3.14159265358979323846;
@@ -410,6 +414,10 @@ float TruePeakLimiter::process(float x[kMaxChannels]) {
 constexpr float kMicroFullDb = 14.0f, kMicroNoneDb = 20.0f;  // peak-to-loudness
 constexpr float kMacroFullLu = 10.0f, kMacroNoneLu = 20.0f;   // loudness range
 constexpr float kLraPerStd = 2.75f;                           // EBU LRA ~ 2.75 x std of 400 ms dB
+// Restoring fades in over a song's first 8 s of music: the meter starts at full and needs 10-20 s to
+// learn a song is already dynamic, so a quiet, sparse intro was restored fully (up to +3 dB louder
+// than recorded) and then sounded quieter once the song picked up.
+constexpr double kRestoreWarmSeconds = 8.0;
 
 void DynamicsMeter::setup(double sampleRate) {
     sr = sampleRate;
@@ -420,6 +428,7 @@ void DynamicsMeter::setup(double sampleRate) {
     tickEvery = std::max(1L, std::lround(sampleRate * 0.1));             // a loudness reading / 100 ms
     spreadC = (float) (1.0 / (15.0 / 0.1));                             // ~15 s of readings
     amountC = onePole(3.0, sampleRate);
+    warmStep = (float) (1.0 / (kRestoreWarmSeconds * sampleRate));
     reset();
 }
 
@@ -429,6 +438,7 @@ void DynamicsMeter::reset() {
     meanDb = varDb = 0;
     tick = heard = 0;
     microAmount = macroAmount = 1;  // full restoring until the song says otherwise
+    warm = 0;                       // ...faded in over the first seconds of music
 }
 
 void DynamicsMeter::frame(const float* x, int channels) {
@@ -457,6 +467,7 @@ void DynamicsMeter::frame(const float* x, int channels) {
     const float macro = heard < 30 ? 1.0f : clampf((kMacroNoneLu - lra) / (kMacroNoneLu - kMacroFullLu), 0.0f, 1.0f);
     microAmount += amountC * (micro - microAmount);
     macroAmount += amountC * (macro - macroAmount);
+    if (rmsDb > -60.0f) warm = std::min(1.0f, warm + warmStep);
 }
 
 // Measured on the user's songs these rarely bind (the song-following pivots already keep bands
@@ -1215,7 +1226,7 @@ void Chain::process(float* data, int frames) {
     }
     m.declipPerSecond = declipRate;
     m.limiterDb = amplitudeToDb(minGain);
-    m.restoreAmount = std::min(dynMeter.micro(), dynMeter.macro());
+    m.restoreAmount = dynMeter.measured();  // (not the fade-in: the screen says what the song gets)
     compSplit.snapToZero();
     impSplit.snapToZero();
     bassSplit.snapToZero();
