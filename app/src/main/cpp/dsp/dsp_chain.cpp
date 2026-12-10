@@ -418,6 +418,10 @@ constexpr float kLraPerStd = 2.75f;                           // EBU LRA ~ 2.75 
 // learn a song is already dynamic, so a quiet, sparse intro was restored fully (up to +3 dB louder
 // than recorded) and then sounded quieter once the song picked up.
 constexpr double kRestoreWarmSeconds = 8.0;
+// Hold-to-compare: the engine's and the input's loudness are averaged over ~3 s; the match is kept
+// within -30..+12 dB.
+constexpr double kCompareLoudnessSeconds = 3.0;
+constexpr float kCompareMinDb = -30.0f, kCompareMaxDb = 12.0f;
 
 void DynamicsMeter::setup(double sampleRate) {
     sr = sampleRate;
@@ -730,6 +734,9 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     voc.fill2.setupHighpass(kLosslessFillHz, 2.0 * sr, kButterQ2);
     cutoffDet.setup(sr);
     declip.setup(sr, chans);
+    cmpLen = declip.delay() + 1;
+    cmpRing.assign((size_t) cmpLen * chans, 0.0f);
+    loudC = 1.0 - std::exp(-1.0 / (kCompareLoudnessSeconds * sr));
     dynMeter.setup(sr);
     limiter.setup(sr, chans, kLimiterCeilingDb - 0.05f);  // margin for the short interpolator
     attFast = pole(kAttFastS, sr);
@@ -744,7 +751,7 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     for (Smoothed* s : {&compMix, &bassMix, &impMix, &ratioMinusOne, &transition, &hfTransition,
                         &bassRatio, &bassPivot, &impactAmount, &volumeDb, &preGainDb,
                         &vocalMix, &presence, &detail, &air, &eqMix, &eqPreamp, &convMix,
-                        &declipMix, &limiterMix})
+                        &declipMix, &limiterMix, &compareMix})
         s->reset(sr, kSmoothingSeconds);
     reset();
 }
@@ -768,6 +775,7 @@ void Chain::reset() {
     limiter.reset(/* keepHold= */ true);  // a seek within the song keeps the level
     // (the dynamics meter keeps its reading too: it describes the song, not the position)
     declipRate = 0;
+    std::fill(cmpRing.begin(), cmpRing.end(), 0.0f);  // (the loudness match keeps its reading, like the meter)
     compFresh = bassFresh = impFresh = vocFresh = eqFresh = convFresh = declipFresh = true;  // (not the limiter: it keeps its level)
     m = Meters {};
 }
@@ -910,6 +918,7 @@ void Chain::setParams(const Params& p) {
     air.set(clampf(p.airPercent, 0.0f, 100.0f) / 100.0f, snapNow);
     declipMix.set(p.declipOn ? 1.0f : 0.0f, snapNow);
     limiterMix.set(p.limiterOn ? 1.0f : 0.0f, snapNow);
+    compareMix.set(p.compare ? 1.0f : 0.0f, snapNow);
     if (p.impactReleaseMs != lastReleaseMs) {
         lastReleaseMs = p.impactReleaseMs;
         for (auto& t : trans) t.releaseC = onePole(0.001 * clampf(p.impactReleaseMs, 1.0f, 10000.0f) * t.releaseScale, sr);
@@ -1178,9 +1187,20 @@ void Chain::process(float* data, int frames) {
     else if (declipFresh) { declip.reset(); declipFresh = false; }
     if (!limiterRuns) limiterFresh = true;
     else if (limiterFresh) { limiter.reset(); limiterFresh = false; }
+    const float matchGain = dbToGain(compareDb);  // (per call: it moves over seconds)
     for (int i = 0; i < frames; i++) {
         float* f = data + (long) i * chans;
         float x[kMaxChannels] = {f[0], chans > 1 ? f[1] : 0.0f};
+        // The untouched input, delayed as much as the De-clipper delays the engine while it runs.
+        float orig[kMaxChannels] = {};
+        {
+            float* slot = cmpRing.data() + (size_t) cmpPos * chans;
+            const int back = declipRuns ? cmpLen - 1 : 0;
+            const float* from = cmpRing.data() + (size_t) ((cmpPos + cmpLen - back) % cmpLen) * chans;
+            for (int c = 0; c < chans; c++) slot[c] = x[c];
+            for (int c = 0; c < chans; c++) orig[c] = from[c];
+            cmpPos = (cmpPos + 1) % cmpLen;
+        }
         // Pre-gain: headroom before anything raises the level (identical samples stay identical,
         // so the De-clipper still finds clips).
         const float pre = dbToGain(preGainDb.next());
@@ -1201,6 +1221,16 @@ void Chain::process(float* data, int frames) {
                 case kImpact: runImpact(x, chans); break;
                 case kVocal: runVocal(x, chans); break;
             }
+        }
+        // Hold-to-compare: the input at the engine's loudness instead (before the EQs, so it hears
+        // what the engine-off path plays). Both loudnesses are measured all the time.
+        {
+            float e = 0, o = 0;
+            for (int c = 0; c < chans; c++) { e += x[c] * x[c]; o += orig[c] * orig[c]; }
+            engPower += loudC * (e - engPower);
+            origPower += loudC * (o - origPower);
+            const float cm = compareMix.next();
+            if (cm > 0) for (int c = 0; c < chans; c++) x[c] += cm * (matchGain * orig[c] - x[c]);
         }
         runEq(x, chans);    // headphone correction last, before volume and the limiter
         runConv(x, chans);  // (convolution EQ right after the parametric one)
@@ -1227,6 +1257,9 @@ void Chain::process(float* data, int frames) {
     m.declipPerSecond = declipRate;
     m.limiterDb = amplitudeToDb(minGain);
     m.restoreAmount = dynMeter.measured();  // (not the fade-in: the screen says what the song gets)
+    if (origPower > 1e-12 && engPower > 1e-12)  // (silence: keep the last match)
+        compareDb = clampf((float) (10.0 * std::log10(engPower / origPower)), kCompareMinDb, kCompareMaxDb);
+    m.compareDb = compareDb;
     compSplit.snapToZero();
     impSplit.snapToZero();
     bassSplit.snapToZero();

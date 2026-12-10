@@ -61,8 +61,9 @@ class DspParamsTest {
             impactReleaseMs = 300f, volumeDb = -2f, limiterOn = true, declipOn = true,
             vocalOn = true, presencePercent = 60f, detailPercent = 30f, airPercent = 10f,
             order = listOf(DspProcessor.VOCAL, DspProcessor.BASS, DspProcessor.IMPACT, DspProcessor.COMPANDER))
-        // The 16 processor values, the headphone EQ (off, 0 dB preamp, no filters), convolution off, De-clipper on, Pre-gain.
-        assertArrayEquals(floatArrayOf(1f, -20f, -25f, 2f, 0f, 40f, -18f, 1f, 75f, 300f, -2f, 1f, 1f, 60f, 30f, 10f, 0f, 0f, 0f, 0f, 1f, -8f), p.toNativeValues(), 0f)
+        // The 16 processor values, the headphone EQ (off, 0 dB preamp, no filters), convolution off, De-clipper on, Pre-gain, compare off.
+        assertArrayEquals(floatArrayOf(1f, -20f, -25f, 2f, 0f, 40f, -18f, 1f, 75f, 300f, -2f, 1f, 1f, 60f, 30f, 10f, 0f, 0f, 0f, 0f, 1f, -8f, 0f), p.toNativeValues(), 0f)
+        assertEquals(1f, p.copy(compare = true).toNativeValues().last())
         assertArrayEquals(intArrayOf(3, 1, 2, 0), p.toNativeOrder())
     }
 
@@ -70,12 +71,13 @@ class DspParamsTest {
     // processors and Volume are sent as off (the engines have no master switch of their own).
     // The limiter isn't gated: it guards the EQs too.
     @Test fun restorationSwitchGatesItsProcessorsOnly() {
-        val on = DspParams(enabled = true, declipOn = true, companderOn = true, bassOn = true, impactOn = true, vocalOn = true, volumeDb = -2f, limiterOn = true, transitionDb = -4f)
+        val on = DspParams(enabled = true, declipOn = true, companderOn = true, bassOn = true, impactOn = true, vocalOn = true, volumeDb = -2f, limiterOn = true, transitionDb = -4f, compare = true)
         val off = on.copy(enabled = false).toNativeValues()
-        for (i in listOf(0, 4, 7, 10, 12, off.size - 1)) assertEquals("value $i", 0f, off[i])
+        for (i in listOf(0, 4, 7, 10, 12, off.size - 2, off.size - 1)) assertEquals("value $i", 0f, off[i])
         assertEquals(1f, off[11])
-        assertEquals(1f, on.toNativeValues().let { it[it.size - 2] })  // De-clipper
-        assertEquals(-8f, on.toNativeValues().last())                   // Pre-gain (0 when off, above)
+        assertEquals(1f, on.toNativeValues().let { it[it.size - 3] })  // De-clipper
+        assertEquals(-8f, on.toNativeValues().let { it[it.size - 2] })  // Pre-gain (0 when off, above)
+        assertEquals(1f, on.toNativeValues().last())                    // hold-to-compare (0 when off, above)
         assertEquals(-4f, off[2])  // settings themselves are kept
         assertEquals(1f, on.toNativeValues()[0])
         assertEquals(-2f, on.toNativeValues()[10])
@@ -161,7 +163,17 @@ class DspParamsTest {
         assertEquals(12f, m.declipPerSecond)
         assertEquals(13f, m.limiterDb)
         assertEquals(14f, m.restoreAmount)
+        assertEquals(15f, m.compareDb)
         assertEquals(1f, DspMeters.from(FloatArray(14)).restoreAmount)  // an older layout: full
+    }
+
+    @Test fun compareMeterAndLabel() {
+        assertEquals(-7.5f, DspMeters.from(FloatArray(16).also { it[15] = -7.5f }).compareDb)
+        assertEquals(0f, DspMeters.from(FloatArray(15)).compareDb)  // an older layout
+        assertEquals("Playing the original, turned down 7.5 dB to match", compareLabel(-7.5f))
+        assertEquals("Playing the original, turned up 1.2 dB to match", compareLabel(1.2f))
+        assertEquals("Playing the original, at the same loudness", compareLabel(0.01f))
+        assertFalse(DspParams(compare = true).toNativeValues().last() != 0f)  // engine off: no compare
     }
 
     @Test fun restoreLabel() {

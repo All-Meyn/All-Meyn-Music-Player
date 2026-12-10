@@ -1,4 +1,5 @@
 // Host tests for the DSP chain (app/src/main/cpp/dsp). Modelled on Tetra-Expand's DspTests.
+#include <string>
 #include "dsp_chain.h"
 
 #include <cmath>
@@ -1055,6 +1056,58 @@ int main() {
         float flat[kBands] = {2.0f, 2.5f, 1.5f, 2.0f};
         Chain::coupleBands(flat, 3.0f);
         check(flat[0] == 2.0f && flat[1] == 2.5f && flat[2] == 1.5f && flat[3] == 2.0f, "band coupling: neighbouring gains within the spread are untouched", 0);
+    }
+
+    // Hold-to-compare: the input untouched (only scaled) at the engine's loudness, in time with the
+    // engine also when the De-clipper delays it.
+    {
+        const int n = (int) (12.0 * SR);
+        std::vector<float> music(2 * n);
+        unsigned rng = 12345;
+        for (int i = 0; i < n; i++) {
+            rng = rng * 1664525u + 1013904223u;
+            const float noise = ((rng >> 8) / 16777216.0f - 0.5f) * 0.5f;
+            const float am = 0.55f + 0.45f * (float) std::sin(2 * PI * 2.0 * i / SR);  // beats
+            music[2 * i] = noise * am;
+            music[2 * i + 1] = 0.8f * noise * am;
+        }
+        for (bool declip : {false, true}) {
+            Params e; e.preGainDb = -8; e.companderOn = true; e.expansionPercent = 50;
+            e.impactOn = true; e.impactPercent = 30; e.vocalOn = true; e.presencePercent = 50; e.detailPercent = 25;
+            e.declipOn = declip;
+            Params cmp = e; cmp.compare = true;
+            auto engine = music, compared = music;
+            Chain ce(SR, 2), cc(SR, 2);
+            ce.setParams(e); cc.setParams(cmp);
+            for (int i = 0; i + 512 <= n; i += 512) { ce.process(engine.data() + 2 * i, 512); cc.process(compared.data() + 2 * i, 512); }
+            const double matchDb = cc.meters().compareDb;
+            const char* tag = declip ? " (De-clipper on)" : "";
+            const double levelDiff = rmsDb(compared, 10.0, 12.0) - rmsDb(engine, 10.0, 12.0);
+            check(std::fabs(levelDiff) < 0.5, (std::string("compare: the original plays at the engine's loudness (dB apart)") + tag).c_str(), levelDiff);
+            check(matchDb < -6.0 && matchDb > -10.0, (std::string("compare: matched by turning the original down ~8 dB (Pre-gain)") + tag).c_str(), matchDb);
+            // the original, delayed by the lag that fits best, times the match: nothing else changed
+            const double g = std::pow(10.0, matchDb / 20.0);
+            int best = -1; double bestErr = 1e30;
+            const int a0 = (int) (11.0 * SR), a1 = a0 + (int) (0.05 * SR);
+            for (int L = 0; L <= 4096; L++) {
+                double err = 0;
+                for (int i = a0; i < a1; i++) { const double d = compared[2 * i] - g * music[2 * (i - L)]; err += d * d; }
+                if (err < bestErr) { bestErr = err; best = L; }
+            }
+            double sig = 0;
+            for (int i = a0; i < a1; i++) sig += (double) compared[2 * i] * compared[2 * i];
+            const double errDb = 10.0 * std::log10(bestErr / sig + 1e-30);
+            check(errDb < -40.0, (std::string("compare: the original is untouched, only scaled (error dB)") + tag).c_str(), errDb);
+            check(declip ? best > 0 : best == 0, (std::string("compare: delayed only as much as the engine (samples)") + tag).c_str(), best);
+            // the engine's output lines up with the same delay (its strongest match to the input)
+            double bestCorr = -1; int engBest = -1;
+            for (int L = 0; L <= 4096; L++) {
+                double xy = 0;
+                for (int i = a0; i < a1; i++) xy += (double) engine[2 * i] * music[2 * (i - L)];
+                if (xy > bestCorr) { bestCorr = xy; engBest = L; }
+            }
+            check(std::abs(engBest - best) <= 2, (std::string("compare: in time with the engine (samples apart)") + tag).c_str(), engBest - best);
+        }
     }
 
     std::printf(failures ? "%d DSP test(s) FAILED\n" : "DSP tests passed\n", failures);
