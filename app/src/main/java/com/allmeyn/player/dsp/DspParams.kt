@@ -51,6 +51,11 @@ data class DspParams(
     val conv: ConvolutionFilter = ConvolutionFilter(),
     val convGainDb: Float = 0f,          // -30..+10
     val order: List<DspProcessor> = CHAIN,
+    /**
+     * Hold-to-compare (not saved): while held, the chain plays the music untouched by the Restoration
+     * Engine, as with it off, turned down to the engine's loudness, so the two compare fairly.
+     */
+    val compare: Boolean = false,
 ) {
     companion object {
         /**
@@ -122,9 +127,10 @@ data class DspParams(
         *eq.bands.flatMap { listOf(it.type.id.toFloat(), it.freqHz, it.gainDb, it.q) }.toFloatArray(),
         // then: convolution on (the filter itself goes separately: NativeDsp.setConvolution)
         if (convActive) 1f else 0f,
-        // then: the De-clipper, Pre-gain
+        // then: the De-clipper, Pre-gain, hold-to-compare
         if (enabled && declipOn) 1f else 0f,
         if (enabled) preGainDb else 0f,
+        if (enabled && compare) 1f else 0f,
     )
 
     fun toNativeOrder() = order.map { it.id }.toIntArray()
@@ -154,6 +160,16 @@ const val EQ_INDEPENDENT = "eqIndependent"
 
 const val DECLIPPER_LABEL = "De-clipper"
 
+/** The Restoration Engine screen's line while hold-to-compare plays the original. */
+fun compareLabel(matchDb: Float): String {
+    val db = kotlin.math.abs(matchDb)
+    return when {
+        db < 0.05f -> "Playing the original, at the same loudness"
+        matchDb < 0 -> "Playing the original, turned down ${"%.1f".format(db)} dB to match"
+        else -> "Playing the original, turned up ${"%.1f".format(db)} dB to match"
+    }
+}
+
 /** The Restoration Engine screen's line about how much this song is being restored. */
 fun restoreLabel(amount: Float): String =
     if (amount >= 0.95f) "Restoring fully: this song has lost dynamics"
@@ -180,11 +196,13 @@ data class DspMeters(
     val limiterDb: Float = 0f,
     /** 0..1: how much restoring this song gets (less when it's already dynamic). */
     val restoreAmount: Float = 1f,
+    /** Gain (dB) that brings the untouched music to the engine's loudness for hold-to-compare. */
+    val compareDb: Float = 0f,
 ) {
     companion object {
         fun from(m: FloatArray) = DspMeters(
             m.copyOfRange(0, 4), m[4], m.copyOfRange(5, 9), m[9], m[10], m[11],
-            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f }, m.getOrElse(14) { 1f },
+            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f }, m.getOrElse(14) { 1f }, m.getOrElse(15) { 0f },
         )
     }
 }

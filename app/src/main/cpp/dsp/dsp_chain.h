@@ -93,6 +93,9 @@ struct Params {
     // Output
     float volumeDb = 0.0f;           // -40..+10
     bool  limiterOn = false;         // true-peak limiter at -1 dBTP, last
+    // Hold-to-compare: plays the input untouched by the Restoration Engine (as with it off; the
+    // EQs, Volume and the limiter still apply) turned down or up to the engine's loudness.
+    bool  compare = false;
     // Processing order of the processors (a permutation of 0..kNumProcessors-1). Vocal & Detail
     // Restoration always runs first: setParams moves it to the front whatever order is given.
     int   order[kNumProcessors] = {kVocal, kCompander, kBass, kImpact};
@@ -109,8 +112,9 @@ struct Meters {
     float declipPerSecond;      // clipped peaks rebuilt per second (smoothed)
     float limiterDb;            // the limiter's deepest gain reduction in the last call (<= 0)
     float restoreAmount;        // 0..1: how much restoring the song gets (less when it's already dynamic)
+    float compareDb;            // gain that matches the untouched input to the engine's loudness (dB)
 };
-constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1 + 1;
+constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1 + 1 + 1;
 
 /** juce::dsp::LinkwitzRileyFilter (LR4, TPT): both outputs, or the matching allpass. */
 class LR4 {
@@ -440,6 +444,14 @@ private:
     Declipper declip;
     TruePeakLimiter limiter;
     Smoothed declipMix, limiterMix;
+
+    // Hold-to-compare: the input, delayed like the De-clipper delays the engine, crossfaded in before
+    // the EQs at the engine's loudness (both measured over ~3 s, before the EQs).
+    std::vector<float> cmpRing;
+    int cmpLen = 1, cmpPos = 0;
+    Smoothed compareMix;
+    double engPower = 0, origPower = 0, loudC = 0;
+    float compareDb = 0;
     float declipRate = 0;
     bool declipFresh = true, limiterFresh = true;
 
