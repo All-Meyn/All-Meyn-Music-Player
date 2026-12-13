@@ -9,6 +9,7 @@ import android.content.Context
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import com.allmeyn.player.AllMeynApp
 import com.allmeyn.player.dsp.DspSettings
@@ -82,6 +83,7 @@ object LibraryAnalysis {
     @Volatile var progress: Pair<Int, Int>? = null
 
     /** Runs the analysis the next time the phone is charging (replaces a pending run). */
+    @OptIn(UnstableApi::class)  // (names the job class)
     fun schedule(context: Context) {
         val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
         val job = JobInfo.Builder(JOB_ID, ComponentName(context, LibraryAnalysisJob::class.java))
