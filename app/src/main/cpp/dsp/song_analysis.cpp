@@ -8,6 +8,122 @@ namespace allmeyn::dsp {
 
 namespace {
 constexpr int kBlock = 4096;
+
+/** 2nd-order Butterworth section (RBJ); two in a row = 4th order. */
+struct Biquad {
+    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+    void setup(bool high, double hz, double sr) {
+        const double w = 2.0 * 3.14159265358979323846 * std::min(hz, 0.45 * sr) / sr;
+        const double c = std::cos(w), alpha = std::sin(w) / (2.0 * 0.7071067811865476), a0 = 1 + alpha;
+        if (high) { b0 = (1 + c) / 2 / a0; b1 = -(1 + c) / a0; } else { b0 = (1 - c) / 2 / a0; b1 = (1 - c) / a0; }
+        b2 = b0;
+        a1 = -2 * c / a0;
+        a2 = (1 - alpha) / a0;
+    }
+    double run(double x) {
+        const double y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+
+/** A band between two 4th-order Butterworth edges (0 = none), and its power. */
+struct Band {
+    Biquad f[4];
+    int n = 0;
+    double power = 0;
+    void setup(double lowHz, double highHz, double sr) {
+        if (lowHz > 0) { f[n++].setup(true, lowHz, sr); f[n++].setup(true, lowHz, sr); }
+        if (highHz > 0 && highHz < 0.45 * sr) { f[n++].setup(false, highHz, sr); f[n++].setup(false, highHz, sr); }
+    }
+    double run(double x) {
+        for (int i = 0; i < n; i++) x = f[i].run(x);
+        return x;
+    }
+};
+
+constexpr double kSkipSeconds = 3.0;  // the start, left out (the tuning measured the same way)
+constexpr float kHistLowDb = -80.0f, kHistStepDb = 0.1f;
+constexpr int kHistBins = 900;  // -80 .. +10 dB
+
+float histPercentile(const std::vector<long>& h, double q) {
+    long total = 0;
+    for (long c : h) total += c;
+    if (total < 2) return 0.0f;
+    const long want = (long) std::lround(q * (double) (total - 1));
+    long seen = 0;
+    for (int i = 0; i < (int) h.size(); i++) {
+        seen += h[(size_t) i];
+        if (seen > want) return kHistLowDb + kHistStepDb * (float) i;
+    }
+    return kHistLowDb + kHistStepDb * (float) (h.size() - 1);
+}
+
+double percentile(std::vector<double> v, double q) {
+    const size_t k = (size_t) std::lround(q * (double) (v.size() - 1));
+    std::nth_element(v.begin(), v.begin() + (long) k, v.end());
+    return v[k];
+}
+
+/** One side (input or output) of what playThrough measures, on the mono (mid) signal. */
+struct Side {
+    Band sub, presence, top, hi;
+    double total = 0;
+    std::vector<long> hiHist = std::vector<long>(kHistBins, 0);  // 10 ms levels above 2 kHz
+    double hiPower = 0;
+    long hiCount = 0, hiFrames = 1;
+    std::vector<double> loud;  // 400 ms levels every 100 ms
+    std::vector<double> ring;  // 100 ms powers (4 = 400 ms)
+    double hopPower = 0;
+    long hopCount = 0, hopFrames = 1;
+    void setup(double sr) {
+        sub.setup(20, 60, sr);
+        presence.setup(2500, 6000, sr);
+        top.setup(12000, 0, sr);
+        hi.setup(2000, 0, sr);
+        hiFrames = std::max(1L, std::lround(sr * 0.01));
+        hopFrames = std::max(1L, std::lround(sr * 0.1));
+    }
+    void add(double x, bool count) {
+        const double s = sub.run(x), p = presence.run(x), t = top.run(x), h = hi.run(x);
+        if (!count) return;
+        sub.power += s * s;
+        presence.power += p * p;
+        top.power += t * t;
+        total += x * x;
+        hiPower += h * h;
+        if (++hiCount == hiFrames) {
+            const double db = 10.0 * std::log10(hiPower / (double) hiFrames + 1e-20);
+            if (db > kHistLowDb) hiHist[(size_t) std::min(kHistBins - 1, (int) ((db - kHistLowDb) / kHistStepDb))]++;
+            hiPower = 0;
+            hiCount = 0;
+        }
+        hopPower += x * x;
+        if (++hopCount == hopFrames) {
+            ring.push_back(hopPower / (double) hopFrames);
+            if (ring.size() >= 4) {
+                const size_t n = ring.size();
+                loud.push_back(10.0 * std::log10((ring[n - 1] + ring[n - 2] + ring[n - 3] + ring[n - 4]) / 4.0 + 1e-20));
+            }
+            hopPower = 0;
+            hopCount = 0;
+        }
+    }
+    float spikiness() const { return histPercentile(hiHist, 0.97) - histPercentile(hiHist, 0.50); }
+    float lra() const {
+        std::vector<double> g;
+        for (double d : loud) if (d > -70.0) g.push_back(d);
+        if (g.size() < 2) return 0.0f;
+        double mean = 0;
+        for (double d : g) mean += d;
+        mean /= (double) g.size();
+        std::vector<double> gated;
+        for (double d : g) if (d > mean - 20.0) gated.push_back(d);
+        if (gated.size() < 2) return 0.0f;
+        return (float) (percentile(gated, 0.95) - percentile(gated, 0.10));
+    }
+};
 }  // namespace
 
 SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, float gainDb,
@@ -56,27 +172,66 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
     return m;
 }
 
-float limiterHoldFor(SongReader& reader, double sampleRate, int channels, const Params& p,
-                     float inputGain, const DynamicsMeter::Start* opening, const volatile bool* stop) {
-    if (channels < 1 || channels > kMaxChannels || sampleRate <= 0 || !reader.rewind()) return 1.0f;
+SongEffects playThrough(SongReader& reader, double sampleRate, int channels, const Params& p,
+                        float inputGain, const DynamicsMeter::Start* opening, const volatile bool* stop) {
+    SongEffects e;
+    if (channels < 1 || channels > kMaxChannels || sampleRate <= 0 || !reader.rewind()) return e;
     Chain chain(sampleRate, channels);
     Params q = p;
     q.limiterOn = true;
     q.compare = false;
     chain.setParams(q);
     chain.seedSong(opening, 1.0f);
-    std::vector<float> buf((size_t) kBlock * channels);
+    Side in, out;
+    in.setup(sampleRate);
+    out.setup(sampleRate);
+    std::vector<float> buf((size_t) kBlock * channels), orig((size_t) kBlock * channels);
+    const long skip = std::lround(kSkipSeconds * sampleRate);
     float deepest = 0;
+    double restoreSum = 0;
+    long frames = 0, blocks = 0;
     for (;;) {
-        if (stop && *stop) return 1.0f;
+        if (stop && *stop) return e;
         const int n = reader.read(buf.data(), kBlock);
-        if (n < 0) return 1.0f;
+        if (n < 0) return e;
         if (n == 0) break;
         if (inputGain != 1.0f) for (size_t i = 0; i < (size_t) n * channels; i++) buf[i] *= inputGain;
+        std::copy(buf.begin(), buf.begin() + (long) n * channels, orig.begin());
         chain.process(buf.data(), n);
-        deepest = std::min(deepest, chain.meters().limiterDb);
+        const auto& m = chain.meters();
+        deepest = std::min(deepest, m.limiterDb);
+        restoreSum += m.restoreAmount;
+        blocks++;
+        for (int i = 0; i < n; i++) {
+            double a = 0, b = 0;
+            for (int c = 0; c < channels; c++) { a += orig[(size_t) i * channels + c]; b += buf[(size_t) i * channels + c]; }
+            const bool count = frames + i >= skip;
+            in.add(a / channels, count);
+            out.add(b / channels, count);
+        }
+        frames += n;
     }
-    return deepest;
+    e.holdDb = deepest;
+    e.restore = blocks > 0 ? (float) (restoreSum / (double) blocks) : 1.0f;
+    if (in.total > 0 && out.total > 0) {
+        const double level = 10.0 * std::log10(out.total / in.total);
+        auto change = [&](const Band& a, const Band& b) {
+            return (float) (10.0 * std::log10((b.power + 1e-30) / (a.power + 1e-30)) - level);
+        };
+        e.subDb = change(in.sub, out.sub);
+        e.presenceDb = change(in.presence, out.presence);
+        e.topDb = change(in.top, out.top);
+        e.hiDb = out.spikiness() - in.spikiness();
+        e.lraDb = out.lra() - in.lra();
+    }
+    e.ok = true;
+    return e;
+}
+
+float limiterHoldFor(SongReader& reader, double sampleRate, int channels, const Params& p,
+                     float inputGain, const DynamicsMeter::Start* opening, const volatile bool* stop) {
+    const SongEffects e = playThrough(reader, sampleRate, channels, p, inputGain, opening, stop);
+    return e.ok ? e.holdDb : 1.0f;
 }
 
 }  // namespace allmeyn::dsp

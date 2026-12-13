@@ -218,10 +218,12 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetOut
  *  convOn, declipOn, preGainDb and compare as on Android]; [order]: the
  * processor ids (Vocal is always put first). With the DSP processing, DSD songs open as PCM.
  */
-JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetDsp(JNIEnv* env, jclass, jboolean enabled, jfloatArray values, jintArray order) {
+JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetDsp(JNIEnv* env, jclass, jboolean enabled, jfloatArray values, jintArray order,
+                                                                               jboolean autoProfile) {
     allmeyn::DspSettings s;
     if (!paramsFrom(env, values, order, s.params)) return;
     s.enabled = enabled == JNI_TRUE;
+    s.autoProfile = autoProfile == JNI_TRUE;
     player().setDsp(s);
 }
 
@@ -400,27 +402,44 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analy
     return out;
 }
 
-/** Pass 2: the limiter's held level (dB) for these settings, gain and opening; > 0 if it failed. */
-JNIEXPORT jfloat JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analysisHold(JNIEnv* env, jclass, jlong h, jfloatArray values, jintArray order,
-                                                                                 jfloat inputGain, jfloatArray opening) {
+/** Pass 2: [limiterDb, hiDb, subDb, presenceDb, topDb, lraDb, restore] for these settings, gain and opening (as on Android); null if it failed. */
+JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analysisPlay(JNIEnv* env, jclass, jlong h, jfloatArray values, jintArray order,
+                                                                                      jfloat inputGain, jfloatArray opening) {
     Analysis* a = analysisOf(h);
     allmeyn::dsp::Params p;
-    if (!paramsFrom(env, values, order, p)) return 1.0f;
+    if (!paramsFrom(env, values, order, p)) return nullptr;
     allmeyn::dsp::DynamicsMeter::Start s {};
     const bool known = openingFrom(env, opening, s);
     const auto& i = a->source->info();
-    return allmeyn::dsp::limiterHoldFor(*a, i.sampleRate, i.channels, p, inputGain, known ? &s : nullptr, &a->stop);
+    const auto e = allmeyn::dsp::playThrough(*a, i.sampleRate, i.channels, p, inputGain, known ? &s : nullptr, &a->stop);
+    if (!e.ok) return nullptr;
+    const jfloat v[7] = {e.holdDb, e.hiDb, e.subDb, e.presenceDb, e.topDb, e.lraDb, e.restore};
+    jfloatArray out = env->NewFloatArray(7);
+    if (out) env->SetFloatArrayRegion(out, 0, 7, v);
+    return out;
 }
 
 JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analysisClose(JNIEnv*, jclass, jlong h) {
     delete analysisOf(h);
 }
 
-/** [path]'s analysis for the player (see Player::setSongSeed); [holdDb] > 0 = none for these settings. */
+/**
+ * [path]'s analysis for the player (see Player::setSongSeed); [holdDb] > 0 = none for these settings;
+ * [profile]: [expansion%, impact%, presence%, air%] for auto settings per song, or null.
+ */
 JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetSongSeed(JNIEnv* env, jclass, jstring path, jfloatArray opening,
-                                                                                    jfloat holdDb, jboolean clipped, jfloat inputGain) {
+                                                                                    jfloat holdDb, jboolean clipped, jfloat inputGain, jfloatArray profile) {
     allmeyn::SongSeed seed;
     seed.hasOpening = openingFrom(env, opening, seed.opening);
+    if (profile && env->GetArrayLength(profile) >= 4) {
+        jfloat v[4];
+        env->GetFloatArrayRegion(profile, 0, 4, v);
+        seed.hasProfile = true;
+        seed.expansionPercent = v[0];
+        seed.impactPercent = v[1];
+        seed.presencePercent = v[2];
+        seed.airPercent = v[3];
+    }
     seed.holdDb = holdDb;
     seed.clipped = clipped == JNI_TRUE;
     player().setSongSeed(fromJava(env, path), seed, inputGain);

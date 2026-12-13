@@ -1165,6 +1165,20 @@ int main() {
                 check(first > -0.01f && last < -0.5f, "analysis: without it, the limiter steps down mid-song (dB at the end)", last);
             }
         }
+        // Effects: nothing processing = nothing measured; the engine at work = measured changes.
+        {
+            auto quiet = song;
+            for (float& v : quiet) v *= 0.25f;  // (the limiter always runs here: below its ceiling)
+            MemReader quietReader(quiet);
+            Params off;
+            const SongEffects none = playThrough(quietReader, SR, 2, off, 1.0f, nullptr);
+            const float most = std::max({std::fabs(none.hiDb), std::fabs(none.subDb), std::fabs(none.presenceDb), std::fabs(none.topDb), std::fabs(none.lraDb)});
+            check(none.ok && most < 0.05f, "effects: an untouched song measures no change (largest dB)", most);
+            Params busy = e; busy.impactPercent = 100; busy.expansionPercent = 50;
+            const SongEffects some = playThrough(quietReader, SR, 2, busy, 1.0f, &m.opening);
+            check(some.ok && some.subDb > 0.4f, "effects: Impact at 100 % lifts the sub-bass on beats (dB, the auto rule's trigger)", some.subDb);
+            check(std::fabs(some.holdDb - limiterHoldFor(quietReader, SR, 2, busy, 1.0f, &m.opening)) < 1e-6f, "effects: the same limiter level as limiterHoldFor", some.holdDb);
+        }
         // A clipped song: the De-clipper's detection counts its clips.
         auto clipped = song;
         for (float& v : clipped) v = std::clamp(v * 2.0f, -0.5f, 0.5f);

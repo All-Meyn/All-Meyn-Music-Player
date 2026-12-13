@@ -1,5 +1,6 @@
 package com.allmeyn.desktop.library
 
+import com.allmeyn.desktop.engine.SongScan
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -67,6 +68,7 @@ class DesktopLibrary(private val dataDir: File = defaultDataDir()) {
                     .also { LibraryCache.write(cacheFile, it) }
             }
             view = LibraryView(tracks)
+            SongScan.analyseLibrary(tracks.map { it.uri })  // auto settings per song: in the background
         } finally {
             scanProgress = null
         }

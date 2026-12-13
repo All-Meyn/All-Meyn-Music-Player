@@ -72,6 +72,8 @@ import java.io.File
 import com.allmeyn.player.dsp.DspMeters
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspProcessor
+import com.allmeyn.desktop.engine.SongScan
+import com.allmeyn.player.dsp.AutoProfile
 import com.allmeyn.player.dsp.DECLIPPER_LABEL
 import com.allmeyn.player.dsp.restoreLabel
 import kotlinx.coroutines.Dispatchers
@@ -124,6 +126,36 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                     Text(restoreLabel(amount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
                 if (p.restorationActive) CompareButton(p.compare) { held -> onChange { it.copy(compare = held) } }
+                if (p.enabled) {
+                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Auto settings per song", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                        Switch(checked = p.autoPerSong, onCheckedChange = { v -> onChange { it.copy(autoPerSong = v) } })
+                    }
+                    val auto = meters?.songAuto
+                    Text(
+                        when {
+                            !p.autoPerSong -> "Every song uses the settings below."
+                            auto != null -> "This song: ${AutoProfile.label(auto)}"
+                            else -> "This song isn't analysed yet: it uses the settings below."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (p.autoPerSong) {
+                        SongScan.progress?.let { (done, total) ->
+                            Text(
+                                if (done >= total) "Library: all $total songs analysed" else "Library: $done of $total songs analysed",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Text(
+                            "Songs are analysed ahead of playback (and the whole library after each library scan). Each one starts " +
+                                "from the settings below, and its Dynamics, Impact, Presence and Air are corrected for what " +
+                                "the engine measurably does to it: sharper cymbals, tone change, loudness range.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
             }
 
             Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)

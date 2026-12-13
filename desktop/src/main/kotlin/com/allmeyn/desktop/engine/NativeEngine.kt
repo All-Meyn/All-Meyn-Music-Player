@@ -63,8 +63,11 @@ object NativeEngine {
     @JvmStatic external fun setDacMute(deviceId: String, muted: Boolean): Boolean
     /** ReplayGain for songs opened from now on: 0 off, 1 track, 2 album. */
     @JvmStatic external fun playerSetReplayGain(mode: Int)
-    /** The DSP chain: master switch, values and order as DspParams.toNativeValues / toNativeOrder. Applies at once. */
-    @JvmStatic external fun playerSetDsp(enabled: Boolean, values: FloatArray, order: IntArray)
+    /**
+     * The DSP chain: master switch, values and order as DspParams.toNativeValues / toNativeOrder, and
+     * auto settings per song (each song's profile from playerSetSongSeed). Applies at once.
+     */
+    @JvmStatic external fun playerSetDsp(enabled: Boolean, values: FloatArray, order: IntArray, autoProfile: Boolean)
     /**
      * The convolution EQ's filter (all null = none): an impulse response (left, optional right, at
      * irRate) or GraphicEQ points, plus a gain. Built for the playing stream (and each new one);
@@ -95,9 +98,10 @@ object NativeEngine {
     /**
      * [path]'s analysis (SongAnalysis), used when that song opens or joins gaplessly: the meter's
      * [opening] (null = unknown), the limiter level for the current settings ([holdDb] > 0 = none),
-     * De-clipper Auto ([clipped]), and the ReplayGain it was measured with ([inputGain], linear).
+     * De-clipper Auto ([clipped]), the ReplayGain it was measured with ([inputGain], linear), and its
+     * auto settings ([profile]: Dynamics, Impact, Presence, Air %; null = none yet).
      */
-    @JvmStatic external fun playerSetSongSeed(path: String, opening: FloatArray?, holdDb: Float, clipped: Boolean, inputGain: Float)
+    @JvmStatic external fun playerSetSongSeed(path: String, opening: FloatArray?, holdDb: Float, clipped: Boolean, inputGain: Float, profile: FloatArray?)
 
     // ---- song analysis (as on Android: cpp/dsp/song_analysis.h), on a background thread ----
     /** Opens a song for analysis; 0 if unreadable or not 1-2 channels. */
@@ -108,8 +112,8 @@ object NativeEngine {
     @JvmStatic external fun analysisCancel(handle: Long)
     /** Pass 1: [seconds, clipsPerSecond, hasOpening, psrDb, meanDb, varDb, micro, macro], or null. */
     @JvmStatic external fun analysisMeasure(handle: Long, gainDb: Float): FloatArray?
-    /** Pass 2: the limiter's held level (dB) for these settings; > 0 if it failed. */
-    @JvmStatic external fun analysisHold(handle: Long, values: FloatArray, order: IntArray, inputGain: Float, opening: FloatArray?): Float
+    /** Pass 2, played through the chain: [limiterDb, hiDb, subDb, presenceDb, topDb, lraDb, restore], or null. */
+    @JvmStatic external fun analysisPlay(handle: Long, values: FloatArray, order: IntArray, inputGain: Float, opening: FloatArray?): FloatArray?
     @JvmStatic external fun analysisClose(handle: Long)
 
     // ---- library ----

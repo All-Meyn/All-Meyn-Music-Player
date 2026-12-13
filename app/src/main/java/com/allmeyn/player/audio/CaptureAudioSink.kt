@@ -12,6 +12,7 @@ import com.allmeyn.player.playback.ReplayGain
 import com.allmeyn.player.plugin.PcmFormat
 import com.allmeyn.player.plugin.PluginHost
 import com.allmeyn.player.dsp.AirSource
+import com.allmeyn.player.dsp.AutoProfile
 import com.allmeyn.player.dsp.DspMeters
 import com.allmeyn.player.dsp.ConvKind
 import com.allmeyn.player.dsp.ConvolutionFiles
@@ -87,6 +88,8 @@ class CaptureAudioSink(
     private var seedPending = true
     /** De-clipper Auto: the song analysis found the current song clipped. */
     private var songClipped = false
+    /** The current song's analysis (null = none yet). */
+    private var songAnalysis: SongAnalysis? = null
 
     /** From [SongTaggingRenderer]: the stream with [offsetUs] is [uri] (before its audio arrives). */
     fun expectSong(offsetUs: Long, uri: String?) {
@@ -173,15 +176,18 @@ class CaptureAudioSink(
             return
         }
         if (!ensureChain(src.sampleRate, src.channelCount)) return
-        val analysis = if (seedPending) song?.let { SongAnalyses.get(it) } else null
         if (seedPending) {
-            val clipped = analysis?.clipped == true
-            if (clipped != songClipped) paramsVersion = -1  // De-clipper Auto: rebuild this song's clips or not
+            songAnalysis = song?.let { SongAnalyses.get(it) }
+            val clipped = songAnalysis?.clipped == true
+            if (clipped != songClipped || params.autoPerSong) paramsVersion = -1  // this song's De-clipper Auto / auto settings
             songClipped = clipped
         }
+        // Auto settings per song: the analysed song's own Dynamics, Impact, Presence, Detail and Air.
+        val auto = songAnalysis?.takeIf { params.autoPerSong }?.let { AutoProfile.apply(params, it) }
+        val effective = auto ?: params
         if (paramsVersion != DspSettings.version) {
             paramsVersion = DspSettings.version
-            NativeDsp.setParams(chain, params.toNativeValues(songClipped), params.toNativeOrder())
+            NativeDsp.setParams(chain, effective.toNativeValues(songClipped), effective.toNativeOrder())
             // Convolution EQ: build the filter for this chain when it changed (a few ms, between
             // buffers; the chain swaps it in without waiting).
             val key = if (params.convActive) params.conv to params.convGainDb else null
@@ -192,7 +198,7 @@ class CaptureAudioSink(
         }
         if (seedPending) {
             seedPending = false
-            if (analysis != null) seed(analysis, params)
+            songAnalysis?.let { seed(it, effective) }
         }
         if (sourceVersion != AirSource.version) {
             sourceVersion = AirSource.version
@@ -210,7 +216,7 @@ class CaptureAudioSink(
         }
         // The sink plays this 0.25-0.75 s later: the reading waits for it (publishMeters).
         if (pendingMeters.size >= MAX_PENDING_METERS) pendingMeters.removeFirst()
-        pendingMeters.addLast(presentationTimeUs + frames * 1_000_000L / src.sampleRate to DspMeters.from(meterValues))
+        pendingMeters.addLast(presentationTimeUs + frames * 1_000_000L / src.sampleRate to DspMeters.from(meterValues).copy(songAuto = auto))
     }
 
     /**
@@ -232,7 +238,7 @@ class CaptureAudioSink(
     /**
      * Hands the starting song's analysis to the chain: the dynamics meter starts from the song's
      * opening, and the limiter holds the song's level from its start if it was measured for exactly
-     * these settings and this ReplayGain (a little lower, for what the previous song leaves in the
+     * these settings ([params]: with the song's auto settings, if on) and this ReplayGain (a little lower, for what the previous song leaves in the
      * chain at a gapless join).
      */
     private fun seed(a: SongAnalysis, params: DspParams) {
