@@ -49,6 +49,7 @@ object DspStore {
             volumeDb = prefs.getFloat("volumeDb", d.volumeDb),
             preGainDb = prefs.getFloat("preGainDb", d.preGainDb),
             declipOn = prefs.getBoolean("declipOn", d.declipOn),
+            declipAuto = prefs.getBoolean("declipAuto", d.declipAuto),
             limiterOn = prefs.getBoolean("limiterOn", d.limiterOn),  // replaced Soft Clip: on unless saved off
             eqOn = prefs.getBoolean("eqOn", d.eqOn),
             eq = prefs.get("eqProfile", null)?.let { EqLibrary.decode(it).firstOrNull() } ?: d.eq,
@@ -94,6 +95,7 @@ object DspStore {
         prefs.putFloat("volumeDb", p.volumeDb)
         prefs.putFloat("preGainDb", p.preGainDb)
         prefs.putBoolean("declipOn", p.declipOn)
+        prefs.putBoolean("declipAuto", p.declipAuto)
         prefs.putBoolean("limiterOn", p.limiterOn)
         prefs.put("order", p.order.joinToString(",") { it.name })
         prefs.putBoolean("eqOn", p.eqOn)
@@ -114,6 +116,7 @@ object DspStore {
         // The engine's switch = anything processing (the Restoration Engine's own switch is applied in
         // toNativeValues; the EQs have their own).
         NativeEngine.playerSetDsp(p.processes, p.toNativeValues(), p.toNativeOrder())
+        SongScan.settingsChanged(p)  // limiter levels depend on the settings
         val key = if (p.convActive) p.conv to p.convGainDb else null
         if (key != convKey) {
             convKey = key

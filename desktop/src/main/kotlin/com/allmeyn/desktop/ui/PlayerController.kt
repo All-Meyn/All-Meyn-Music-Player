@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.allmeyn.desktop.engine.NativeEngine
 import com.allmeyn.desktop.engine.PlayState
+import com.allmeyn.desktop.engine.SongScan
 import com.allmeyn.desktop.engine.TrackInfo
 import com.allmeyn.desktop.library.QueueSnapshot
 import com.allmeyn.player.library.Track
@@ -238,7 +239,10 @@ class PlayerController(private val scope: CoroutineScope) {
         if (!NativeEngine.isReady) return
         busy++
         scope.launch {
-            val err = withContext(engine) { NativeEngine.playerOpen(track.uri) }
+            val err = withContext(engine) {
+                SongScan.seedNow(track.uri)  // its analysis, if it has one
+                NativeEngine.playerOpen(track.uri)
+            }
             try {
                 if (current != track) return@launch  // the user picked another song meanwhile
                 if (err != null) {
@@ -266,8 +270,13 @@ class PlayerController(private val scope: CoroutineScope) {
         val next = QueueOrder.autoNext(index, queue.size, repeat)?.let(queue::getOrNull)
         scope.launch {
             withContext(engine) {
-                if (next == null) NativeEngine.playerClearNext() else NativeEngine.playerSetNext(next.uri)
+                if (next == null) NativeEngine.playerClearNext() else {
+                    SongScan.seedNow(next.uri)
+                    NativeEngine.playerSetNext(next.uri)
+                }
             }
+            // Song analysis: the playing song (for next time) and the next one.
+            SongScan.request(listOfNotNull(current?.uri, next?.uri))
         }
     }
 }

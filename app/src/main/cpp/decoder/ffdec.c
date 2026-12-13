@@ -21,6 +21,17 @@ Decoder *ff_open(int fd, char *err, int err_len) {
     return NULL;
 }
 
+Decoder *ff_open_any(int fd, char *err, int err_len) {
+    (void) fd;
+    snprintf(err, err_len, "FFmpeg isn't built into this app");
+    return NULL;
+}
+
+const char *ff_tag(Decoder *d, const char *key) {
+    (void) d; (void) key;
+    return NULL;
+}
+
 #else
 
 #include <libavcodec/avcodec.h>
@@ -236,11 +247,13 @@ static void ff_close(Decoder *base) {
     free(f);
 }
 
-Decoder *ff_open(int fd, char *err, int err_len) {
+/** [any]: every container this FFmpeg build reads (song analysis); else APE/WavPack only. */
+static Decoder *open_impl(int fd, char *err, int err_len, int any) {
     uint8_t m[4];
     if (pread(fd, m, 4, 0) != 4) return NULL;
     int is_ape = !memcmp(m, "MAC ", 4), is_wv = !memcmp(m, "wvpk", 4);
-    if (!is_ape && !is_wv) return NULL;
+    if (!any && !is_ape && !is_wv) return NULL;
+    const char *name = is_ape ? "APE" : is_wv ? "WavPack" : "Audio";
 
     av_log_set_level(AV_LOG_ERROR);
     Ff *f = calloc(1, sizeof(Ff));
@@ -263,7 +276,7 @@ Decoder *ff_open(int fd, char *err, int err_len) {
     f->fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
     if (avformat_open_input(&f->fmt, NULL, NULL, NULL) < 0) {
         f->fmt = NULL;  // freed by avformat_open_input on failure
-        snprintf(err, err_len, "%s: can't open container", is_ape ? "APE" : "WavPack");
+        snprintf(err, err_len, "%s: can't open container", name);
         goto fail;
     }
     avformat_find_stream_info(f->fmt, NULL);
@@ -274,7 +287,7 @@ Decoder *ff_open(int fd, char *err, int err_len) {
     if (!codec) goto fail;
     f->cc = avcodec_alloc_context3(codec);
     if (!f->cc || avcodec_parameters_to_context(f->cc, s->codecpar) < 0 || avcodec_open2(f->cc, codec, NULL) < 0) {
-        snprintf(err, err_len, "%s: decoder failed to start", is_ape ? "APE" : "WavPack");
+        snprintf(err, err_len, "%s: decoder failed to start", name);
         goto fail;
     }
     f->pkt = av_packet_alloc();
@@ -302,18 +315,29 @@ Decoder *ff_open(int fd, char *err, int err_len) {
     } else if (f->fmt->duration > 0) {
         in->total_frames = av_rescale(f->fmt->duration, in->sample_rate, AV_TIME_BASE);
     }
-    if (in->sample_rate <= 0 || in->channels <= 0 || in->channels > 8 || in->total_frames <= 0) {
-        snprintf(err, err_len, "%s: missing rate/channels/length", is_ape ? "APE" : "WavPack");
+    if (in->sample_rate <= 0 || in->channels <= 0 || in->channels > 8 || (!any && in->total_frames <= 0)) {
+        snprintf(err, err_len, "%s: missing rate/channels/length", name);
         goto fail;
     }
     const char *depth = in->format == DEC_F32 ? "float" : in->format == DEC_S16 ? "16-bit" : in->format == DEC_S24 ? "24-bit" : "32-bit";
-    snprintf(in->desc, sizeof in->desc, "%s %s %.1f kHz", is_ape ? "APE" : "WavPack", depth, in->sample_rate / 1000.0);
+    snprintf(in->desc, sizeof in->desc, "%s %s %.1f kHz", name, depth, in->sample_rate / 1000.0);
     return &f->base;
 
 fail:
-    if (!err[0]) snprintf(err, err_len, "%s: unreadable file", is_ape ? "APE" : "WavPack");
+    if (!err[0]) snprintf(err, err_len, "%s: unreadable file", name);
     ff_close(&f->base);
     return NULL;
+}
+
+Decoder *ff_open(int fd, char *err, int err_len) { return open_impl(fd, err, err_len, 0); }
+
+Decoder *ff_open_any(int fd, char *err, int err_len) { return open_impl(fd, err, err_len, 1); }
+
+const char *ff_tag(Decoder *d, const char *key) {
+    Ff *f = (Ff *) d;
+    const AVDictionaryEntry *e = av_dict_get(f->fmt->metadata, key, NULL, 0);  // (case-insensitive)
+    if (!e && f->stream >= 0) e = av_dict_get(f->fmt->streams[f->stream]->metadata, key, NULL, 0);
+    return e ? e->value : NULL;
 }
 
 #endif

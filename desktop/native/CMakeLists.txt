@@ -37,6 +37,7 @@ add_library(allmeyn_core STATIC
     "${SHARED_CPP}/decoder/dsd.c"
     "${SHARED_CPP}/dsp/dsp_chain.cpp"
     "${SHARED_CPP}/dsp/convolver.cpp"
+    "${SHARED_CPP}/dsp/song_analysis.cpp"
 )
 target_include_directories(allmeyn_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds a minimal static FFmpeg (audio decoding only, LGPL) for the app's Android ABIs: APE and
-# WavPack for our own decoder, and the codecs Media3's FFmpeg decoder (libffmpegJNI) handles.
+# WavPack for our own decoder, the codecs Media3's FFmpeg decoder (libffmpegJNI) handles, and the
+# containers song analysis reads.
 #
 #   scripts/build-ffmpeg.sh <android-ndk-dir> [ffmpeg-source-dir]
 #
@@ -28,12 +29,19 @@ JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
 #  - demuxers ape,wv + decoders ape,wavpack: our APE/WavPack decoder (decoder/ffdec.c)
 #  - the other decoders + swresample: Media3's FFmpeg audio decoder (media3_ffmpeg/), the same
 #    codec list as the Jellyfin build it replaces (Media3's own extractors feed it packets)
+#  - song analysis (decoder/ffdec.c, dsp/song_analysis): the containers of the formats above plus
+#    WAV/AIFF and their PCM decoders, so the next song can be read ahead of playback. Media3 never
+#    uses FFmpeg's demuxers or the PCM decoders, so playback is unchanged. Not Vorbis/Opus: with
+#    those decoders Media3's FFmpeg renderer would take Ogg playback over from MediaCodec.
 MEDIA3_DECODERS=flac,alac,pcm_mulaw,pcm_alaw,mp3,aac,ac3,eac3,dca,mlp,truehd
+ANALYSIS_DEMUXERS=flac,mov,mp3,wav,w64,aiff,aac
+ANALYSIS_DECODERS=pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_f64le,pcm_u8
 COMMON_FLAGS=(
   --disable-everything --disable-programs --disable-doc --disable-network --disable-autodetect
   --disable-avdevice --disable-swscale --disable-avfilter --disable-postproc --disable-symver
   --enable-avformat --enable-avcodec --enable-avutil --enable-swresample
-  --enable-demuxer=ape,wv --enable-decoder=ape,wavpack,$MEDIA3_DECODERS
+  --enable-demuxer=ape,wv,$ANALYSIS_DEMUXERS --enable-decoder=ape,wavpack,$MEDIA3_DECODERS,$ANALYSIS_DECODERS
+  --enable-parser=flac,mpegaudio,aac
   --enable-pic --enable-static --disable-shared
 )
 

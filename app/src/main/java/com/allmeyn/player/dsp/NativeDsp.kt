@@ -33,4 +33,26 @@ object NativeDsp {
 
     /** Interleaved float frames at byte [offset] of a direct [buffer], in place. False if not direct. */
     @JvmStatic external fun process(handle: Long, buffer: ByteBuffer, offset: Int, frames: Int, meters: FloatArray?): Boolean
+
+    /**
+     * The song that just started was analysed (see [SongAnalysis]): the dynamics meter starts from
+     * [opening] (null = unknown) and the limiter holds [limiterDb] from its start (> 0 = unknown).
+     * Right after [newSong] or a new chain, before the song's audio.
+     */
+    @JvmStatic external fun seedSong(handle: Long, opening: FloatArray?, limiterDb: Float)
+
+    // ---- Song analysis (cpp/dsp/song_analysis.h), on a background thread -------------------
+    /** Opens [fd] for analysis: [dsd] DSF/DFF, else through FFmpeg. 0 if unreadable / not 1-2 channels. */
+    @JvmStatic external fun analysisOpen(fd: Int, dsd: Boolean): Long
+    /** [sampleRate, channels]. */
+    @JvmStatic external fun analysisInfo(handle: Long): IntArray
+    /** A tag FFmpeg read (key any case); null for DSD or when missing. */
+    @JvmStatic external fun analysisTag(handle: Long, key: String): String?
+    /** Makes a running [analysisMeasure] / [analysisHold] on another thread give up. */
+    @JvmStatic external fun analysisCancel(handle: Long)
+    /** Pass 1: [seconds, clipsPerSecond, hasOpening, psrDb, meanDb, varDb, micro, macro], or null. */
+    @JvmStatic external fun analysisMeasure(handle: Long, gainDb: Float): FloatArray?
+    /** Pass 2: the limiter's held level (dB) for these settings; > 0 if it failed. */
+    @JvmStatic external fun analysisHold(handle: Long, values: FloatArray, order: IntArray, inputGain: Float, opening: FloatArray?): Float
+    @JvmStatic external fun analysisClose(handle: Long)
 }

@@ -44,6 +44,18 @@ struct AirHint {
  */
 AirHint airHintFor(const SourceInfo& info);
 
+/**
+ * A song's analysis (song_analysis.h), made ahead of playback by the app and handed over with the
+ * song: the dynamics meter starts from its opening, the limiter holds its level from the start,
+ * and De-clipper Auto rebuilds it if it's clipped.
+ */
+struct SongSeed {
+    bool hasOpening = false;
+    dsp::DynamicsMeter::Start opening {};
+    float holdDb = 1;      // > 0 = not measured for these settings / this ReplayGain
+    bool clipped = false;
+};
+
 class DspStage {
 public:
     /** Any thread. */
@@ -54,7 +66,7 @@ public:
     bool running() const { return processes_.load() && hasChain_.load(); }
 
     /** A new stream (the output isn't pulling yet): [pcm] false for DoP / native DSD. */
-    void configure(int sampleRate, int channels, bool pcm, AirHint first);
+    void configure(int sampleRate, int channels, bool pcm, AirHint first, const SongSeed& seed = {});
     void release();
     /**
      * The convolution EQ's filter (null = none): kept for later streams, and built for the current
@@ -63,7 +75,7 @@ public:
     void setConvolution(std::shared_ptr<const dsp::ConvSource> source);
 
     /** Decoder thread: the song starting at stream frame [at] (gapless join). */
-    void sourceAt(int64_t at, AirHint hint);
+    void sourceAt(int64_t at, AirHint hint, const SongSeed& seed = {});
     /** After a seek: fresh filters, and [hint] from the new position on. */
     void restart(AirHint hint);
 
@@ -74,7 +86,8 @@ public:
     bool meters(dsp::Meters& out) const;
 
 private:
-    struct PendingSource { int64_t at; AirHint hint; bool newSong = false; };  // newSong: a gapless join (the limiter lets go)
+    // newSong: a gapless join (the limiter lets go); song: a song starts here (not a seek), with [seed].
+    struct PendingSource { int64_t at; AirHint hint; bool newSong = false; bool song = false; SongSeed seed {}; };
     static constexpr int kMaxPendingSources = 8;
 
     std::mutex chainLock_;  // held by process(); configure/release only when the output isn't pulling (after convLock_)
@@ -94,6 +107,7 @@ private:
     // Output thread only.
     DspSettings settings_;
     uint64_t applied_ = ~0ull;
+    bool songClipped_ = false;  // De-clipper Auto: this song's clips are rebuilt
 
     mutable std::mutex metersLock_;
     dsp::Meters meters_{};
