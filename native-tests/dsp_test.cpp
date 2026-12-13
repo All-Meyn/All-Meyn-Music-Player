@@ -3,6 +3,7 @@
 #include "dsp_chain.h"
 #include "song_analysis.h"
 
+#include <algorithm>
 #include <cmath>
 #include <thread>
 #include <atomic>
