@@ -237,7 +237,8 @@ class CaptureAudioSink(
      */
     private fun seed(a: SongAnalysis, params: DspParams) {
         val gain = when {
-            gains.isEmpty -> a.inputGain  // our decoded formats scale in DecodingDataSource (same tags)
+            // Our decoded formats scale in DecodingDataSource (same tags), never for the bit-perfect driver.
+            gains.isEmpty -> if (bitPerfectOutput()) 1f else a.inputGain
             bitPerfectOutput() -> 1f
             else -> ReplayGain.volumeFor(ReplayGain.pick(gains, ReplayGain.liveMode))
         }

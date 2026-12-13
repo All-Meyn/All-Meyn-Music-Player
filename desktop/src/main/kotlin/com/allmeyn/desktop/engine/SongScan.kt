@@ -36,13 +36,16 @@ object SongScan {
     private val generation = AtomicInteger()
     private val lock = Any()
     private var handle = 0L  // the analysis running (lock)
+    private var running: String? = null  // its song (lock)
 
     /** The songs worth analysing now (the playing one, then the next). Any thread. */
     fun request(paths: List<String>) {
         if (!NativeEngine.isReady) return
-        wanted = paths.distinct()
+        val list = paths.distinct()
+        wanted = list
         val gen = generation.incrementAndGet()
-        synchronized(lock) { if (handle != 0L) NativeEngine.analysisCancel(handle) }
+        // An analysis running for a song still wanted goes on (it's then skipped as done).
+        synchronized(lock) { if (handle != 0L && running !in list) NativeEngine.analysisCancel(handle) }
         executor.execute { if (gen == generation.get()) work(gen) }
     }
 
@@ -92,7 +95,7 @@ object SongScan {
         for (path in wanted) {
             if (gen != generation.get()) return
             try {
-                if (analyse(path, gen)) save()
+                if (analyse(path)) save()
                 seedNow(path)
             } catch (_: Exception) {
             }
@@ -100,7 +103,7 @@ object SongScan {
     }
 
     /** True if something new was learned. */
-    private fun analyse(path: String, gen: Int): Boolean {
+    private fun analyse(path: String): Boolean {
         val p = params.copy(compare = false)
         if (!p.processes) return false
         val f = File(path)
@@ -109,9 +112,9 @@ object SongScan {
         val wantHold = p.limiterOn && !p.convActive  // (the convolution filter isn't part of the analysis)
         val h = NativeEngine.analysisOpen(path)
         if (h == 0L) return false
-        synchronized(lock) { handle = h }
+        synchronized(lock) { handle = h; running = path }
         try {
-            if (gen != generation.get()) return false
+            if (path !in wanted) return false
             val gain = NativeEngine.analysisGain(h)
             var learned = false
             if (a == null || a.inputGain != gain) {
@@ -138,6 +141,7 @@ object SongScan {
         } finally {
             synchronized(lock) {
                 handle = 0L
+                running = null
                 NativeEngine.analysisClose(h)
             }
         }

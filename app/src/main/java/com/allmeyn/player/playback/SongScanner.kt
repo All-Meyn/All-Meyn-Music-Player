@@ -76,12 +76,17 @@ class SongScanner(private val context: Context) {
     private val generation = AtomicInteger()
     private val lock = Any()
     private var handle = 0L  // the analysis running (lock)
+    private var running: String? = null  // its song (lock)
 
-    /** Main thread: the songs worth analysing now, most urgent first. Stops work that's no longer wanted. */
+    /**
+     * Main thread: the songs worth analysing now, most urgent first. An analysis already running
+     * goes on if its song is still wanted (it's then skipped as done), else it stops.
+     */
     fun request(uris: List<String>) {
-        wanted = uris.distinct()
+        val list = uris.distinct()
+        wanted = list
         val gen = generation.incrementAndGet()
-        cancelRunning()
+        synchronized(lock) { if (handle != 0L && running !in list) NativeDsp.analysisCancel(handle) }
         executor.execute { if (gen == generation.get()) work(gen) }
     }
 
@@ -98,7 +103,7 @@ class SongScanner(private val context: Context) {
         for (uri in wanted) {
             if (gen != generation.get()) return
             try {
-                if (analyse(uri, gen)) SongAnalyses.save(context)
+                if (analyse(uri)) SongAnalyses.save(context)
             } catch (e: Exception) {
                 Log.w(TAG, "$uri: ${e.message}")
             }
@@ -106,7 +111,7 @@ class SongScanner(private val context: Context) {
     }
 
     /** True if something new was learned. */
-    private fun analyse(uri: String, gen: Int): Boolean {
+    private fun analyse(uri: String): Boolean {
         val params = DspSettings.live.copy(compare = false)
         if (!params.processes) return false
         val pfd = context.contentResolver.openFileDescriptor(Uri.parse(uri), "r") ?: return false
@@ -119,9 +124,9 @@ class SongScanner(private val context: Context) {
             val dsd = dsdHandle != 0L
             val h = if (dsd) dsdHandle else NativeDsp.analysisOpen(pfd.fd, false)
             if (h == 0L) return false
-            synchronized(lock) { handle = h }
+            synchronized(lock) { handle = h; running = uri }
             try {
-                if (gen != generation.get()) return false
+                if (uri !in wanted) return false
                 val gain = replayGain(h, pfd, uri, dsd)
                 var learned = false
                 if (a == null || a.inputGain != gain) {
@@ -148,6 +153,7 @@ class SongScanner(private val context: Context) {
             } finally {
                 synchronized(lock) {
                     handle = 0L
+                    running = null
                     NativeDsp.analysisClose(h)
                 }
             }
