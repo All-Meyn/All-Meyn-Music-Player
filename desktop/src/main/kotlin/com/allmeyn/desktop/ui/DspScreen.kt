@@ -145,14 +145,22 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                 )
             }
 
-            Section(DECLIPPER_LABEL, on = p.enabled && p.declipOn) {
+            Section(DECLIPPER_LABEL, on = p.enabled && (p.declipOn || p.declipAuto)) {
                 Note(
                     "Rebuilds the tops of clipped peaks (flattened by loud mastering) from the frequencies of the " +
                         "music around them, before anything else processes it. Rebuilt peaks can go over 0 dBFS, so keep " +
                         "the limiter on. Works on hard clipping in lossless files; MP3/AAC smear the clipped tops, so it " +
                         "finds little there.",
                 )
-                if (p.enabled && p.declipOn && meters != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Auto: only songs found clipped", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Switch(checked = p.declipAuto, onCheckedChange = { v -> onChange { it.copy(declipAuto = v) } }, enabled = p.enabled && !p.declipOn)
+                }
+                Note(
+                    "Auto: songs the background analysis found clipped are rebuilt, others pass through " +
+                        "untouched. Songs are analysed ahead of playback (the next one in the queue).",
+                )
+                if (p.enabled && (p.declipOn || p.declipAuto) && meters != null) {
                     val rate = meters?.declipPerSecond ?: 0f
                     Text(
                         if (rate >= 0.5f) "Rebuilding about ${rate.roundToInt()} clipped peaks per second" else "No clipping found right now",

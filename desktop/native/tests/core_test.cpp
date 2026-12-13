@@ -679,6 +679,38 @@ static void testDsp() {
     for (float v : busy) finite &= std::isfinite(v) && std::fabs(v) < 4.0f;
     check(finite, "dsp: full chain on music stays finite while settings change");
     player.close();
+
+    // Song analysis: a song's seed set before it opens reaches the chain (the limiter holds its level
+    // from the first buffer); another song gets none; a seed measured with another gain has no level.
+    DspSettings lim;
+    lim.enabled = true;
+    lim.params.preGainDb = -1;  // processing (the limiter alone doesn't count)
+    lim.params.limiterOn = true;
+    player.setDsp(lim);
+    SongSeed seed;
+    seed.holdDb = -2.5f;
+    player.setSongSeed(asset("clip24.flac"), seed, 1.0f);
+    float seededDb = 0, otherDb = 0;
+    check(player.open(asset("clip24.flac"), err), "analysis: opens the analysed song " + err);
+    player.play();
+    pullFrames(4096);
+    dsp::Meters sm {};
+    if (player.dspMeters(sm)) seededDb = sm.limiterDb;
+    check(std::fabs(seededDb + 2.5f) < 0.05f, "analysis: the limiter holds the analysed level from the start (dB)", seededDb);
+    player.close();
+    check(player.open(asset("clip16.flac"), err), "analysis: opens a song without analysis " + err);
+    player.play();
+    pullFrames(4096);
+    if (player.dspMeters(sm)) otherDb = sm.limiterDb;
+    check(otherDb > -0.01f, "analysis: ...and a song without one starts unlimited (dB)", otherDb);
+    player.close();
+    player.setSongSeed(asset("clip24.flac"), seed, 0.5f);  // measured with another ReplayGain
+    check(player.open(asset("clip24.flac"), err), "analysis: reopens the analysed song " + err);
+    player.play();
+    pullFrames(4096);
+    if (player.dspMeters(sm)) otherDb = sm.limiterDb;
+    check(otherDb > -0.01f, "analysis: ...a level measured with another ReplayGain isn't used (dB)", otherDb);
+    player.close();
     player.setDsp(DspSettings{});
 }
 

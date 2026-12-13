@@ -172,7 +172,7 @@ float Declipper::process(int ch, float x) {
             else runLen[ch] = maxRun + 1;  // too long: left alone when it ends
         } else {
             const int rl = runLen[ch];
-            if (rl >= 3 && rl <= maxRun && runStart[ch] >= window) {
+            if (repair && rl >= 3 && rl <= maxRun && runStart[ch] >= window) {
                 const signed char sign = input(ch, runStart[ch]) > 0 ? 1 : -1;
                 for (long k = runStart[ch]; k < runStart[ch] + rl; k++) flag(ch, k) = sign;
                 if (runs[ch].size() < runs[ch].capacity()) runs[ch].push_back({runStart[ch], rl});
@@ -345,6 +345,7 @@ void TruePeakLimiter::reset(bool keepHold) {
     if (!keepHold) {
         released = 1;
         recovering = false;
+        recoverTo = 1;
     }
     std::fill(ramp.begin(), ramp.end(), released);
     rampSum = (double) released * window;
@@ -352,6 +353,13 @@ void TruePeakLimiter::reset(bool keepHold) {
     head = tail = 0;
     pos = 0;
     lastInterval = 0;
+}
+
+void TruePeakLimiter::seedHold(float gain) {
+    gain = std::clamp(gain, 1e-3f, 1.0f);
+    recoverTo = gain;
+    recovering = released < gain;
+    released = std::min(released, gain);  // (the box ramp takes it down within the look-ahead)
 }
 
 float TruePeakLimiter::process(float x[kMaxChannels]) {
@@ -391,7 +399,7 @@ float TruePeakLimiter::process(float x[kMaxChannels]) {
     // rises back to exactly 1 at 60 dB/s.
     if (recovering) {
         released *= recoverC;
-        if (released >= 1.0f) { released = 1.0f; recovering = false; }
+        if (released >= recoverTo) { released = recoverTo; recovering = false; }
     }
     released = std::min(h, released);
     // Ramped in over the window (box average), so the held gain is reached when its peak comes out.
@@ -443,6 +451,22 @@ void DynamicsMeter::reset() {
     tick = heard = 0;
     microAmount = macroAmount = 1;  // full restoring until the song says otherwise
     warm = 0;                       // ...faded in over the first seconds of music
+}
+
+void DynamicsMeter::start(const Start& s) {
+    psrDb = s.psrDb;
+    meanDb = s.meanDb;
+    varDb = std::max(0.0f, s.varDb);
+    microAmount = clampf(s.micro, 0.0f, 1.0f);
+    macroAmount = clampf(s.macro, 0.0f, 1.0f);
+    heard = (long) std::lround(1.0f / spreadC);  // as if it had heard the whole spread window
+    rmsMs = shortMs = std::pow(10.0f, meanDb / 10.0f);
+    peak = std::sqrt(rmsMs) * std::pow(10.0f, psrDb / 20.0f);
+    tick = 0;
+    // Still faded in over the first 8 s, now towards the right amount: without the fade a song's
+    // first hits were lifted up to +2 dB (measured on the user's songs: Impact on the first
+    // attacks), which is what made quiet intros too loud.
+    warm = 0;
 }
 
 void DynamicsMeter::frame(const float* x, int channels) {
@@ -756,6 +780,14 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     reset();
 }
 
+void Chain::seedSong(const DynamicsMeter::Start* opening, float limiterDb) {
+    if (opening) dynMeter.start(*opening);
+    if (limiterDb <= 0) {  // handed over once the limiter runs (a fresh limiter starts with a reset)
+        limiterSeed = dbToGain(limiterDb);
+        limiterSeedPending = true;
+    }
+}
+
 void Chain::reset() {
     compSplit.reset();
     impSplit.reset();
@@ -919,6 +951,7 @@ void Chain::setParams(const Params& p) {
     declipMix.set(p.declipOn ? 1.0f : 0.0f, snapNow);
     limiterMix.set(p.limiterOn ? 1.0f : 0.0f, snapNow);
     compareMix.set(p.compare ? 1.0f : 0.0f, snapNow);
+    declip.setRepair(p.declipRepair);
     if (p.impactReleaseMs != lastReleaseMs) {
         lastReleaseMs = p.impactReleaseMs;
         for (auto& t : trans) t.releaseC = onePole(0.001 * clampf(p.impactReleaseMs, 1.0f, 10000.0f) * t.releaseScale, sr);
@@ -1187,6 +1220,7 @@ void Chain::process(float* data, int frames) {
     else if (declipFresh) { declip.reset(); declipFresh = false; }
     if (!limiterRuns) limiterFresh = true;
     else if (limiterFresh) { limiter.reset(); limiterFresh = false; }
+    if (limiterRuns && limiterSeedPending) { limiter.seedHold(limiterSeed); limiterSeedPending = false; }
     const float matchGain = dbToGain(compareDb);  // (per call: it moves over seconds)
     for (int i = 0; i < frames; i++) {
         float* f = data + (long) i * chans;

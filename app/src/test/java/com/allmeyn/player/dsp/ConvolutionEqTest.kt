@@ -116,7 +116,7 @@ class ConvolutionEqTest {
             assertTrue(File(dir, p.conv.irFile).isFile)
             val ir = ConvolutionFiles.load(p.conv.irFile)!!
             assertEquals(2, ir.channels.size)
-            assertEquals(1f, p.toNativeValues().let { it[it.size - 4] })  // the convolution switch (then the De-clipper's, Pre-gain, compare)
+            assertEquals(1f, p.toNativeValues().let { it[it.size - 5] })  // the convolution switch (then the De-clipper's, Pre-gain, compare, rebuilding)
 
             // Each import keeps its own copy (another output may use the first); prune drops the unused.
             val r2 = importEqFile(wav(48000, 1, 16, 1, listOf(1.0)), "Other.wav", fromConvolution = true)

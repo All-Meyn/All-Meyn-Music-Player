@@ -26,6 +26,11 @@ data class DspParams(
     val preGainDb: Float = -8f,
     /** De-clipper: rebuilds hard-clipped peaks, right after Pre-gain. */
     val declipOn: Boolean = false,
+    /**
+     * De-clipper Auto: rebuilds clips only in songs the song analysis found clipped (the stage runs,
+     * with its ~12 ms delay, for every song; [declipOn] on rebuilds in every song).
+     */
+    val declipAuto: Boolean = false,
     val companderOn: Boolean = true,
     val expansionPercent: Float = 50f,   // -50..+50
     val transitionDb: Float = 0f,        // -12..+12: pivot, dB from each band's own average level in the song
@@ -97,10 +102,11 @@ data class DspParams(
     }
 
     /** What Settings → Sound lists as on: the De-clipper, then the processors, in chain order. */
-    val stagesOn: List<String> get() = listOfNotNull(if (declipOn) DECLIPPER_LABEL else null) + processorsOn.map { it.label }
+    val stagesOn: List<String> get() =
+        listOfNotNull(if (declipOn) DECLIPPER_LABEL else if (declipAuto) "$DECLIPPER_LABEL (Auto)" else null) + processorsOn.map { it.label }
 
     /** The Restoration Engine changes the audio (on, with Pre-gain, the De-clipper, a processor or a volume change). */
-    val restorationActive: Boolean get() = enabled && (preGainDb != 0f || declipOn || companderOn || bassOn || impactOn || vocalOn || volumeDb != 0f)
+    val restorationActive: Boolean get() = enabled && (preGainDb != 0f || declipOn || declipAuto || companderOn || bassOn || impactOn || vocalOn || volumeDb != 0f)
 
     /** Whether the chain changes the audio at all: the Restoration Engine or either EQ. */
     val processes: Boolean get() = restorationActive || eqActive || convActive
@@ -115,8 +121,9 @@ data class DspParams(
      * The layout NativeDsp.setParams expects. The Restoration Engine's switch is applied here (the
      * De-clipper, its processors and Volume go as off while it is), so the engines need no master
      * switch. The limiter goes as set: it guards the EQs too (the chain only runs when [processes]).
+     * [songClipped]: the song analysis found the current song clipped (De-clipper Auto rebuilds it).
      */
-    fun toNativeValues() = floatArrayOf(
+    fun toNativeValues(songClipped: Boolean = false) = floatArrayOf(
         if (enabled && companderOn) 1f else 0f, expansionPercent, transitionDb, hfTransitionDb,
         if (enabled && bassOn) 1f else 0f, bassPercent, bassTransitionDb,
         if (enabled && impactOn) 1f else 0f, impactPercent, impactReleaseMs,
@@ -127,10 +134,11 @@ data class DspParams(
         *eq.bands.flatMap { listOf(it.type.id.toFloat(), it.freqHz, it.gainDb, it.q) }.toFloatArray(),
         // then: convolution on (the filter itself goes separately: NativeDsp.setConvolution)
         if (convActive) 1f else 0f,
-        // then: the De-clipper, Pre-gain, hold-to-compare
-        if (enabled && declipOn) 1f else 0f,
+        // then: the De-clipper (on, or Auto), Pre-gain, hold-to-compare, whether the De-clipper rebuilds
+        if (enabled && (declipOn || declipAuto)) 1f else 0f,
         if (enabled) preGainDb else 0f,
         if (enabled && compare) 1f else 0f,
+        if (declipOn || songClipped) 1f else 0f,
     )
 
     fun toNativeOrder() = order.map { it.id }.toIntArray()

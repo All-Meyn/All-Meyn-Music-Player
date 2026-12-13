@@ -92,6 +92,25 @@ object NativeEngine {
     /** 0 idle, 1 playing, 2 paused, 3 ended, 4 error. */
     @JvmStatic external fun playerState(): Int
     @JvmStatic external fun playerError(): String
+    /**
+     * [path]'s analysis (SongAnalysis), used when that song opens or joins gaplessly: the meter's
+     * [opening] (null = unknown), the limiter level for the current settings ([holdDb] > 0 = none),
+     * De-clipper Auto ([clipped]), and the ReplayGain it was measured with ([inputGain], linear).
+     */
+    @JvmStatic external fun playerSetSongSeed(path: String, opening: FloatArray?, holdDb: Float, clipped: Boolean, inputGain: Float)
+
+    // ---- song analysis (as on Android: cpp/dsp/song_analysis.h), on a background thread ----
+    /** Opens a song for analysis; 0 if unreadable or not 1-2 channels. */
+    @JvmStatic external fun analysisOpen(path: String): Long
+    /** The linear ReplayGain the player applies to this song now. */
+    @JvmStatic external fun analysisGain(handle: Long): Float
+    /** Makes a running [analysisMeasure] / [analysisHold] on another thread give up. */
+    @JvmStatic external fun analysisCancel(handle: Long)
+    /** Pass 1: [seconds, clipsPerSecond, hasOpening, psrDb, meanDb, varDb, micro, macro], or null. */
+    @JvmStatic external fun analysisMeasure(handle: Long, gainDb: Float): FloatArray?
+    /** Pass 2: the limiter's held level (dB) for these settings; > 0 if it failed. */
+    @JvmStatic external fun analysisHold(handle: Long, values: FloatArray, order: IntArray, inputGain: Float, opening: FloatArray?): Float
+    @JvmStatic external fun analysisClose(handle: Long)
 
     // ---- library ----
     /**
