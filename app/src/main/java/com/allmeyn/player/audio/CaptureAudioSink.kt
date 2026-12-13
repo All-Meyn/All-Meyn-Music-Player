@@ -183,7 +183,7 @@ class CaptureAudioSink(
             songClipped = clipped
         }
         // Auto settings per song: the analysed song's own Dynamics, Impact, Presence, Detail and Air.
-        val auto = songAnalysis?.takeIf { params.autoPerSong }?.let { AutoProfile.apply(params, it) }
+        val auto = songAnalysis?.takeIf { params.autoPerSong && it.effectsAt(params) != null }?.let { AutoProfile.apply(params, it) }
         val effective = auto ?: params
         if (paramsVersion != DspSettings.version) {
             paramsVersion = DspSettings.version
