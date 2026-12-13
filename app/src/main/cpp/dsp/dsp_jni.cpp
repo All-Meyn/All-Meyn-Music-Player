@@ -261,11 +261,11 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisMeas
 /**
  * Pass 2: plays the song through the chain with these settings (values / order as setParams), the
  * linear [inputGain] the player applies before the chain (ReplayGain) and [opening] (null =
- * unknown): [limiterDb, hiDb, subDb, presenceDb, topDb, lraDb, restore] (see SongEffects), or null
- * if it failed or was cancelled.
+ * unknown), from [fromSeconds] for [seconds] (0: the whole song): [limiterDb, hiDb, subDb,
+ * presenceDb, topDb, lraDb, restore] (see SongEffects), or null if it failed or was cancelled.
  */
 JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisPlay(JNIEnv* env, jclass, jlong h, jfloatArray values, jintArray order,
-                                                                                jfloat inputGain, jfloatArray opening) {
+                                                                                jfloat inputGain, jfloatArray opening, jfloat fromSeconds, jfloat seconds) {
     Analysis* a = analysisOf(h);
     Params p;
     if (!paramsFrom(env, values, order, p)) return nullptr;
@@ -276,7 +276,7 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisPlay
         env->GetFloatArrayRegion(opening, 0, 5, o);
         s = {o[0], o[1], o[2], o[3], o[4]};
     }
-    const auto e = allmeyn::dsp::playThrough(*a, a->d->info.sample_rate, a->d->info.channels, p, inputGain, known ? &s : nullptr, &a->stop);
+    const auto e = allmeyn::dsp::playThrough(*a, a->d->info.sample_rate, a->d->info.channels, p, inputGain, known ? &s : nullptr, &a->stop, fromSeconds, seconds);
     if (!e.ok) return nullptr;
     const jfloat v[7] = {e.holdDb, e.hiDb, e.subDb, e.presenceDb, e.topDb, e.lraDb, e.restore};
     jfloatArray out = env->NewFloatArray(7);

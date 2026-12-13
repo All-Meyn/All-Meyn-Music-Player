@@ -6,8 +6,8 @@ import com.allmeyn.player.audio.AllMeynRenderersFactory
 import com.allmeyn.player.library.MusicLibrary
 import com.allmeyn.player.library.PlaylistStore
 import com.allmeyn.player.dsp.DspSettings
-import com.allmeyn.player.dsp.SongAnalysis
 import com.allmeyn.player.playback.LibraryAnalysis
+import com.allmeyn.player.playback.SongAnalyses
 import com.allmeyn.player.playback.OutputMonitor
 import com.allmeyn.player.playback.ReplayGain
 import com.allmeyn.player.plugin.LevelMeterPlugin
@@ -46,12 +46,10 @@ class AllMeynApp : Application() {
         PluginHost.register(levelMeter)
         // Re-enable the USB driver now if it was left on and the DAC is already plugged in.
         usbDriver.maybeAutoEnable(UsbAudioDriver.ATTACH_SETTLE_MS)
-        // Auto settings per song: the whole library is analysed while charging, again after the
-        // Restoration Engine's sound changes (its measurements belong to the settings).
+        // Auto settings per song: the saved analyses are read now (each song's settings are there
+        // from its first buffer), and the rest of the library is analysed while charging.
+        Thread({ SongAnalyses.load(this) }, "SongAnalyses").apply { isDaemon = true }.start()
         LibraryAnalysis.schedule(this)
-        DspSettings.addListener { old, new ->
-            if (new.autoPerSong && SongAnalysis.settingsKey(old, false) != SongAnalysis.settingsKey(new, false)) LibraryAnalysis.schedule(this)
-        }
         // PluginHost.register(YourPlugin())
     }
 }

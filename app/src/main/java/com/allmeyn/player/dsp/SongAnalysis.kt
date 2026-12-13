@@ -14,8 +14,10 @@ import kotlin.math.roundToInt
  * - [holdDb]: the level the true-peak limiter ends up holding over the whole song, for the settings
  *   and input gain summed up in [holdKey], so it can hold that from the start instead of stepping
  *   down mid-song (> 0 = not measured).
- * - [effects]: what the chain did to the song at the settings summed up in [effectsKey] (see
- *   [EFFECTS_SIZE]); [AutoProfile] corrects for them.
+ * - [effects]: what the chain does to the song at fixed reference settings ([AutoProfile.REFERENCE],
+ *   on a 40 s section; see [EFFECTS_SIZE]); [AutoProfile] corrects the sliders for them. Measured
+ *   once per song: they don't depend on the sliders, the EQs, Volume or the output.
+ *   [effectsKey] = [EFFECTS_VERSION] they were measured with.
  * [size] / [modified] tell when the file changed. Pure: shared with the Windows app, unit-tested.
  */
 data class SongAnalysis(
@@ -38,8 +40,8 @@ data class SongAnalysis(
     fun holdFor(values: FloatArray, order: IntArray, gain: Float): Float? =
         if (hasHold && holdKey == holdKey(values, order, gain)) holdDb else null
 
-    /** The measured effects, if they were measured at [base] (the slider settings). */
-    fun effectsAt(base: DspParams): FloatArray? = effects?.takeIf { effectsKey == settingsKey(base, clipped) }
+    /** The measured effects, if measured the current way. */
+    val currentEffects: FloatArray? get() = effects?.takeIf { effectsKey == EFFECTS_VERSION && it.size == EFFECTS_SIZE }
 
     fun toLine(key: String): String = listOf(
         key, size, modified, seconds, clipsPerSecond,
@@ -66,11 +68,14 @@ data class SongAnalysis(
         const val EFFECTS_SIZE = 6
         const val E_HI = 0; const val E_SUB = 1; const val E_PRESENCE = 2; const val E_TOP = 3; const val E_LRA = 4; const val E_RESTORE = 5
 
-        /** Sums up the slider settings the effects were measured at (as the chain gets them for this song). */
-        fun settingsKey(base: DspParams, clipped: Boolean): Int {
-            val p = base.copy(compare = false)
-            return p.toNativeValues(clipped).contentHashCode() * 31 + p.toNativeOrder().contentHashCode()
-        }
+        /**
+         * How the effects are measured (reference settings, section): 2 = AutoProfile.REFERENCE on 40 s
+         * from 25 % (whole song under 60 s). Older analyses (1 = at the sliders) are measured again.
+         */
+        const val EFFECTS_VERSION = 2
+        /** The section the effects are measured on: from this share of the song, this long (s). */
+        const val SECTION_FROM = 0.25f
+        const val SECTION_SECONDS = 40f
 
         /** Sums up what the limiter level depends on: the chain's values and order, and the gain before it. */
         fun holdKey(values: FloatArray, order: IntArray, gain: Float): Int =
@@ -105,7 +110,7 @@ data class SongAnalysis(
 
 /**
  * Auto settings per song: the sliders' Dynamics, Impact, Presence and Air corrected for what the
- * engine measurably does to the song at those settings (SongAnalysis.effects). Tuned on the user's
+ * engine measurably does to the song (SongAnalysis.effects, at [REFERENCE]). Tuned on the user's
  * songs (sweep of every setting per song, scored: more loudness range and punch; tone change over
  * 0.6 dB, cymbal emphasis over 1 dB, lost bass, limiting past -1 dB and width change cost): defaults
  * scored -0.44 in total, these rules +9.10, each song's own best +12.45; no song over 0.47 dB of
@@ -115,9 +120,15 @@ object AutoProfile {
     /** Cymbal emphasis the rules aim for (dB). */
     const val TARGET_HI_DB = 0.8f
 
-    /** [base] with [a]'s own Dynamics, Impact, Presence and Air; [base] itself until effects at [base] are measured. */
+    /**
+     * The settings a song's effects are measured at, once: the engine's defaults (what the rules
+     * were tuned at), without the EQs and Volume, so a song's measurement never goes out of date.
+     */
+    val REFERENCE = DspParams(enabled = true, eqOn = false, convOn = false, volumeDb = 0f, limiterOn = true, autoPerSong = false)
+
+    /** [base] with [a]'s own Dynamics, Impact, Presence and Air; [base] itself until the song's effects are measured. */
     fun apply(base: DspParams, a: SongAnalysis): DspParams {
-        val e = a.effectsAt(base) ?: return base
+        val e = a.currentEffects ?: return base
         return base.copy(
             expansionPercent = dynamics(base.expansionPercent, e),
             impactPercent = impact(base.impactPercent, e),
@@ -159,11 +170,12 @@ object AutoProfile {
 }
 
 /**
- * Brings one song's analysis up to date for [params] (both apps' scanners): pass 1 ([measure], with
- * the gain in dB the meter sees) when the file or its ReplayGain [gain] changed; with Auto settings
- * per song, the effects at the slider settings ([play]: pass 2 through the chain, NativeDsp layout);
- * then the limiter level for the settings the song will play with. Returns the new analysis, or
- * null if nothing new was learned (also when cancelled: [measure] / [play] return null).
+ * Brings one song's analysis up to date (both apps' scanners): pass 1 ([measure], with the gain in
+ * dB the meter sees) when the file or its ReplayGain [gain] changed; the effects at
+ * [AutoProfile.REFERENCE] on a section ([play] with from / length in seconds), once; and with
+ * [wantHold] (the playing and next songs), the limiter level over the whole song for the settings
+ * it will play with. Returns the new analysis, or null if nothing new was learned (also when
+ * cancelled: [measure] / [play] return null).
  */
 fun analyseSong(
     old: SongAnalysis?,
@@ -171,8 +183,9 @@ fun analyseSong(
     modified: Long,
     gain: Float,
     params: DspParams,
+    wantHold: Boolean,
     measure: (gainDb: Float) -> FloatArray?,
-    play: (values: FloatArray, order: IntArray, opening: FloatArray?) -> FloatArray?,
+    play: (values: FloatArray, order: IntArray, opening: FloatArray?, fromSeconds: Float, seconds: Float) -> FloatArray?,
 ): SongAnalysis? {
     val base = params.copy(compare = false)
     if (!base.processes) return null
@@ -183,19 +196,23 @@ fun analyseSong(
         a = SongAnalysis.fromMeasure(size, modified, m, gain)
         learned = true
     }
-    var baseHold: Float? = null
-    if (base.autoPerSong && a.effectsAt(base) == null) {
-        val r = play(base.toNativeValues(a.clipped), base.toNativeOrder(), a.opening) ?: return if (learned) a else null
-        a = a.copy(effectsKey = SongAnalysis.settingsKey(base, a.clipped), effects = r.copyOfRange(1, 1 + SongAnalysis.EFFECTS_SIZE))
-        baseHold = r[0]
+    if (base.autoPerSong && a.currentEffects == null) {
+        val ref = AutoProfile.REFERENCE
+        val section = a.seconds >= 60f
+        // Started fresh (as tuned): the section's own dynamics, not the song's intro.
+        val r = play(
+            ref.toNativeValues(a.clipped), ref.toNativeOrder(), null,
+            if (section) a.seconds * SongAnalysis.SECTION_FROM else 0f, if (section) SongAnalysis.SECTION_SECONDS else 0f,
+        ) ?: return if (learned) a else null
+        a = a.copy(effectsKey = SongAnalysis.EFFECTS_VERSION, effects = r.copyOfRange(1, 1 + SongAnalysis.EFFECTS_SIZE))
         learned = true
     }
-    if (base.limiterOn && !base.convActive) {  // (the convolution filter isn't part of the analysis)
+    if (wantHold && base.limiterOn && !base.convActive) {  // (the convolution filter isn't part of the analysis)
         val played = if (base.autoPerSong) AutoProfile.apply(base, a) else base
         val values = played.toNativeValues(a.clipped)
         val order = played.toNativeOrder()
         if (a.holdFor(values, order, gain) == null) {
-            val hold = if (played == base && baseHold != null) baseHold else play(values, order, a.opening)?.get(0)
+            val hold = play(values, order, a.opening, 0f, 0f)?.get(0)
             if (hold != null && hold <= 0f) {
                 a = a.copy(holdKey = SongAnalysis.holdKey(values, order, gain), holdDb = hold)
                 learned = true

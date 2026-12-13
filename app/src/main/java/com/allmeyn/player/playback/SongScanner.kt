@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object SongAnalyses {
     private const val FILE = "song-analysis.tsv"
-    private const val MAX = 4000  // ~150 bytes each
+    private const val MAX = 20000  // ~150 bytes each (3 MB)
     private val map = object : LinkedHashMap<String, SongAnalysis>(64, 0.75f, true) {  // least recently used first
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SongAnalysis>?) = size > MAX
     }
@@ -32,6 +32,7 @@ object SongAnalyses {
     fun put(uri: String, a: SongAnalysis) = synchronized(map) { map[uri] = a }
 
     /** Reads the file once (background thread). */
+    @Synchronized
     fun load(context: Context) {
         if (loaded) return
         val read = try {
@@ -47,6 +48,9 @@ object SongAnalyses {
     /** Writes the file (background threads): to a temporary file, then renamed over it. */
     @Synchronized
     fun save(context: Context) {
+        // Never before it was read: that wrote only the songs learned since the app started over
+        // everything remembered (settings "lost" after leaving the app).
+        load(context)
         val lines = synchronized(map) { map.entries.map { (k, v) -> v.toLine(k) } }
         try {
             val tmp = File(context.filesDir, "$FILE.tmp")
@@ -64,8 +68,7 @@ object SongAnalyses {
  * Analyses songs ahead of playback on one low-priority background thread (see [SongAnalysis]):
  * the song playing (remembered for next time) and the next one in the queue, while the
  * Restoration Engine or an EQ processes audio. A song is read again when its file or the
- * ReplayGain applied to it changes; only the limiter pass when the settings change.
- * About 10-20 % of a song's length on a phone core (both passes).
+ * ReplayGain applied to it changes; only the limiter level when the settings change.
  */
 @UnstableApi
 class SongScanner(private val context: Context) {
@@ -102,7 +105,7 @@ class SongScanner(private val context: Context) {
      * something new was learned (saved by the caller). Stopped from another thread with [cancel].
      */
     fun analyseNow(uri: String, wanted: () -> Boolean): Boolean = try {
-        analyse(uri, wanted)
+        analyse(uri, wantHold = false, stillWanted = wanted)  // (the limiter level: when it's next to play)
     } catch (e: Exception) {
         Log.w(TAG, "$uri: ${e.message}")
         false
@@ -118,7 +121,7 @@ class SongScanner(private val context: Context) {
         for (uri in wanted) {
             if (gen != generation.get()) return
             try {
-                if (analyse(uri) { uri in wanted }) SongAnalyses.save(context)
+                if (analyse(uri, wantHold = true) { uri in wanted }) SongAnalyses.save(context)
             } catch (e: Exception) {
                 Log.w(TAG, "$uri: ${e.message}")
             }
@@ -126,7 +129,7 @@ class SongScanner(private val context: Context) {
     }
 
     /** True if something new was learned. */
-    private fun analyse(uri: String, stillWanted: () -> Boolean): Boolean {
+    private fun analyse(uri: String, wantHold: Boolean, stillWanted: () -> Boolean): Boolean {
         val params = DspSettings.live
         if (!params.processes) return false
         val pfd = context.contentResolver.openFileDescriptor(Uri.parse(uri), "r") ?: return false
@@ -142,9 +145,9 @@ class SongScanner(private val context: Context) {
                 if (!stillWanted()) return false
                 val gain = replayGain(h, pfd, uri, dsd)
                 val a = analyseSong(
-                    SongAnalyses.get(uri), st.st_size, st.st_mtime, gain, params,
+                    SongAnalyses.get(uri), st.st_size, st.st_mtime, gain, params, wantHold,
                     measure = { NativeDsp.analysisMeasure(h, it) },
-                    play = { values, order, opening -> NativeDsp.analysisPlay(h, values, order, gain, opening) },
+                    play = { values, order, opening, from, seconds -> NativeDsp.analysisPlay(h, values, order, gain, opening, from, seconds) },
                 ) ?: return false
                 SongAnalyses.put(uri, a)
                 return true

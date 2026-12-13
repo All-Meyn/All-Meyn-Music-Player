@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object SongScan {
     private val file = File(DesktopLibrary.defaultDataDir(), "song-analysis.tsv")
-    private const val MAX = 4000
+    private const val MAX = 20000  // ~150 bytes each
     private val map = object : LinkedHashMap<String, SongAnalysis>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SongAnalysis>?) = size > MAX
     }
@@ -80,7 +80,7 @@ object SongScan {
         val base = params.copy(compare = false)
         val played = if (base.autoPerSong) AutoProfile.apply(base, a) else base  // as the song will play
         val hold = a.holdFor(played.toNativeValues(a.clipped), played.toNativeOrder(), a.inputGain)
-        val auto = AutoProfile.apply(base, a).takeIf { a.effectsAt(base) != null }
+        val auto = AutoProfile.apply(base, a).takeIf { a.currentEffects != null }
             ?.let { floatArrayOf(it.expansionPercent, it.impactPercent, it.presencePercent, it.airPercent) }
         NativeEngine.playerSetSongSeed(path, a.opening, if (hold != null) hold - HOLD_MARGIN_DB else 1f, a.clipped, a.inputGain, auto)
     }
@@ -90,9 +90,10 @@ object SongScan {
         val base = params.copy(compare = false)
         if (!base.autoPerSong) return null
         val a = synchronized(map) { map[path] } ?: return null
-        return if (a.effectsAt(base) != null) AutoProfile.apply(base, a) else null
+        return if (a.currentEffects != null) AutoProfile.apply(base, a) else null
     }
 
+    @Synchronized
     private fun load() {
         if (loaded) return
         val read = try {
@@ -104,7 +105,9 @@ object SongScan {
         loaded = true
     }
 
+    @Synchronized
     private fun save() {
+        load()  // (never over the file before it was read)
         val lines = synchronized(map) { map.entries.map { (k, v) -> v.toLine(k) } }
         try {
             file.parentFile?.mkdirs()
@@ -120,7 +123,7 @@ object SongScan {
         for (path in wanted) {
             if (gen != generation.get()) return
             try {
-                if (analyse(path)) save()
+                if (analyse(path, wantHold = true)) save()
                 seedNow(path)
             } catch (_: Exception) {
             }
@@ -129,7 +132,7 @@ object SongScan {
         for ((i, path) in all.withIndex()) {
             if (gen != generation.get()) return  // a new song or new settings: those first, then the library again
             try {
-                if (analyse(path)) save()
+                if (analyse(path, wantHold = false)) save()  // (the limiter level: when it's next to play)
             } catch (_: Exception) {
             }
             progress = i + 1 to all.size
@@ -137,7 +140,7 @@ object SongScan {
     }
 
     /** True if something new was learned. */
-    private fun analyse(path: String): Boolean {
+    private fun analyse(path: String, wantHold: Boolean): Boolean {
         val p = params
         if (!p.processes) return false
         val f = File(path)
@@ -149,9 +152,9 @@ object SongScan {
             if (path !in wanted && path !in library) return false
             val gain = NativeEngine.analysisGain(h)
             val a = analyseSong(
-                synchronized(map) { map[path] }, f.length(), f.lastModified(), gain, p,
+                synchronized(map) { map[path] }, f.length(), f.lastModified(), gain, p, wantHold,
                 measure = { NativeEngine.analysisMeasure(h, it) },
-                play = { values, order, opening -> NativeEngine.analysisPlay(h, values, order, gain, opening) },
+                play = { values, order, opening, from, seconds -> NativeEngine.analysisPlay(h, values, order, gain, opening, from, seconds) },
             ) ?: return false
             synchronized(map) { map[path] = a }
             return true

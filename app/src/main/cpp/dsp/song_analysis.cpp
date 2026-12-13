@@ -135,6 +135,7 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
     meter.setup(sampleRate);
     Declipper declip;
     declip.setup(sampleRate, channels);
+    declip.setRepair(false);  // only counted: rebuilding each clip (a sparse solve) is the slow part
     std::vector<float> buf((size_t) kBlock * channels);
     long frames = 0, clips = 0;
     for (;;) {
@@ -159,7 +160,7 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
             }
         }
         frames += n;
-        clips += declip.takeRepaired();
+        clips += declip.takeDetected();
     }
     // A short song: what it heard, if it heard a few seconds of music.
     if (!m.hasOpening && meter.readings() >= 30) {
@@ -173,9 +174,13 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
 }
 
 SongEffects playThrough(SongReader& reader, double sampleRate, int channels, const Params& p,
-                        float inputGain, const DynamicsMeter::Start* opening, const volatile bool* stop) {
+                        float inputGain, const DynamicsMeter::Start* opening, const volatile bool* stop,
+                        double fromSeconds, double seconds) {
     SongEffects e;
     if (channels < 1 || channels > kMaxChannels || sampleRate <= 0 || !reader.rewind()) return e;
+    // A section only: decoded up to its start (cheap) and played from there.
+    const long from = std::lround(std::max(0.0, fromSeconds) * sampleRate);
+    const long last = seconds > 0 ? from + std::lround(seconds * sampleRate) : -1;
     Chain chain(sampleRate, channels);
     Params q = p;
     q.limiterOn = true;
@@ -186,13 +191,22 @@ SongEffects playThrough(SongReader& reader, double sampleRate, int channels, con
     in.setup(sampleRate);
     out.setup(sampleRate);
     std::vector<float> buf((size_t) kBlock * channels), orig((size_t) kBlock * channels);
+    for (long skipped = 0; skipped < from;) {
+        if (stop && *stop) return e;
+        const int n = reader.read(buf.data(), (int) std::min<long>(kBlock, from - skipped));
+        if (n < 0) return e;
+        if (n == 0) break;
+        skipped += n;
+    }
     const long skip = std::lround(kSkipSeconds * sampleRate);
     float deepest = 0;
     double restoreSum = 0;
     long frames = 0, blocks = 0;
     for (;;) {
         if (stop && *stop) return e;
-        const int n = reader.read(buf.data(), kBlock);
+        const int want = last >= 0 ? (int) std::min<long>(kBlock, last - from - frames) : kBlock;
+        if (want <= 0) break;
+        const int n = reader.read(buf.data(), want);
         if (n < 0) return e;
         if (n == 0) break;
         if (inputGain != 1.0f) for (size_t i = 0; i < (size_t) n * channels; i++) buf[i] *= inputGain;

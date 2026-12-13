@@ -7,7 +7,7 @@
 //     chain starts the song from it, so restoring heads for the right amount from the first second
 //     (still faded in over 8 s) and then follows the song as before. (Not one value for the whole song: a quiet, sparse intro
 //     must stay lightly restored even when the rest of the song is squashed.)
-//   - Clips: the De-clipper's own detection over the whole song, rebuilt clips per second per channel.
+//   - Clips: the De-clipper's own detection over the whole song (counted, not rebuilt), per second per channel.
 // Pass 2 (playThrough): plays the whole song through a chain with the given settings, started from
 //   the opening, and returns the level the true-peak limiter ends up holding and what the chain did
 //   to the song (cymbal emphasis, tone change, loudness range change): the app's per-song auto
@@ -61,11 +61,13 @@ struct SongEffects {
 
 /**
  * Pass 2: plays the song through a chain with [p] (the limiter on), [inputGain] (linear; ReplayGain,
- * applied before the chain as the players do), started from [opening] (may be null).
+ * applied before the chain as the players do), started from [opening] (may be null). Only the
+ * section from [fromSeconds] lasting [seconds] (<= 0: to the end) if given: the effects of a 40 s
+ * section are what the auto settings were tuned on; the limiter level needs the whole song.
  */
 SongEffects playThrough(SongReader& reader, double sampleRate, int channels, const Params& p,
                         float inputGain, const DynamicsMeter::Start* opening,
-                        const volatile bool* stop = nullptr);
+                        const volatile bool* stop = nullptr, double fromSeconds = 0, double seconds = 0);
 
 /** The limiter's held level (dB, <= 0) from playThrough; > 0 when it couldn't be measured. */
 float limiterHoldFor(SongReader& reader, double sampleRate, int channels, const Params& p,

@@ -404,14 +404,14 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analy
 
 /** Pass 2: [limiterDb, hiDb, subDb, presenceDb, topDb, lraDb, restore] for these settings, gain and opening (as on Android); null if it failed. */
 JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analysisPlay(JNIEnv* env, jclass, jlong h, jfloatArray values, jintArray order,
-                                                                                      jfloat inputGain, jfloatArray opening) {
+                                                                                      jfloat inputGain, jfloatArray opening, jfloat fromSeconds, jfloat seconds) {
     Analysis* a = analysisOf(h);
     allmeyn::dsp::Params p;
     if (!paramsFrom(env, values, order, p)) return nullptr;
     allmeyn::dsp::DynamicsMeter::Start s {};
     const bool known = openingFrom(env, opening, s);
     const auto& i = a->source->info();
-    const auto e = allmeyn::dsp::playThrough(*a, i.sampleRate, i.channels, p, inputGain, known ? &s : nullptr, &a->stop);
+    const auto e = allmeyn::dsp::playThrough(*a, i.sampleRate, i.channels, p, inputGain, known ? &s : nullptr, &a->stop, fromSeconds, seconds);
     if (!e.ok) return nullptr;
     const jfloat v[7] = {e.holdDb, e.hiDb, e.subDb, e.presenceDb, e.topDb, e.lraDb, e.restore};
     jfloatArray out = env->NewFloatArray(7);

@@ -266,6 +266,8 @@ public:
     int takeRepaired() { const int n = repaired; repaired = 0; return n; }
     /** Off: clips are left as they are (the stage still delays the audio by delay()). */
     void setRepair(bool on) { repair = on; }
+    /** With repair off: clipped runs found since the last call (and cleared); song analysis counts them. */
+    long takeDetected() { const long n = detected; detected = 0; return n; }
 private:
     struct Run { long start; int len; };
     void solve(int ch, long p);                 // sparse rebuild of the clips in [p, p + window/2)
@@ -278,6 +280,7 @@ private:
     std::vector<signed char> clip[kMaxChannels];  // +1 / -1 = part of a detected clip
     std::vector<Run> runs[kMaxChannels];          // detected, not yet rebuilt (oldest first)
     bool repair = true;
+    long detected = 0;
     int len = 1, maxRun = 0, window = 256, minSparseRun = 3;
     long n[kMaxChannels] {};
     long runStart[kMaxChannels] {};
