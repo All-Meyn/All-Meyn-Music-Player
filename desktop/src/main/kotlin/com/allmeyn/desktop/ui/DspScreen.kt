@@ -4,6 +4,7 @@ import com.allmeyn.player.ui.AppGlass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -107,6 +109,8 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
         }
     }
     val p = params
+    // This song's values under auto settings per song, shown on the sliders next to the user's own.
+    val song = meters?.songAuto?.takeIf { p.enabled && p.autoPerSong }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(28.dp),
@@ -151,7 +155,8 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         Text(
                             "Songs are analysed ahead of playback (and the whole library after each library scan). Each one starts " +
                                 "from the settings below, and its Dynamics, Impact, Presence and Air are corrected for what " +
-                                "the engine measurably does to it: sharper cymbals, tone change, loudness range.",
+                                "the engine measurably does to it: sharper cymbals, tone change, loudness range. Those sliders show " +
+                                    "your setting → this song's, with a notch where this song's sits.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -203,9 +208,9 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
             }
 
             Section(DspProcessor.VOCAL.label, on = p.enabled && p.vocalOn) {
-                LabeledSlider("Presence", "${p.presencePercent.roundToInt()} %", p.presencePercent, 0f..100f, 1f) { v -> onChange { it.copy(presencePercent = v) } }
+                LabeledSlider("Presence", "${p.presencePercent.roundToInt()} %", p.presencePercent, 0f..100f, 1f, song?.presencePercent, song?.let { "${it.presencePercent.roundToInt()} %" }) { v -> onChange { it.copy(presencePercent = v) } }
                 LabeledSlider("Detail", "${p.detailPercent.roundToInt()} %", p.detailPercent, 0f..100f, 1f) { v -> onChange { it.copy(detailPercent = v) } }
-                LabeledSlider("Air", "${p.airPercent.roundToInt()} %", p.airPercent, 0f..100f, 1f) { v -> onChange { it.copy(airPercent = v) } }
+                LabeledSlider("Air", "${p.airPercent.roundToInt()} %", p.airPercent, 0f..100f, 1f, song?.airPercent, song?.let { "${it.airPercent.roundToInt()} %" }) { v -> onChange { it.copy(airPercent = v) } }
                 Note(
                     "Works on the centre of the mix, where vocals sit. Presence: crisper consonants and attacks. " +
                         "Detail: lifts quiet passages a little. Air: adds sparkle above 9 kHz, and on " +
@@ -228,7 +233,7 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         LabeledSlider(
                             "Dynamics", "${signed(p.expansionPercent)} % · ${p.ratioLabel}" +
                                 if (p.expansionPercent < 0) " (compress)" else if (p.expansionPercent > 0) " (expand)" else "",
-                            p.expansionPercent, -50f..50f, 1f,
+                            p.expansionPercent, -50f..50f, 1f, song?.expansionPercent, song?.let { "${signed(it.expansionPercent)} % · ${it.ratioLabel}" },
                         ) { v -> onChange { it.copy(expansionPercent = v) } }
                         LabeledSlider("Transition", "${signed(p.transitionDb)} dB from the song", p.transitionDb, -12f..12f, 0.5f) { v -> onChange { it.copy(transitionDb = v) } }
                         LabeledSlider("HF Trim", "${signed(p.hfTransitionDb)} dB", p.hfTransitionDb, -10f..10f, 0.5f) { v -> onChange { it.copy(hfTransitionDb = v) } }
@@ -240,7 +245,7 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         GainMeter("Bass", meters?.bassDb ?: 0f, -20f, 12f)
                     }
                     DspProcessor.IMPACT -> Section(proc.label, on = p.enabled && p.impactOn) {
-                        LabeledSlider("Impact", p.impactLabel, p.impactPercent, 0f..100f, 1f) { v -> onChange { it.copy(impactPercent = v) } }
+                        LabeledSlider("Impact", p.impactLabel, p.impactPercent, 0f..100f, 1f, song?.impactPercent, song?.impactLabel) { v -> onChange { it.copy(impactPercent = v) } }
                         LabeledSlider("Release", "${p.impactReleaseMs.roundToInt()} ms", p.impactReleaseMs, 25f..1500f, 5f) { v -> onChange { it.copy(impactReleaseMs = v) } }
                         BandMeters(meters?.impactDb, 0f, 12f)
                     }
@@ -473,16 +478,37 @@ private fun Note(text: String) {
 
 @Composable
 private fun LabeledSlider(
-    label: String, value: String, current: Float, range: ClosedFloatingPointRange<Float>, step: Float, onChange: (Float) -> Unit,
+    label: String, value: String, current: Float, range: ClosedFloatingPointRange<Float>, step: Float,
+    songValue: Float? = null, songText: String? = null, onChange: (Float) -> Unit,
 ) {
     Column {
         Row {
             Text(label, Modifier.weight(1f))
-            Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (songValue != null && songText != null) "$value → $songText" else value, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Slider(
-            value = current, valueRange = range,
-            onValueChange = { v -> onChange((Math.round(v / step) * step).coerceIn(range.start, range.endInclusive)) },
+        // Your setting is the slider; this song's (auto settings per song) a notch under the thumb.
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+            if (songValue != null) SongNotch(songValue, range)
+            Slider(
+                value = current, valueRange = range,
+                onValueChange = { v -> onChange((Math.round(v / step) * step).coerceIn(range.start, range.endInclusive)) },
+            )
+        }
+    }
+}
+
+/** liquidglass-material3 1.0.0's slider thumb width: its centre runs from half of it in from each end. */
+private val SLIDER_THUMB = 38.dp
+
+/** A notch on a slider's track at [value] (this song's, under auto settings per song). */
+@Composable
+private fun SongNotch(value: Float, range: ClosedFloatingPointRange<Float>) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(16.dp)) {
+        val f = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+        val x = SLIDER_THUMB / 2 + (maxWidth - SLIDER_THUMB) * f
+        Box(
+            Modifier.offset(x = x - 2.dp).width(4.dp).fillMaxHeight()
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .7f), RoundedCornerShape(2.dp)),
         )
     }
 }
