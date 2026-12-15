@@ -31,6 +31,11 @@ data class DspParams(
      * with its ~12 ms delay, for every song; [declipOn] on rebuilds in every song).
      */
     val declipAuto: Boolean = false,
+    /**
+     * Auto settings per song: each analysed song plays with its own Dynamics, Impact, Presence,
+     * Detail and Air ([AutoProfile]); songs not analysed yet use the sliders.
+     */
+    val autoPerSong: Boolean = true,
     val companderOn: Boolean = true,
     val expansionPercent: Float = 50f,   // -50..+50
     val transitionDb: Float = 0f,        // -12..+12: pivot, dB from each band's own average level in the song
@@ -206,6 +211,8 @@ data class DspMeters(
     val restoreAmount: Float = 1f,
     /** Gain (dB) that brings the untouched music to the engine's loudness for hold-to-compare. */
     val compareDb: Float = 0f,
+    /** The settings the song heard plays with when Auto settings per song picked them (not native). */
+    val songAuto: DspParams? = null,
 ) {
     companion object {
         fun from(m: FloatArray) = DspMeters(

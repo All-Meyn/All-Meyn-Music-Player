@@ -172,6 +172,7 @@ float Declipper::process(int ch, float x) {
             else runLen[ch] = maxRun + 1;  // too long: left alone when it ends
         } else {
             const int rl = runLen[ch];
+            if (rl >= 3 && rl <= maxRun && runStart[ch] >= window && !repair) detected++;  // (counted, left as is)
             if (repair && rl >= 3 && rl <= maxRun && runStart[ch] >= window) {
                 const signed char sign = input(ch, runStart[ch]) > 0 ? 1 : -1;
                 for (long k = runStart[ch]; k < runStart[ch] + rl; k++) flag(ch, k) = sign;

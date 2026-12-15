@@ -21,6 +21,7 @@ namespace allmeyn {
 
 struct DspSettings {
     bool enabled = false;  // the master switch
+    bool autoProfile = false;  // auto settings per song: each song's SongSeed profile replaces those sliders
     dsp::Params params;
     /** Whether the chain changes the audio at all (master on and something to do). */
     bool processes() const {
@@ -54,6 +55,10 @@ struct SongSeed {
     dsp::DynamicsMeter::Start opening {};
     float holdDb = 1;      // > 0 = not measured for these settings / this ReplayGain
     bool clipped = false;
+    // Auto settings per song: the song's own Dynamics, Impact, Presence and Air (used while the
+    // settings' autoProfile is on).
+    bool hasProfile = false;
+    float expansionPercent = 0, impactPercent = 0, presencePercent = 0, airPercent = 0;
 };
 
 class DspStage {
@@ -108,6 +113,7 @@ private:
     DspSettings settings_;
     uint64_t applied_ = ~0ull;
     bool songClipped_ = false;  // De-clipper Auto: this song's clips are rebuilt
+    SongSeed song_ {};          // the current song's analysis (its profile)
 
     mutable std::mutex metersLock_;
     dsp::Meters meters_{};

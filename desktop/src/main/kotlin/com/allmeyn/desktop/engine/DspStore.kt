@@ -50,6 +50,7 @@ object DspStore {
             preGainDb = prefs.getFloat("preGainDb", d.preGainDb),
             declipOn = prefs.getBoolean("declipOn", d.declipOn),
             declipAuto = prefs.getBoolean("declipAuto", d.declipAuto),
+            autoPerSong = prefs.getBoolean("autoPerSong", d.autoPerSong),
             limiterOn = prefs.getBoolean("limiterOn", d.limiterOn),  // replaced Soft Clip: on unless saved off
             eqOn = prefs.getBoolean("eqOn", d.eqOn),
             eq = prefs.get("eqProfile", null)?.let { EqLibrary.decode(it).firstOrNull() } ?: d.eq,
@@ -96,6 +97,7 @@ object DspStore {
         prefs.putFloat("preGainDb", p.preGainDb)
         prefs.putBoolean("declipOn", p.declipOn)
         prefs.putBoolean("declipAuto", p.declipAuto)
+        prefs.putBoolean("autoPerSong", p.autoPerSong)
         prefs.putBoolean("limiterOn", p.limiterOn)
         prefs.put("order", p.order.joinToString(",") { it.name })
         prefs.putBoolean("eqOn", p.eqOn)
@@ -115,7 +117,7 @@ object DspStore {
         if (!NativeEngine.isReady) return
         // The engine's switch = anything processing (the Restoration Engine's own switch is applied in
         // toNativeValues; the EQs have their own).
-        NativeEngine.playerSetDsp(p.processes, p.toNativeValues(), p.toNativeOrder())
+        NativeEngine.playerSetDsp(p.processes, p.toNativeValues(), p.toNativeOrder(), p.autoPerSong)
         SongScan.settingsChanged(p)  // limiter levels depend on the settings
         val key = if (p.convActive) p.conv to p.convGainDb else null
         if (key != convKey) {
@@ -141,7 +143,10 @@ object DspStore {
 
     /** The chain's meters while it processes the song; null otherwise. */
     fun meters(): DspMeters? =
-        if (NativeEngine.isReady) NativeEngine.playerDspMeters()?.let(DspMeters::from) else null
+        if (NativeEngine.isReady) {
+            NativeEngine.playerDspMeters()?.let(DspMeters::from)
+                ?.copy(songAuto = NativeEngine.playerInfo().getOrNull(9)?.let(SongScan::playedWith))
+        } else null
 
     internal fun parseOrder(saved: String): List<DspProcessor> =
         saved.split(',').mapNotNull { name -> DspProcessor.entries.firstOrNull { it.name == name } }

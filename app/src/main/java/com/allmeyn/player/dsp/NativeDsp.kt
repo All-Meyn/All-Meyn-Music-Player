@@ -52,7 +52,12 @@ object NativeDsp {
     @JvmStatic external fun analysisCancel(handle: Long)
     /** Pass 1: [seconds, clipsPerSecond, hasOpening, psrDb, meanDb, varDb, micro, macro], or null. */
     @JvmStatic external fun analysisMeasure(handle: Long, gainDb: Float): FloatArray?
-    /** Pass 2: the limiter's held level (dB) for these settings; > 0 if it failed. */
-    @JvmStatic external fun analysisHold(handle: Long, values: FloatArray, order: IntArray, inputGain: Float, opening: FloatArray?): Float
+    /**
+     * Pass 2, played through the chain from [fromSeconds] for [seconds] (0: the whole song):
+     * [limiterDb, hiDb, subDb, presenceDb, topDb, lraDb, restore], or null.
+     */
+    @JvmStatic external fun analysisPlay(
+        handle: Long, values: FloatArray, order: IntArray, inputGain: Float, opening: FloatArray?, fromSeconds: Float, seconds: Float,
+    ): FloatArray?
     @JvmStatic external fun analysisClose(handle: Long)
 }

@@ -46,5 +46,11 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <!-- Song analysis of the whole library, while charging (auto settings per song). -->
+        <service
+            android:name=".playback.LibraryAnalysisJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>
