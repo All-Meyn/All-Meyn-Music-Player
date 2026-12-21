@@ -37,13 +37,13 @@ class NowPlayingWidget : AppWidgetProvider() {
         worker.execute { render(app, saved(app)) }
     }
 
+    /** What the widget shows. [active]: the player's session is alive (its buttons work). */
+    data class State(val title: String, val artist: String, val art: String, val playing: Boolean, val active: Boolean)
+
     companion object {
         private const val PREFS = "widget"
         private val worker = Executors.newSingleThreadExecutor()
         @Volatile private var cover: Pair<String, Bitmap?>? = null  // (art path, decoded) last shown
-
-        /** What the widget shows. [active]: the player's session is alive (its buttons work). */
-        data class State(val title: String, val artist: String, val art: String, val playing: Boolean, val active: Boolean)
 
         /** From PlaybackService: the song or play state changed. Cheap when no widget is placed. */
         fun show(context: Context, state: State) {
