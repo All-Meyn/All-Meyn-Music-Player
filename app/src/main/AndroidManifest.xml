@@ -19,6 +19,10 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.AllMeyn">
+        <!-- Android Auto: this is a media app (res/xml/automotive_app_desc.xml). -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
 
         <activity
             android:name=".ui.MainActivity"
@@ -43,9 +47,18 @@
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <!-- Android Auto and other media browsers (the platform's own browser API). -->
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- Album covers for Android Auto and other apps showing the library (read-only, covers only). -->
+        <provider
+            android:name=".library.ArtProvider"
+            android:authorities="${applicationId}.art"
+            android:exported="true" />
 
         <!-- Song analysis of the whole library, while charging (auto settings per song). -->
         <service
