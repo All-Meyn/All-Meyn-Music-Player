@@ -1046,6 +1046,24 @@ int main() {
             c.process(again.data(), (int) (again.size() / 2));
             check(c.meters().companderDb[2] < 1.0f, "...and it starts over at the next song", c.meters().companderDb[2]);
         }
+        // The Gentle rating restores less: a song with ~12 dB of peak-to-loudness (Standard: 10-18 dB,
+        // Gentle: 8-16.5 dB).
+        {
+            std::vector<float> mid(2 * n);
+            uint32_t seed = 7; double lp2 = 0;
+            for (int i = 0; i < n; i++) {
+                seed = seed * 1664525u + 1013904223u;
+                lp2 += 0.2 * (((seed >> 8) / 8388608.0 - 1.0) - lp2);
+                const double t = std::fmod(i / SR, 0.25);
+                mid[2 * i] = mid[2 * i + 1] = (float) (0.25 * lp2 + 0.5 * std::exp(-t / 0.004) * std::sin(2 * PI * 150 * t));
+            }
+            const float standard = amountOf(mid, &mc, &mi);
+            p.gentleRating = true;
+            const float gentle = amountOf(mid, &mc, &mi);
+            p.gentleRating = false;
+            check(gentle < standard - 0.1f, "dynamics rating: Gentle restores a mid-punch song less (Standard - Gentle)", standard - gentle);
+            check(standard > 0.05f && standard < 0.95f, "...which Standard rates in between", standard);
+        }
         const float pu = amountOf(punchy, &mc, &mi);
         check(pu < 0.15f, "dynamics detection: a very punchy song gets next to none", pu);
         check(mi < 1.0f, "...and Impact stays near 0 dB (max dB, 2nd half)", mi);
@@ -1164,6 +1182,25 @@ int main() {
             } else {
                 check(first > -0.01f && last < -0.5f, "analysis: without it, the limiter steps down mid-song (dB at the end)", last);
             }
+        }
+        // Effects: nothing processing = nothing measured; the engine at work = measured changes.
+        {
+            auto quiet = song;
+            for (float& v : quiet) v *= 0.25f;  // (the limiter always runs here: below its ceiling)
+            MemReader quietReader(quiet);
+            Params off;
+            const SongEffects none = playThrough(quietReader, SR, 2, off, 1.0f, nullptr);
+            const float most = std::max({std::fabs(none.hiDb), std::fabs(none.subDb), std::fabs(none.presenceDb), std::fabs(none.topDb), std::fabs(none.lraDb)});
+            check(none.ok && most < 0.05f, "effects: an untouched song measures no change (largest dB)", most);
+            Params busy = e; busy.impactPercent = 100; busy.expansionPercent = 50;
+            const SongEffects some = playThrough(quietReader, SR, 2, busy, 1.0f, &m.opening);
+            check(some.ok && some.subDb > 0.4f, "effects: Impact at 100 % lifts the sub-bass on beats (dB, the auto rule's trigger)", some.subDb);
+            check(std::fabs(some.holdDb - limiterHoldFor(quietReader, SR, 2, busy, 1.0f, &m.opening)) < 1e-6f, "effects: the same limiter level as limiterHoldFor", some.holdDb);
+            // A section: only it is played (the loud part after 20 s needs the limiter, the quiet start doesn't).
+            const SongEffects early = playThrough(reader, SR, 2, e, 1.0f, nullptr, nullptr, 2.0, 10.0);
+            const SongEffects late = playThrough(reader, SR, 2, e, 1.0f, nullptr, nullptr, 22.0, 6.0);
+            check(early.ok && early.holdDb > -0.01f, "effects: a quiet section alone isn't limited (dB)", early.holdDb);
+            check(late.ok && late.holdDb < -0.5f, "effects: a loud section alone is (dB)", late.holdDb);
         }
         // A clipped song: the De-clipper's detection counts its clips.
         auto clipped = song;

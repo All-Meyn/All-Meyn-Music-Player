@@ -1,5 +1,6 @@
 package com.allmeyn.player.library
 
+import com.allmeyn.player.playback.LibraryAnalysis
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -115,6 +116,7 @@ class MusicLibrary(private val context: Context) {
                 if (isActive) {
                     publish(found)
                     saveCache(found)
+                    LibraryAnalysis.schedule(context)  // new songs: analysed the next time the phone charges
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "scan failed", e)

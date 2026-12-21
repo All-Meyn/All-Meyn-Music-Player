@@ -45,6 +45,8 @@ object DspSettings {
             preGainDb = p.getFloat("preGainDb", d.preGainDb),
             declipOn = p.getBoolean("declipOn", d.declipOn),
             declipAuto = p.getBoolean("declipAuto", d.declipAuto),
+            autoPerSong = p.getBoolean("autoPerSong", d.autoPerSong),
+            gentleRating = p.getBoolean("gentleRating", d.gentleRating),
             limiterOn = p.getBoolean("limiterOn", d.limiterOn),  // replaced Soft Clip: on unless saved off
             eqOn = p.getBoolean("eqOn", d.eqOn),
             eq = p.getString("eqProfile", null)?.let { EqLibrary.decode(it).firstOrNull() } ?: d.eq,
@@ -97,6 +99,8 @@ object DspSettings {
             .putFloat("preGainDb", new.preGainDb)
             .putBoolean("declipOn", new.declipOn)
             .putBoolean("declipAuto", new.declipAuto)
+            .putBoolean("autoPerSong", new.autoPerSong)
+            .putBoolean("gentleRating", new.gentleRating)
             .putBoolean("limiterOn", new.limiterOn)
             .putString("order", new.order.joinToString(",") { it.name })
             .putBoolean("eqOn", new.eqOn)

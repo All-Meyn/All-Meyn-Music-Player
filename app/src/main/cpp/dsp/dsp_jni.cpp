@@ -30,11 +30,11 @@ Chain* chainOf(jlong h) { return reinterpret_cast<Chain*>(h); }
  * values: [companderOn, expansion%, transitionDb, hfTransitionDb, bassOn, bass%, bassTransitionDb,
  *          impactOn, impact%, impactReleaseMs, volumeDb, limiterOn, vocalOn, presence%, detail%,
  *          air%, eqOn, eqPreampDb, eqBandCount, (eqType, Hz, dB, Q) x eqBandCount, convOn, declipOn,
- *          preGainDb, compare, declipRepair];
+ *          preGainDb, compare, declipRepair, gentleRating];
  * order: kNumProcessors processor ids. False if too short.
  */
 bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, Params& p) {
-    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 5;
+    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 6;
     const jsize length = env->GetArrayLength(values);
     if (length < kValues || env->GetArrayLength(order) < kNumProcessors) return false;
     jfloat v[kMaxValues] = {};
@@ -75,6 +75,7 @@ bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, Params& p) {
         if (have > convAt + 2) p.preGainDb = v[convAt + 2];    // then Pre-gain
         p.compare = have > convAt + 3 && v[convAt + 3] != 0;   // then hold-to-compare
         p.declipRepair = have <= convAt + 4 || v[convAt + 4] != 0;  // then De-clipper Auto's repair
+        p.gentleRating = have > convAt + 5 && v[convAt + 5] != 0;  // then the Gentle dynamics rating
     }
     for (int i = 0; i < kNumProcessors; i++) p.order[i] = o[i];
     return true;
@@ -259,15 +260,16 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisMeas
 }
 
 /**
- * Pass 2: the limiter's held level (dB) for these settings (values / order as setParams), the
+ * Pass 2: plays the song through the chain with these settings (values / order as setParams), the
  * linear [inputGain] the player applies before the chain (ReplayGain) and [opening] (null =
- * unknown); > 0 if it failed or was cancelled.
+ * unknown), from [fromSeconds] for [seconds] (0: the whole song): [limiterDb, hiDb, subDb,
+ * presenceDb, topDb, lraDb, restore] (see SongEffects), or null if it failed or was cancelled.
  */
-JNIEXPORT jfloat JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisHold(JNIEnv* env, jclass, jlong h, jfloatArray values, jintArray order,
-                                                                           jfloat inputGain, jfloatArray opening) {
+JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisPlay(JNIEnv* env, jclass, jlong h, jfloatArray values, jintArray order,
+                                                                                jfloat inputGain, jfloatArray opening, jfloat fromSeconds, jfloat seconds) {
     Analysis* a = analysisOf(h);
     Params p;
-    if (!paramsFrom(env, values, order, p)) return 1.0f;
+    if (!paramsFrom(env, values, order, p)) return nullptr;
     allmeyn::dsp::DynamicsMeter::Start s {};
     const bool known = opening && env->GetArrayLength(opening) >= 5;
     if (known) {
@@ -275,7 +277,12 @@ JNIEXPORT jfloat JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisHold(JNIE
         env->GetFloatArrayRegion(opening, 0, 5, o);
         s = {o[0], o[1], o[2], o[3], o[4]};
     }
-    return allmeyn::dsp::limiterHoldFor(*a, a->d->info.sample_rate, a->d->info.channels, p, inputGain, known ? &s : nullptr, &a->stop);
+    const auto e = allmeyn::dsp::playThrough(*a, a->d->info.sample_rate, a->d->info.channels, p, inputGain, known ? &s : nullptr, &a->stop, fromSeconds, seconds);
+    if (!e.ok) return nullptr;
+    const jfloat v[7] = {e.holdDb, e.hiDb, e.subDb, e.presenceDb, e.topDb, e.lraDb, e.restore};
+    jfloatArray out = env->NewFloatArray(7);
+    if (out) env->SetFloatArrayRegion(out, 0, 7, v);
+    return out;
 }
 
 JNIEXPORT void JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisClose(JNIEnv*, jclass, jlong h) {

@@ -99,6 +99,9 @@ struct Params {
     // De-clipper Auto: the stage runs (its delay stays the same from song to song), but rebuilds
     // clips only when this is on (on for songs the analysis found clipped, and with the switch on).
     bool  declipRepair = true;
+    // The dynamics rating's ramp (auto settings per song): Standard restores fully up to 10 dB of
+    // peak-to-loudness and not at all from 18 dB; Gentle from 8 to 16.5 dB (less for every song).
+    bool  gentleRating = false;
     // Processing order of the processors (a permutation of 0..kNumProcessors-1). Vocal & Detail
     // Restoration always runs first: setParams moves it to the front whatever order is given.
     int   order[kNumProcessors] = {kVocal, kCompander, kBass, kImpact};
@@ -266,6 +269,8 @@ public:
     int takeRepaired() { const int n = repaired; repaired = 0; return n; }
     /** Off: clips are left as they are (the stage still delays the audio by delay()). */
     void setRepair(bool on) { repair = on; }
+    /** With repair off: clipped runs found since the last call (and cleared); song analysis counts them. */
+    long takeDetected() { const long n = detected; detected = 0; return n; }
 private:
     struct Run { long start; int len; };
     void solve(int ch, long p);                 // sparse rebuild of the clips in [p, p + window/2)
@@ -278,6 +283,7 @@ private:
     std::vector<signed char> clip[kMaxChannels];  // +1 / -1 = part of a detected clip
     std::vector<Run> runs[kMaxChannels];          // detected, not yet rebuilt (oldest first)
     bool repair = true;
+    long detected = 0;
     int len = 1, maxRun = 0, window = 256, minSparseRun = 3;
     long n[kMaxChannels] {};
     long runStart[kMaxChannels] {};
@@ -344,7 +350,8 @@ private:
  *    80s rock ~14 dB, open acoustic / classical 17-20 dB.
  *  - loudness range: the spread of 400 ms loudness (~15 s), x 2.75 ~ EBU loudness range
  *    (calibrated on the user's songs: rock 3-10 LU, a symphony 21 LU).
- * micro() = 1 up to 14 dB of peak-to-loudness, 0 at 20 dB; macro() = 1 up to 10 LU, 0 at 20 LU.
+ * micro() = 1 up to 10 dB of peak-to-loudness, 0 at 18 dB (Gentle: 8 and 16.5 dB, setGentle);
+ * macro() = 1 up to 10 LU, 0 at 20 LU.
  */
 class DynamicsMeter {
 public:
@@ -366,12 +373,16 @@ public:
      * following the song from there.
      */
     void start(const Start& s);
+    /** The Gentle rating (Params::gentleRating): restores less for every song. */
+    void setGentle(bool gentle);
 private:
     double sr = 48000;
     float peak = 0, peakDecay = 1, rmsMs = 0, rmsC = 0, psrDb = 14, psrC = 0;
     float shortMs = 0, shortC = 0, meanDb = 0, varDb = 0, spreadC = 0;
     long tick = 0, tickEvery = 1, heard = 0;
     float microAmount = 1, macroAmount = 1, amountC = 0, warm = 0, warmStep = 1;
+    float microFullDb = 10, microNoneDb = 18;
+    float microFor(float psr) const;
 };
 
 class Chain {

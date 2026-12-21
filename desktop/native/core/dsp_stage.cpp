@@ -109,16 +109,21 @@ void DspStage::process(float* data, int frames, int64_t firstFrame) {
             const PendingSource& src = sources_[(size_t) used];
             if (src.song) {
                 chain_->seedSong(src.seed.hasOpening ? &src.seed.opening : nullptr, src.seed.holdDb);
-                if (src.seed.clipped != songClipped_) {
-                    songClipped_ = src.seed.clipped;
-                    apply = true;
-                }
+                songClipped_ = src.seed.clipped;
+                song_ = src.seed;
+                apply = true;  // this song's De-clipper Auto and auto settings
             }
             used++;
         }
         if (apply) {
             dsp::Params p = settings_.params;
             p.declipRepair = p.declipRepair || songClipped_;  // De-clipper Auto: rebuild this song or not
+            if (settings_.autoProfile && song_.hasProfile) {  // auto settings per song
+                p.expansionPercent = song_.expansionPercent;
+                p.impactPercent = song_.impactPercent;
+                p.presencePercent = song_.presencePercent;
+                p.airPercent = song_.airPercent;
+            }
             chain_->setParams(p);
         }
         if (used > 0) {

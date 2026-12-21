@@ -172,6 +172,7 @@ float Declipper::process(int ch, float x) {
             else runLen[ch] = maxRun + 1;  // too long: left alone when it ends
         } else {
             const int rl = runLen[ch];
+            if (rl >= 3 && rl <= maxRun && runStart[ch] >= window && !repair) detected++;  // (counted, left as is)
             if (repair && rl >= 3 && rl <= maxRun && runStart[ch] >= window) {
                 const signed char sign = input(ch, runStart[ch]) > 0 ? 1 : -1;
                 for (long k = runStart[ch]; k < runStart[ch] + rl; k++) flag(ch, k) = sign;
@@ -419,7 +420,11 @@ float TruePeakLimiter::process(float x[kMaxChannels]) {
 
 // ---- Dynamics meter ---------------------------------------------------------------------------
 
-constexpr float kMicroFullDb = 14.0f, kMicroNoneDb = 20.0f;  // peak-to-loudness
+// Peak-to-loudness: full restoring at or below the first, none from the second. Was 14 / 20 dB, which
+// rated every rock song the user tested as fully squashed (0.97-0.99); retuned on their 9 songs
+// (2026-12-21): Standard spreads them 0.60-0.97, Gentle 0.39-0.77.
+constexpr float kMicroFullDb = 10.0f, kMicroNoneDb = 18.0f;
+constexpr float kGentleMicroFullDb = 8.0f, kGentleMicroNoneDb = 16.5f;
 constexpr float kMacroFullLu = 10.0f, kMacroNoneLu = 20.0f;   // loudness range
 constexpr float kLraPerStd = 2.75f;                           // EBU LRA ~ 2.75 x std of 400 ms dB
 // Restoring fades in over a song's first 8 s of music: the meter starts at full and needs 10-20 s to
@@ -457,7 +462,7 @@ void DynamicsMeter::start(const Start& s) {
     psrDb = s.psrDb;
     meanDb = s.meanDb;
     varDb = std::max(0.0f, s.varDb);
-    microAmount = clampf(s.micro, 0.0f, 1.0f);
+    microAmount = microFor(psrDb);  // (from the song's punch: the rating may have changed since it was measured)
     macroAmount = clampf(s.macro, 0.0f, 1.0f);
     heard = (long) std::lround(1.0f / spreadC);  // as if it had heard the whole spread window
     rmsMs = shortMs = std::pow(10.0f, meanDb / 10.0f);
@@ -467,6 +472,15 @@ void DynamicsMeter::start(const Start& s) {
     // first hits were lifted up to +2 dB (measured on the user's songs: Impact on the first
     // attacks), which is what made quiet intros too loud.
     warm = 0;
+}
+
+void DynamicsMeter::setGentle(bool gentle) {
+    microFullDb = gentle ? kGentleMicroFullDb : kMicroFullDb;
+    microNoneDb = gentle ? kGentleMicroNoneDb : kMicroNoneDb;
+}
+
+float DynamicsMeter::microFor(float psr) const {
+    return clampf((microNoneDb - psr) / (microNoneDb - microFullDb), 0.0f, 1.0f);
 }
 
 void DynamicsMeter::frame(const float* x, int channels) {
@@ -490,7 +504,7 @@ void DynamicsMeter::frame(const float* x, int channels) {
         }
     }
     const float lra = kLraPerStd * std::sqrt(std::max(varDb, 0.0f));
-    const float micro = clampf((kMicroNoneDb - psrDb) / (kMicroNoneDb - kMicroFullDb), 0.0f, 1.0f);
+    const float micro = microFor(psrDb);
     // The loudness range needs a few seconds of music before it means anything.
     const float macro = heard < 30 ? 1.0f : clampf((kMacroNoneLu - lra) / (kMacroNoneLu - kMacroFullLu), 0.0f, 1.0f);
     microAmount += amountC * (micro - microAmount);
@@ -952,6 +966,7 @@ void Chain::setParams(const Params& p) {
     limiterMix.set(p.limiterOn ? 1.0f : 0.0f, snapNow);
     compareMix.set(p.compare ? 1.0f : 0.0f, snapNow);
     declip.setRepair(p.declipRepair);
+    dynMeter.setGentle(p.gentleRating);
     if (p.impactReleaseMs != lastReleaseMs) {
         lastReleaseMs = p.impactReleaseMs;
         for (auto& t : trans) t.releaseC = onePole(0.001 * clampf(p.impactReleaseMs, 1.0f, 10000.0f) * t.releaseScale, sr);
