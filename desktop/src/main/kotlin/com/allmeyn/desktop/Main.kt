@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -21,6 +24,7 @@ import com.allmeyn.desktop.engine.NativeEngine
 import com.allmeyn.desktop.library.DesktopLibrary
 import com.allmeyn.desktop.ui.AllMeynTheme
 import com.allmeyn.desktop.ui.App
+import com.allmeyn.desktop.ui.MiniPlayerWindow
 import com.allmeyn.desktop.ui.PlayerController
 import com.allmeyn.desktop.ui.ShortcutTarget
 import com.allmeyn.desktop.ui.StartupOverlay
@@ -46,19 +50,26 @@ fun main() = application {
     val appScope = rememberCoroutineScope()
     val player = remember { PlayerController(appScope) }
     val shortcuts = remember { ShortcutTarget() }
+    // The mini player replaces the full window while it's shown (the full window keeps running, hidden).
+    var mini by remember { mutableStateOf(false) }
+    // Keys nothing focused used (a text field keeps Space and the arrows) become shortcuts.
+    val onKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { e ->
+        e.type == KeyEventType.KeyDown &&
+            shortcutFor(e.key, e.isCtrlPressed, e.isShiftPressed, e.isAltPressed)?.let { shortcuts.handler?.invoke(it) } == true
+    }
+    val quit: () -> Unit = {
+        // Keep the queue exactly as it is now (the periodic save may be up to 10 s behind).
+        // (Nothing queued: leave the file; emptying the queue is saved by App's loop.)
+        player.snapshot()?.let { com.allmeyn.desktop.library.QueueStore.write(library.queueFile, it) }
+        player.close()
+        exitApplication()
+    }
+    val windowsDark = rememberWindowsDark()
+    if (mini) MiniPlayerWindow(player, windowsDark, appIcon?.let { BitmapPainter(it) }, onKey, onExpand = { mini = false }, onCloseRequest = quit)
     Window(
-        // Keys nothing focused used (a text field keeps Space and the arrows) become shortcuts.
-        onKeyEvent = { e ->
-            e.type == KeyEventType.KeyDown &&
-                shortcutFor(e.key, e.isCtrlPressed, e.isShiftPressed, e.isAltPressed)?.let { shortcuts.handler?.invoke(it) } == true
-        },
-        onCloseRequest = {
-            // Keep the queue exactly as it is now (the periodic save may be up to 10 s behind).
-            // (Nothing queued: leave the file; emptying the queue is saved by App's loop.)
-            player.snapshot()?.let { com.allmeyn.desktop.library.QueueStore.write(library.queueFile, it) }
-            player.close()
-            exitApplication()
-        },
+        visible = !mini,
+        onKeyEvent = onKey,
+        onCloseRequest = quit,
         title = "All-Meyn Player",
         icon = appIcon?.let { BitmapPainter(it) },
         state = rememberWindowState(size = DpSize(1240.dp, 800.dp)),
@@ -82,7 +93,7 @@ fun main() = application {
                     // from its root Surface).
                     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                            App(library, player, pickFolder, shortcuts)
+                            App(library, player, pickFolder, shortcuts, onMiniPlayer = { mini = true })
                         }
                     }
                 }
