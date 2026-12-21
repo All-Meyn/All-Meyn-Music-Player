@@ -135,6 +135,24 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         Text("Auto settings per song", Modifier.weight(1f), fontWeight = FontWeight.Medium)
                         Switch(checked = p.autoPerSong, onCheckedChange = { v -> onChange { it.copy(autoPerSong = v) } })
                     }
+                    if (p.autoPerSong) {
+                        // The dynamics rating: how squashed songs are judged to be (Standard | Gentle).
+                        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Dynamics rating", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Standard", style = MaterialTheme.typography.bodyMedium,
+                                color = if (p.gentleRating) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                            )
+                            Switch(
+                                checked = p.gentleRating, onCheckedChange = { v -> onChange { it.copy(gentleRating = v) } },
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                            Text(
+                                "Gentle", style = MaterialTheme.typography.bodyMedium,
+                                color = if (p.gentleRating) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     val auto = meters?.songAuto
                     Text(
                         when {
@@ -155,7 +173,8 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         Text(
                             "Songs are analysed ahead of playback (and the whole library after each library scan). Each one starts " +
                                 "from the settings below, and its Dynamics, Impact, Presence and Air are corrected for what " +
-                                "the engine measurably does to it: sharper cymbals, tone change, loudness range. Those sliders show " +
+                                "the engine measurably does to it: sharper cymbals, tone change, loudness range. Gentle rates every " +
+                                "song as less squashed, so it's restored less. Those sliders show " +
                                     "your setting → this song's, with a notch where this song's sits.",
                             style = MaterialTheme.typography.bodySmall,
                         )

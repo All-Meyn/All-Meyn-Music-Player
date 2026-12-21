@@ -1046,6 +1046,24 @@ int main() {
             c.process(again.data(), (int) (again.size() / 2));
             check(c.meters().companderDb[2] < 1.0f, "...and it starts over at the next song", c.meters().companderDb[2]);
         }
+        // The Gentle rating restores less: a song with ~12 dB of peak-to-loudness (Standard: 10-18 dB,
+        // Gentle: 8-16.5 dB).
+        {
+            std::vector<float> mid(2 * n);
+            uint32_t seed = 7; double lp2 = 0;
+            for (int i = 0; i < n; i++) {
+                seed = seed * 1664525u + 1013904223u;
+                lp2 += 0.2 * (((seed >> 8) / 8388608.0 - 1.0) - lp2);
+                const double t = std::fmod(i / SR, 0.25);
+                mid[2 * i] = mid[2 * i + 1] = (float) (0.25 * lp2 + 0.5 * std::exp(-t / 0.004) * std::sin(2 * PI * 150 * t));
+            }
+            const float standard = amountOf(mid, &mc, &mi);
+            p.gentleRating = true;
+            const float gentle = amountOf(mid, &mc, &mi);
+            p.gentleRating = false;
+            check(gentle < standard - 0.1f, "dynamics rating: Gentle restores a mid-punch song less (Standard - Gentle)", standard - gentle);
+            check(standard > 0.05f && standard < 0.95f, "...which Standard rates in between", standard);
+        }
         const float pu = amountOf(punchy, &mc, &mi);
         check(pu < 0.15f, "dynamics detection: a very punchy song gets next to none", pu);
         check(mi < 1.0f, "...and Impact stays near 0 dB (max dB, 2nd half)", mi);

@@ -30,11 +30,11 @@ Chain* chainOf(jlong h) { return reinterpret_cast<Chain*>(h); }
  * values: [companderOn, expansion%, transitionDb, hfTransitionDb, bassOn, bass%, bassTransitionDb,
  *          impactOn, impact%, impactReleaseMs, volumeDb, limiterOn, vocalOn, presence%, detail%,
  *          air%, eqOn, eqPreampDb, eqBandCount, (eqType, Hz, dB, Q) x eqBandCount, convOn, declipOn,
- *          preGainDb, compare, declipRepair];
+ *          preGainDb, compare, declipRepair, gentleRating];
  * order: kNumProcessors processor ids. False if too short.
  */
 bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, Params& p) {
-    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 5;
+    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 6;
     const jsize length = env->GetArrayLength(values);
     if (length < kValues || env->GetArrayLength(order) < kNumProcessors) return false;
     jfloat v[kMaxValues] = {};
@@ -75,6 +75,7 @@ bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, Params& p) {
         if (have > convAt + 2) p.preGainDb = v[convAt + 2];    // then Pre-gain
         p.compare = have > convAt + 3 && v[convAt + 3] != 0;   // then hold-to-compare
         p.declipRepair = have <= convAt + 4 || v[convAt + 4] != 0;  // then De-clipper Auto's repair
+        p.gentleRating = have > convAt + 5 && v[convAt + 5] != 0;  // then the Gentle dynamics rating
     }
     for (int i = 0; i < kNumProcessors; i++) p.order[i] = o[i];
     return true;

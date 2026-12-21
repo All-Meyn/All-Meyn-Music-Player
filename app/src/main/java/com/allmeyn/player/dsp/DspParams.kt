@@ -36,6 +36,11 @@ data class DspParams(
      * Detail and Air ([AutoProfile]); songs not analysed yet use the sliders.
      */
     val autoPerSong: Boolean = true,
+    /**
+     * Auto settings per song's dynamics rating: Standard (false) or Gentle (true), which rates every
+     * song as less squashed, so it's restored less (native Params::gentleRating). Only with auto on.
+     */
+    val gentleRating: Boolean = false,
     val companderOn: Boolean = true,
     val expansionPercent: Float = 50f,   // -50..+50
     val transitionDb: Float = 0f,        // -12..+12: pivot, dB from each band's own average level in the song
@@ -144,6 +149,8 @@ data class DspParams(
         if (enabled) preGainDb else 0f,
         if (enabled && compare) 1f else 0f,
         if (declipOn || songClipped) 1f else 0f,
+        // then the Gentle dynamics rating
+        if (autoPerSong && gentleRating) 1f else 0f,
     )
 
     fun toNativeOrder() = order.map { it.id }.toIntArray()

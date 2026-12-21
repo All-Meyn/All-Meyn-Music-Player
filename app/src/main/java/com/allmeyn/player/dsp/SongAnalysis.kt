@@ -72,7 +72,7 @@ data class SongAnalysis(
          * How the effects are measured (reference settings, section): 2 = AutoProfile.REFERENCE on 40 s
          * from 25 % (whole song under 60 s). Older analyses (1 = at the sliders) are measured again.
          */
-        const val EFFECTS_VERSION = 2
+        const val EFFECTS_VERSION = 3  // 3: the dynamics rating retuned (2026-12-21)
         /** The section the effects are measured on: from this share of the song, this long (s). */
         const val SECTION_FROM = 0.25f
         const val SECTION_SECONDS = 40f
@@ -131,6 +131,8 @@ object AutoProfile {
      * were tuned at), without the EQs and Volume, so a song's measurement never goes out of date.
      */
     val REFERENCE = DspParams(enabled = true, eqOn = false, convOn = false, volumeDb = 0f, limiterOn = true, autoPerSong = false)
+    // (The Standard dynamics rating: one measurement serves both. With Gentle a song is restored less
+    // than measured, so its corrections err on the mild side.)
 
     /** [base] with [a]'s own Dynamics, Impact, Presence and Air; [base] itself until the song's effects are measured. */
     fun apply(base: DspParams, a: SongAnalysis): DspParams {

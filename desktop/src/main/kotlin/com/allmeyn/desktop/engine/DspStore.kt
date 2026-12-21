@@ -51,6 +51,7 @@ object DspStore {
             declipOn = prefs.getBoolean("declipOn", d.declipOn),
             declipAuto = prefs.getBoolean("declipAuto", d.declipAuto),
             autoPerSong = prefs.getBoolean("autoPerSong", d.autoPerSong),
+            gentleRating = prefs.getBoolean("gentleRating", d.gentleRating),
             limiterOn = prefs.getBoolean("limiterOn", d.limiterOn),  // replaced Soft Clip: on unless saved off
             eqOn = prefs.getBoolean("eqOn", d.eqOn),
             eq = prefs.get("eqProfile", null)?.let { EqLibrary.decode(it).firstOrNull() } ?: d.eq,
@@ -98,6 +99,7 @@ object DspStore {
         prefs.putBoolean("declipOn", p.declipOn)
         prefs.putBoolean("declipAuto", p.declipAuto)
         prefs.putBoolean("autoPerSong", p.autoPerSong)
+        prefs.putBoolean("gentleRating", p.gentleRating)
         prefs.putBoolean("limiterOn", p.limiterOn)
         prefs.put("order", p.order.joinToString(",") { it.name })
         prefs.putBoolean("eqOn", p.eqOn)
