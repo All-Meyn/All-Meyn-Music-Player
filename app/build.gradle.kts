@@ -70,6 +70,21 @@ android {
     }
 }
 
+// The repository's LICENSE (GPL-3.0), bundled as the asset LICENSE.txt for Settings → Open-source licences.
+abstract class CopyLicense : DefaultTask() {
+    @get:InputFile abstract val license: RegularFileProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @TaskAction fun copy() {
+        license.get().asFile.copyTo(outputDir.get().file("LICENSE.txt").asFile, overwrite = true)
+    }
+}
+val copyLicense = tasks.register<CopyLicense>("copyLicense") {
+    license.set(rootProject.layout.projectDirectory.file("LICENSE"))
+}
+androidComponents {
+    onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(copyLicense, CopyLicense::outputDir) }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_17

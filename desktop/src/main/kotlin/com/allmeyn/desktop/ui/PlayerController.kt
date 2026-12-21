@@ -45,6 +45,8 @@ class PlayerController(private val scope: CoroutineScope) {
     /** While shuffled: the list in its own order (to go back to). The queue is always in play order. */
     private var original: List<Track>? = null
 
+    /** The output device went away: paused, and Play opens the song again (on the output as it is now). */
+    private var outputLost = false
     private var busy = 0           // engine opens in flight: don't poll (the engine holds its lock meanwhile)
     private var lastSerial = 0
 
@@ -189,6 +191,7 @@ class PlayerController(private val scope: CoroutineScope) {
 
     fun togglePlay() {
         if (current == null || busy > 0) return
+        if (outputLost) return openCurrent(startMs = positionMs, autoplay = true)
         if (state == PlayState.PLAYING) NativeEngine.playerPause() else NativeEngine.playerPlay()
         refresh()
     }
@@ -209,6 +212,10 @@ class PlayerController(private val scope: CoroutineScope) {
             lastSerial = serial
             playing = TrackInfo.from(NativeEngine.playerInfo())
             queueNextInEngine()
+        }
+        if (!outputLost && NativeEngine.playerOutputLost()) {
+            outputLost = true
+            error = "Output disconnected · playback paused. Press Play to go on."
         }
         state = PlayState.of(NativeEngine.playerState())
         val rate = playing?.sampleRate?.coerceAtLeast(1) ?: 1
@@ -237,6 +244,7 @@ class PlayerController(private val scope: CoroutineScope) {
     private fun openCurrent(startMs: Long = 0, autoplay: Boolean = true) {
         val track = current ?: return
         if (!NativeEngine.isReady) return
+        outputLost = false  // a new output with the song
         busy++
         scope.launch {
             val err = withContext(engine) {

@@ -171,6 +171,7 @@ struct FakeOutput : Output {
     PullFn pull;
     StreamFormat format;
     bool refuseBitExact = false;  // like shared mode / a busy device
+    bool gone = false;            // like an unplugged DAC
     bool open(const StreamFormat& f, PullFn p, std::string& err) override {
         if (f.bitExact && refuseBitExact) { err = "not bit-exact"; return false; }
         format = f;
@@ -180,6 +181,7 @@ struct FakeOutput : Output {
     void setRunning(bool) override {}
     int64_t bufferedFrames() const override { return 0; }
     std::string description() const override { return "fake"; }
+    bool lost() const override { return gone; }
 };
 
 static void testPlayer() {
@@ -222,6 +224,11 @@ static void testPlayer() {
     player.play();  // play after the end starts over
     auto again = pullFrames(1000);
     check(player.state() == PlayerState::Playing && again.size() == 2000 && !memcmp(again.data(), all.data(), again.size() * sizeof(float)), "player: play after the end starts over");
+    check(!player.outputLost(), "player: output present");
+    fake->gone = true;
+    check(player.outputLost() && player.state() == PlayerState::Paused, "player: a lost output pauses playback");
+    std::string e3;
+    check(player.open(asset("clip16.flac"), e3) && !player.outputLost(), "player: opening again gets a new output " + e3);
     player.close();
     check(player.state() == PlayerState::Idle, "player: closes");
 }

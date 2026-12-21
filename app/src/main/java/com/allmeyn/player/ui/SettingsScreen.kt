@@ -42,6 +42,7 @@ import com.wexpa.liquidglass.material3.OutlinedButton
 import com.wexpa.liquidglass.material3.Slider
 import com.wexpa.liquidglass.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -263,7 +264,20 @@ fun SettingsScreen(
             Icon(ImageVector.vectorResource(R.drawable.ic_brand_mark), null, Modifier.size(48.dp), tint = BrandCopper)
             Text("All-Meyn Player ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium)
             Text(stringResource(R.string.tagline), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LicencesButton()
         }
+    }
+}
+
+/** "Open-source licences": the credits and the GPL-3.0 text bundled as an asset. */
+@Composable
+private fun LicencesButton() {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    TextButton(onClick = { open = true }) { Text("Open-source licences") }
+    if (open) {
+        val text = remember { runCatching { context.assets.open(OpenSourceNotices.LICENCE_FILE).bufferedReader().use { it.readText() } }.getOrNull() }
+        OpenSourceLicencesDialog(text, OpenSourceNotices.android) { open = false }
     }
 }
 

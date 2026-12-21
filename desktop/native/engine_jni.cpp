@@ -339,6 +339,12 @@ JNIEXPORT jint JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerState(
     return (jint) player().state();
 }
 
+/** True if the output device has gone (pauses playback); opening a song again gets a new output. */
+JNIEXPORT jboolean JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerOutputLost(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> g(g_lock);
+    return player().outputLost() ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jstring JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerError(JNIEnv* env, jclass) {
     std::lock_guard<std::mutex> g(g_lock);
     return toJava(env, player().error());
