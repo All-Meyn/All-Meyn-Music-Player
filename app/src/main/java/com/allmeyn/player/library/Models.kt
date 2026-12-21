@@ -20,7 +20,19 @@ data class Track(
     val art: String,           // path of the cached cover image, "" if none
     val modified: Long,
     val size: Long,
+    /** Classical: the composition (WORK), its movement's name and number; "" / 0 if untagged. */
+    val work: String = "",
+    val movement: String = "",
+    val movementNo: Int = 0,
+    /** Mastered with 50/15 µs pre-emphasis (CUE FLAGS PRE or a PRE_EMPHASIS tag): played de-emphasised. */
+    val preEmphasis: Boolean = false,
 ) {
+    /** A CUE sheet's track: a stretch of one file (see [CueRef]); null for a file of its own. */
+    val cue: CueRef? get() = CueRef.parse(uri)
+
+    /** The file this track plays from (a CUE track's image, otherwise the track itself). */
+    val fileUri: String get() = cue?.fileUri ?: uri
+
     /** Album artist if tagged, otherwise the track artist. */
     val albumArtistOrArtist get() = albumArtist.ifBlank { artist }
 
@@ -34,6 +46,27 @@ data class Track(
         }
 
     private fun khz(hz: Int) = if (hz % 1000 == 0) "${hz / 1000}" else "%.1f".format(hz / 1000.0)
+}
+
+/**
+ * A track of a CUE sheet: [startMs] to [endMs] (0 = the end) of [fileUri]. Its uri is the file's
+ * plus `|cue|<number>|<startMs>|<endMs>` ('|' never appears in a content URI, where it would be
+ * %7C, nor in a Windows path). Shared by both apps.
+ */
+data class CueRef(val fileUri: String, val number: Int, val startMs: Long, val endMs: Long) {
+    val uri: String get() = "$fileUri$MARK$number|$startMs|$endMs"
+
+    companion object {
+        const val MARK = "|cue|"
+
+        fun parse(uri: String): CueRef? {
+            val i = uri.indexOf(MARK)
+            if (i < 0) return null
+            val f = uri.substring(i + MARK.length).split('|')
+            if (f.size != 3) return null
+            return CueRef(uri.substring(0, i), f[0].toIntOrNull() ?: return null, f[1].toLongOrNull() ?: return null, f[2].toLongOrNull() ?: return null)
+        }
+    }
 }
 
 data class Album(
@@ -90,6 +123,32 @@ object LibraryIndex {
         albums.groupBy { it.artist.lowercase() }
             .map { (_, list) -> Artist(list.first().artist, list.sortedWith(compareBy<Album> { it.year }.thenBy(byName) { it.title })) }
             .sortedWith(compareBy(byName) { it.name })
+
+    /**
+     * Classical albums: the work [t] starts, if it's the first track of a new one in [album]'s order
+     * (shown as a heading above its movements); null otherwise.
+     */
+    fun workHeading(album: List<Track>, index: Int): String? {
+        val w = album[index].work.trim()
+        if (w.isEmpty()) return null
+        return if (index == 0 || album[index - 1].work.trim() != w) w else null
+    }
+
+    /** Classical and pre-emphasis tags, from free-form tags by lower-case name (both apps' tag readers). */
+    data class Extras(val work: String, val movement: String, val movementNo: Int, val preEmphasis: Boolean)
+
+    fun extras(tags: Map<String, String>): Extras {
+        val mv = tags["movement"]?.trim().orEmpty()
+        val mvNo = parseNumber(tags["movementnumber"] ?: mv.takeIf { it.firstOrNull()?.isDigit() == true })
+        val name = (tags["movementname"] ?: tags["movement name"])?.trim() ?: mv.takeIf { mvNo == 0 }.orEmpty()
+        val pre = (tags["pre_emphasis"] ?: tags["preemphasis"] ?: tags["emphasis"])?.trim()?.lowercase()
+        return Extras(
+            work = (tags["work"] ?: tags["\u00a9wrk"]).orEmpty().trim(),
+            movement = name,
+            movementNo = mvNo,
+            preEmphasis = pre != null && pre in setOf("1", "yes", "true", "on", "50/15", "50/15us", "50/15 µs"),
+        )
+    }
 
     fun tracksByTitle(tracks: List<Track>): List<Track> = tracks.sortedWith(compareBy(byName) { it.title })
 

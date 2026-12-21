@@ -118,6 +118,7 @@ void DspStage::process(float* data, int frames, int64_t firstFrame) {
         if (apply) {
             dsp::Params p = settings_.params;
             p.declipRepair = p.declipRepair || songClipped_;  // De-clipper Auto: rebuild this song or not
+            p.deemphasis = song_.deemphasis;
             if (settings_.autoProfile && song_.hasProfile) {  // auto settings per song
                 p.expansionPercent = song_.expansionPercent;
                 p.impactPercent = song_.impactPercent;
@@ -132,7 +133,7 @@ void DspStage::process(float* data, int frames, int64_t firstFrame) {
         }
         pendingLock_.unlock();
     }
-    if (!settings_.processes()) {
+    if (!settings_.processes() && !song_.deemphasis) {
         if (metersLock_.try_lock()) { metersValid_ = false; metersLock_.unlock(); }
         return;  // untouched
     }

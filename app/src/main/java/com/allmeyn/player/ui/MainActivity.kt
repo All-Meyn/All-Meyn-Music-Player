@@ -89,6 +89,7 @@ import com.wexpa.liquidglass.material3.NavigationBarItem
 import com.wexpa.liquidglass.material3.TopAppBar
 import com.wexpa.liquidglass.material3.Surface as GlassSurface
 import kotlinx.coroutines.delay
+import com.allmeyn.player.library.CueRef
 import com.allmeyn.player.playback.SongAnalyses
 import com.allmeyn.player.dsp.resolutionLabel
 
@@ -299,7 +300,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
     var qualityLabel by remember(player.currentUri) { mutableStateOf<String?>(null) }
     LaunchedEffect(player.currentUri) {
         while (true) {
-            qualityLabel = resolutionLabel(SongAnalyses.get(player.currentUri))
+            qualityLabel = resolutionLabel(SongAnalyses.get(CueRef.parse(player.currentUri)?.fileUri ?: player.currentUri))
             delay(2000)
         }
     }

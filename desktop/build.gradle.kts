@@ -26,7 +26,7 @@ val sharedSources = tasks.register<Sync>("sharedSources") {
         "com/allmeyn/player/dsp/OpraPresets.kt", "com/allmeyn/player/ui/OpraPresetPicker.kt",
         "com/allmeyn/player/dsp/OutputEqs.kt", "com/allmeyn/player/ui/GlassFrost.kt",
         "com/allmeyn/player/ui/RestorationEngineButton.kt", "com/allmeyn/player/dsp/SongAnalysis.kt",
-        "com/allmeyn/player/library/SettingsBackup.kt") }
+        "com/allmeyn/player/library/SettingsBackup.kt", "com/allmeyn/player/library/CueSheet.kt") }
     into(layout.buildDirectory.dir("shared-src"))
 }
 kotlin.sourceSets.main { kotlin.srcDir(sharedSources) }

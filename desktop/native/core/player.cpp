@@ -93,7 +93,8 @@ void Player::clearNext() {
 void Player::prepareGain(Source& s) const {
     if (s.info().dop || s.info().nativeDsd) return;
     const auto mode = (ReplayGainMode) rgMode_.load();
-    if (mode != ReplayGainMode::Off) s.setReplayGainDb(pickGainDb(readReplayGains(s.info().path), mode));
+    // (a CUE track: the CD image's tags)
+    if (mode != ReplayGainMode::Off) s.setReplayGainDb(pickGainDb(readReplayGains(s.info().path.substr(0, s.info().path.find("|cue|"))), mode));
     if (isDsdFile(s.info().path)) {  // DSD as PCM: up to +6 dB, from its analysis (0 until analysed)
         std::lock_guard<std::mutex> g(seedLock_);
         const auto it = seeds_.find(s.info().path);
@@ -107,11 +108,22 @@ void Player::setSongSeed(const std::string& path, const SongSeed& seed, float in
     seeds_[path] = {seed, inputGain};
 }
 
+void Player::setPreEmphasis(std::vector<std::string> paths) {
+    std::lock_guard<std::mutex> g(seedLock_);
+    preEmphasis_ = std::unordered_set<std::string>(paths.begin(), paths.end());
+}
+
 SongSeed Player::seedFor(const SourceInfo& info) const {
     std::lock_guard<std::mutex> g(seedLock_);
+    const bool deemphasis = preEmphasis_.count(info.path) > 0;
     const auto it = seeds_.find(info.path);
-    if (it == seeds_.end()) return {};
+    if (it == seeds_.end()) {
+        SongSeed none;
+        none.deemphasis = deemphasis;
+        return none;
+    }
     SongSeed s = it->second.first;
+    s.deemphasis = deemphasis;
     if (gainFactor(info.replayGainDb) != it->second.second) s.holdDb = 1;  // measured with another ReplayGain
     return s;
 }

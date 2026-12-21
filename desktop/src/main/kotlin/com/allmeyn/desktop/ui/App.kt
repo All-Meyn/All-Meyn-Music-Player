@@ -82,6 +82,10 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
     var output by remember { mutableStateOf(OutputSettings.load().also { it.apply() }) }
     var replayGain by remember { mutableStateOf(ReplayGainMode.load().also { it.apply(output) }) }
     remember { DsdPcmSetting.apply() }  // DSD as PCM: the chosen low-pass
+    // Pre-emphasised CDs in the library: the engine de-emphasises them (with the DSP on or off).
+    LaunchedEffect(library.view) {
+        if (NativeEngine.isReady) NativeEngine.playerSetPreEmphasis(library.view.tracks.filter { it.preEmphasis }.map { it.uri }.toTypedArray())
+    }
     var backdrop by remember { mutableStateOf(BackdropSettings.strength()) }
     var dsp by remember { mutableStateOf(DspStore.load().also(DspStore::apply)) }
     // The headphone EQ follows the output (each output keeps its own; output_eqs.txt).

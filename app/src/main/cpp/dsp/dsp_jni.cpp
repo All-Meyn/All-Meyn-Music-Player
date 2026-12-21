@@ -30,11 +30,11 @@ Chain* chainOf(jlong h) { return reinterpret_cast<Chain*>(h); }
  * values: [companderOn, expansion%, transitionDb, hfTransitionDb, bassOn, bass%, bassTransitionDb,
  *          impactOn, impact%, impactReleaseMs, volumeDb, limiterOn, vocalOn, presence%, detail%,
  *          air%, eqOn, eqPreampDb, eqBandCount, (eqType, Hz, dB, Q) x eqBandCount, convOn, declipOn,
- *          preGainDb, compare, declipRepair, gentleRating, crossfeed, delta];
+ *          preGainDb, compare, declipRepair, gentleRating, crossfeed, delta, deemphasis];
  * order: kNumProcessors processor ids. False if too short.
  */
 bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, Params& p) {
-    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 8;
+    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 9;
     const jsize length = env->GetArrayLength(values);
     if (length < kValues || env->GetArrayLength(order) < kNumProcessors) return false;
     jfloat v[kMaxValues] = {};
@@ -78,6 +78,7 @@ bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, Params& p) {
         p.gentleRating = have > convAt + 5 && v[convAt + 5] != 0;  // then the Gentle dynamics rating
         if (have > convAt + 6) p.crossfeed = std::clamp((int) v[convAt + 6], 0, 3);  // then crossfeed (0 off .. 3 High)
         p.delta = have > convAt + 7 && v[convAt + 7] != 0;  // then hold to hear the changes
+        p.deemphasis = have > convAt + 8 && v[convAt + 8] != 0;  // then this song's de-emphasis
     }
     for (int i = 0; i < kNumProcessors; i++) p.order[i] = o[i];
     return true;

@@ -290,6 +290,13 @@ fun QueueScreen(player: PlayerController) {
 fun LazyListScope.trackList(tracks: List<Track>, player: PlayerController, showAlbum: Boolean, numbered: Boolean) {
     itemsIndexed(tracks, key = { i, t -> "$i:${t.uri}" }) { i, track ->
         val addTo = LocalAddToPlaylist.current
+        // Classical (an album's list): the work its movements belong to, above the first of them.
+        if (numbered) LibraryIndex.workHeading(tracks, i)?.let { w ->
+            Text(
+                w, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+            )
+        }
         TrackRow(
             track, number = if (numbered) track.trackNo.takeIf { it > 0 } ?: (i + 1) else null, showAlbum = showAlbum,
             current = player.current?.uri == track.uri,

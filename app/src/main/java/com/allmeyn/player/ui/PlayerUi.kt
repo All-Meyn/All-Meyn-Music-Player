@@ -67,7 +67,7 @@ class PlayerUi(private val controllerProvider: () -> MediaController?) {
             val md = item.mediaMetadata
             out += QueueEntry(
                 index = i,
-                uri = item.localConfiguration?.uri?.toString() ?: item.mediaId,
+                uri = item.mediaId.ifEmpty { item.localConfiguration?.uri?.toString().orEmpty() },  // (a CUE track: its own id)
                 title = md.title?.toString().orEmpty(),
                 artist = md.artist?.toString().orEmpty(),
                 artPath = md.artworkUri?.takeIf { it.scheme == "file" }?.path.orEmpty(),
@@ -125,7 +125,7 @@ class PlayerUi(private val controllerProvider: () -> MediaController?) {
         artist = md.artist?.toString().orEmpty()
         album = md.albumTitle?.toString().orEmpty()
         artPath = md.artworkUri?.takeIf { it.scheme == "file" }?.path.orEmpty()
-        currentUri = item?.localConfiguration?.uri?.toString() ?: item?.mediaId.orEmpty()
+        currentUri = item?.mediaId?.ifEmpty { null } ?: item?.localConfiguration?.uri?.toString().orEmpty()
         positionMs = p.currentPosition
         durationMs = p.duration.coerceAtLeast(0)
         shuffle = p.shuffleModeEnabled
@@ -181,7 +181,18 @@ class PlayerUi(private val controllerProvider: () -> MediaController?) {
 
 fun Track.toMediaItem(): MediaItem = MediaItem.Builder()
     .setMediaId(uri)
-    .setUri(uri)
+    .setUri(fileUri)
+    .apply {
+        // A CUE sheet's track: its stretch of the CD image.
+        cue?.let { c ->
+            setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(c.startMs)
+                    .setEndPositionMs(if (c.endMs > 0) c.endMs else C.TIME_END_OF_SOURCE)
+                    .build(),
+            )
+        }
+    }
     .setMediaMetadata(
         MediaMetadata.Builder()
             .setTitle(title)

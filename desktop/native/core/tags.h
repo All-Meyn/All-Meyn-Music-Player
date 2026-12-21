@@ -17,6 +17,8 @@ struct TagInfo {
     int sampleRate = 0;   // Hz; DSD: the DSD rate (2822400 for DSD64), as on Android
     int bits = 0;         // 0 if not meaningful (lossy); 1 for DSD, as on Android
     bool hasCover = false;
+    // Classical and pre-emphasis tags, raw (the app maps them, as on Android: LibraryIndex.extras).
+    std::string work, movementName, movement, movementNumber, emphasis;
 };
 
 TagInfo readTags(const std::string& utf8Path);

@@ -1,6 +1,7 @@
 #include "source.h"
 
 #include <atomic>
+#include <cstdio>
 
 #include <algorithm>
 #include <cstring>
@@ -249,7 +250,65 @@ std::atomic<int> gDsdCutoffHz{40000};
 
 void setDsdPcmCutoff(int hz) { gDsdCutoffHz = hz == 24000 || hz == 30000 ? hz : 40000; }
 
+namespace {
+std::unique_ptr<Source> openFileSource(const std::string& path, std::string& error, DsdMode dsd);
+
+/**
+ * A CUE sheet's track: [startFrame] to [endFrame] (0 = the end) of a CD image, as a source of its
+ * own (frame 0 = the track's start). Back-to-back tracks join gaplessly like any songs.
+ */
+class ClippedSource : public Source {
+public:
+    ClippedSource(std::unique_ptr<Source> inner, int64_t startFrame, int64_t endFrame)
+        : inner_(std::move(inner)), start_(startFrame) {
+        info_ = inner_->info();
+        const int64_t total = info_.totalFrames > 0 ? info_.totalFrames : 0;
+        end_ = endFrame > 0 ? endFrame : total;
+        info_.totalFrames = end_ > start_ ? end_ - start_ : 0;
+    }
+    int read(float* out, int maxFrames) override {
+        int want = maxFrames;
+        if (end_ > 0) {
+            const int64_t left = end_ - (start_ + pos_);
+            if (left <= 0) return 0;
+            if (left < want) want = (int) left;
+        }
+        const int n = inner_->read(out, want);
+        if (n > 0) pos_ += n;
+        return n;
+    }
+    bool seek(int64_t frame) override {
+        if (!inner_->seek(start_ + frame)) return false;
+        pos_ = frame;
+        return true;
+    }
+private:
+    std::unique_ptr<Source> inner_;
+    int64_t start_ = 0, end_ = 0, pos_ = 0;
+};
+}  // namespace
+
 std::unique_ptr<Source> openSource(const std::string& path, std::string& error, DsdMode dsd) {
+    // A CUE track: "<file>|cue|<number>|<startMs>|<endMs>" (CueRef in the app).
+    const size_t mark = path.find("|cue|");
+    if (mark == std::string::npos) return openFileSource(path, error, dsd);
+    long long number = 0, startMs = 0, endMs = 0;
+    if (std::sscanf(path.c_str() + mark + 5, "%lld|%lld|%lld", &number, &startMs, &endMs) != 3 || startMs < 0 || endMs < 0) {
+        error = "Bad CUE track";
+        return nullptr;
+    }
+    auto inner = openFileSource(path.substr(0, mark), error, DsdMode::Pcm);
+    if (!inner) return nullptr;
+    const int rate = inner->info().sampleRate;
+    if (inner->info().dop || inner->info().nativeDsd || rate <= 0) { error = "Unsupported CUE image"; return nullptr; }
+    auto s = std::make_unique<ClippedSource>(std::move(inner), startMs * rate / 1000, endMs * rate / 1000);
+    if (!s->seek(0)) { error = "Can't seek in the CD image"; return nullptr; }
+    s->setPath(path);
+    return s;
+}
+
+namespace {
+std::unique_ptr<Source> openFileSource(const std::string& path, std::string& error, DsdMode dsd) {
     av_log_set_level(AV_LOG_ERROR);  // FFmpeg's notes on odd files aren't errors; keep stderr quiet
     if (looksLikeDsd(path)) {
         const int fd = openForRead(path);
@@ -274,5 +333,6 @@ std::unique_ptr<Source> openSource(const std::string& path, std::string& error, 
     s->setPath(path);
     return s;
 }
+}  // namespace
 
 }  // namespace allmeyn

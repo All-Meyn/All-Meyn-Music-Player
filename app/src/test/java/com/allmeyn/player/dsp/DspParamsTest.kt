@@ -62,8 +62,8 @@ class DspParamsTest {
             vocalOn = true, presencePercent = 60f, detailPercent = 30f, airPercent = 10f,
             order = listOf(DspProcessor.VOCAL, DspProcessor.BASS, DspProcessor.IMPACT, DspProcessor.COMPANDER))
         // The 16 processor values, the headphone EQ (off, 0 dB preamp, no filters), convolution off, De-clipper on, Pre-gain, compare off, rebuilding.
-        assertArrayEquals(floatArrayOf(1f, -20f, -25f, 2f, 0f, 40f, -18f, 1f, 75f, 300f, -2f, 1f, 1f, 60f, 30f, 10f, 0f, 0f, 0f, 0f, 1f, -8f, 0f, 1f, 0f, 0f, 0f), p.toNativeValues(), 0f)
-        assertEquals(1f, p.copy(compare = true).toNativeValues().let { it[it.size - 5] })
+        assertArrayEquals(floatArrayOf(1f, -20f, -25f, 2f, 0f, 40f, -18f, 1f, 75f, 300f, -2f, 1f, 1f, 60f, 30f, 10f, 0f, 0f, 0f, 0f, 1f, -8f, 0f, 1f, 0f, 0f, 0f, 0f), p.toNativeValues(), 0f)
+        assertEquals(1f, p.copy(compare = true).toNativeValues().let { it[it.size - 6] })
         assertArrayEquals(intArrayOf(3, 1, 2, 0), p.toNativeOrder())
     }
 
@@ -73,11 +73,11 @@ class DspParamsTest {
     @Test fun restorationSwitchGatesItsProcessorsOnly() {
         val on = DspParams(enabled = true, declipOn = true, companderOn = true, bassOn = true, impactOn = true, vocalOn = true, volumeDb = -2f, limiterOn = true, transitionDb = -4f, compare = true)
         val off = on.copy(enabled = false).toNativeValues()
-        for (i in listOf(0, 4, 7, 10, 12, off.size - 7, off.size - 6, off.size - 5)) assertEquals("value $i", 0f, off[i])
+        for (i in listOf(0, 4, 7, 10, 12, off.size - 8, off.size - 7, off.size - 6)) assertEquals("value $i", 0f, off[i])
         assertEquals(1f, off[11])
-        assertEquals(1f, on.toNativeValues().let { it[it.size - 7] })  // De-clipper
-        assertEquals(-8f, on.toNativeValues().let { it[it.size - 6] })  // Pre-gain (0 when off, above)
-        assertEquals(1f, on.toNativeValues().let { it[it.size - 5] })   // hold-to-compare (0 when off, above)
+        assertEquals(1f, on.toNativeValues().let { it[it.size - 8] })  // De-clipper
+        assertEquals(-8f, on.toNativeValues().let { it[it.size - 7] })  // Pre-gain (0 when off, above)
+        assertEquals(1f, on.toNativeValues().let { it[it.size - 6] })   // hold-to-compare (0 when off, above)
         assertEquals(-4f, off[2])  // settings themselves are kept
         assertEquals(1f, on.toNativeValues()[0])
         assertEquals(-2f, on.toNativeValues()[10])
@@ -173,15 +173,15 @@ class DspParamsTest {
         assertEquals("Playing the original, turned down 7.5 dB to match", compareLabel(-7.5f))
         assertEquals("Playing the original, turned up 1.2 dB to match", compareLabel(1.2f))
         assertEquals("Playing the original, at the same loudness", compareLabel(0.01f))
-        assertFalse(DspParams(compare = true).toNativeValues().let { it[it.size - 5] } != 0f)  // engine off: no compare
+        assertFalse(DspParams(compare = true).toNativeValues().let { it[it.size - 6] } != 0f)  // engine off: no compare
     }
 
     // The dynamics rating: Gentle goes last, only with auto settings per song on; saved separately.
     @Test fun gentleRating() {
         val p = DspParams(enabled = true, gentleRating = true)
-        assertEquals(1f, p.toNativeValues().let { it[it.size - 3] })
-        assertEquals(0f, p.copy(autoPerSong = false).toNativeValues().let { it[it.size - 3] })
-        assertEquals(0f, DspParams(enabled = true).toNativeValues().let { it[it.size - 3] })  // Standard by default
+        assertEquals(1f, p.toNativeValues().let { it[it.size - 4] })
+        assertEquals(0f, p.copy(autoPerSong = false).toNativeValues().let { it[it.size - 4] })
+        assertEquals(0f, DspParams(enabled = true).toNativeValues().let { it[it.size - 4] })  // Standard by default
         assertEquals(DspParams(enabled = true).sanitized().gentleRating, false)
     }
 
@@ -190,29 +190,35 @@ class DspParamsTest {
     @Test fun crossfeedAndHolds() {
         val xf = DspParams(crossfeed = 2)
         assertTrue(xf.processes)
-        assertEquals(2f, xf.toNativeValues().let { it[it.size - 2] })
-        assertEquals(1f, xf.copy(compare = true).toNativeValues().let { it[it.size - 5] })  // compare: the EQs and crossfeed too
-        assertEquals(0f, DspParams(compare = true).toNativeValues().let { it[it.size - 5] })  // nothing processing: nothing to compare
-        assertEquals(0f, xf.copy(delta = true).toNativeValues().last())                      // the engine is off: no changes
+        assertEquals(2f, xf.toNativeValues().let { it[it.size - 3] })
+        assertEquals(1f, xf.copy(compare = true).toNativeValues().let { it[it.size - 6] })  // compare: the EQs and crossfeed too
+        assertEquals(0f, DspParams(compare = true).toNativeValues().let { it[it.size - 6] })  // nothing processing: nothing to compare
+        assertEquals(0f, xf.copy(delta = true).toNativeValues().let { it[it.size - 2] })                      // the engine is off: no changes
         val on = DspParams(enabled = true, delta = true)
-        assertEquals(1f, on.toNativeValues().last())
-        assertEquals(0f, on.copy(compare = true).toNativeValues().last())                    // compare wins
+        assertEquals(1f, on.toNativeValues().let { it[it.size - 2] })
+        assertEquals(0f, on.copy(compare = true).toNativeValues().let { it[it.size - 2] })                    // compare wins
         assertEquals(on.copy(delta = false), on.unheld)
         assertEquals(3, DspParams(crossfeed = 9).sanitized().crossfeed)
         assertEquals("Medium", CROSSFEED_LEVELS[2])
+    }
+
+    // A pre-emphasised song: the last value, whatever the settings.
+    @Test fun deemphasisLast() {
+        assertEquals(1f, DspParams().toNativeValues(deemphasis = true).last())
+        assertEquals(0f, DspParams(enabled = true).toNativeValues().last())
     }
 
     // De-clipper Auto: the stage runs for every song (same delay), and rebuilds only songs found clipped.
     @Test fun declipAuto() {
         val auto = DspParams(enabled = true, declipAuto = true)
         val v = auto.toNativeValues()
-        assertEquals(1f, v[v.size - 7])                               // the stage runs
-        assertEquals(0f, v[v.size - 4])                               // ...rebuilding nothing
-        assertEquals(1f, auto.toNativeValues(songClipped = true).let { it[it.size - 4] })  // ...except in a clipped song
-        assertEquals(1f, DspParams(enabled = true, declipOn = true).toNativeValues().let { it[it.size - 4] })  // on: always
+        assertEquals(1f, v[v.size - 8])                               // the stage runs
+        assertEquals(0f, v[v.size - 5])                               // ...rebuilding nothing
+        assertEquals(1f, auto.toNativeValues(songClipped = true).let { it[it.size - 5] })  // ...except in a clipped song
+        assertEquals(1f, DspParams(enabled = true, declipOn = true).toNativeValues().let { it[it.size - 5] })  // on: always
         assertTrue(auto.restorationActive)
         assertEquals(listOf("De-clipper (Auto)"), auto.copy(companderOn = false, impactOn = false, vocalOn = false).stagesOn)
-        assertEquals(0f, auto.copy(enabled = false).toNativeValues().let { it[it.size - 7] })  // engine off
+        assertEquals(0f, auto.copy(enabled = false).toNativeValues().let { it[it.size - 8] })  // engine off
     }
 
     @Test fun songAnalysisRemembered() {

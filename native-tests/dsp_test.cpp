@@ -1171,6 +1171,28 @@ int main() {
               rmsDb(cmp, 10.0, 14.0) - rmsDb(eng, 10.0, 14.0));
     }
 
+    // De-emphasis (a pre-emphasised CD): the 50/15 us curve, -0.37 dB at 1 kHz, -7.6 at 10 kHz, at 44.1 and 48 kHz.
+    {
+        for (double rate : {44100.0, 48000.0}) {
+            auto level = [&](double hz) {
+                const int n = (int) rate * 2;
+                std::vector<float> v(2 * (size_t) n);
+                for (int i = 0; i < n; i++) v[2 * (size_t) i] = v[2 * (size_t) i + 1] = (float) (0.1 * std::sin(2 * PI * hz * i / rate));
+                Params p; p.deemphasis = true;
+                Chain c(rate, 2);
+                c.setParams(p);
+                for (int i = 0; i + 512 <= n; i += 512) c.process(v.data() + 2 * (size_t) i, 512);
+                double s = 0;
+                for (int i = n / 2; i < n; i++) s += (double) v[2 * (size_t) i] * v[2 * (size_t) i];
+                return 10 * std::log10(s / (n / 2)) - 10 * std::log10(0.005);
+            };
+            auto want = [](double hz) { return 10 * std::log10((1 + std::pow(hz / 10610.3, 2)) / (1 + std::pow(hz / 3183.1, 2))); };
+            double worst = 0;
+            for (double hz : {100.0, 1000.0, 5000.0, 10000.0, 16000.0}) worst = std::max(worst, std::fabs(level(hz) - want(hz)));
+            check(worst < 0.15, rate > 45000 ? "de-emphasis: the 50/15 us curve at 48 kHz (worst dB off)" : "de-emphasis: the 50/15 us curve at 44.1 kHz (worst dB off)", worst);
+        }
+    }
+
     // Crossfeed: a mono signal comes out unchanged in level; a left-only bass tone reaches the right
     // ear the chosen amount quieter (Low 9.5, Medium 6, High 4.5 dB), the treble barely at all.
     {

@@ -108,6 +108,8 @@ struct Params {
     // Hold to hear the changes: only what the Restoration Engine adds (its output minus the input,
     // time- and phase-aligned, at the engine's Pre-gain), in place of the music.
     bool  delta = false;
+    // This song was mastered with 50/15 us pre-emphasis (CD FLAGS PRE): de-emphasised first.
+    bool  deemphasis = false;
     // Processing order of the processors (a permutation of 0..kNumProcessors-1). Vocal & Detail
     // Restoration always runs first: setParams moves it to the front whatever order is given.
     int   order[kNumProcessors] = {kVocal, kCompander, kBass, kImpact};
@@ -462,6 +464,7 @@ private:
     void runEq(float x[kMaxChannels], int n);
     void runConv(float x[kMaxChannels], int n);
     void runCrossfeed(float x[kMaxChannels], int n);
+    void setupDeemphasis();
     void setCrossfeedLevel(int level);
     void matchPhase(float dry[kMaxChannels]);
     void takeOfferedConvolution();
@@ -526,6 +529,10 @@ private:
 
     // Crossfeed (Bauer stereophonic-to-binaural, as bs2b): each channel's lows, lowpassed, into the
     // other; the direct path's highs shelved up to keep the overall response flat.
+    // De-emphasis (50/15 us: the CD standard's treble boost undone), before anything else.
+    bool deemphasisOn = false;
+    float deA0 = 1, deA1 = 0, deB1 = 0;
+    float deX[kMaxChannels] {}, deY[kMaxChannels] {};
     Smoothed crossfeedMix;
     int crossfeedLevel = 0;
     float xfA0Lo = 0, xfB1Lo = 0, xfA0Hi = 1, xfA1Hi = 0, xfB1Hi = 0, xfGain = 1;

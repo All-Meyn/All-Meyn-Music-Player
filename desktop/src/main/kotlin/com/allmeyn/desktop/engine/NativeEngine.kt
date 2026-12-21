@@ -105,6 +105,9 @@ object NativeEngine {
         path: String, opening: FloatArray?, holdDb: Float, clipped: Boolean, inputGain: Float, profile: FloatArray?, dsdGainDb: Float,
     )
 
+    /** The library's pre-emphasised songs (paths; CUE tracks by their own uri): de-emphasised whatever the settings. */
+    @JvmStatic external fun playerSetPreEmphasis(paths: Array<String>)
+
     /** DSD as PCM: the low-pass (40000, 30000 or 24000 Hz) for files opened from now on. */
     @JvmStatic external fun setDsdPcmCutoff(hz: Int)
 
