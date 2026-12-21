@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import com.wexpa.liquidglass.material3.OutlinedButton
 import com.wexpa.liquidglass.material3.Slider
+import com.wexpa.liquidglass.material3.FilterChip
 import com.wexpa.liquidglass.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.allmeyn.player.dsp.DspMeters
+import com.allmeyn.player.dsp.CROSSFEED_LEVELS
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspProcessor
 import com.allmeyn.player.dsp.DspSettings
@@ -115,10 +117,19 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                     val amount = meters?.restoreAmount
                     if (p.compare) {
                         Text(compareLabel(meters?.compareDb ?: 0f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    } else if (p.delta && p.restorationActive) {
+                        Text("Playing only what the engine adds to the music", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     } else if (p.enabled && amount != null) {
                         Text(restoreLabel(amount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
-                    if (p.restorationActive) CompareButton(p.compare) { held -> onChange { it.copy(compare = held) } }
+                    if (p.processes) {
+                        HoldButton(p.compare, "Hold to hear the original", "Release to hear the engine") { held -> onChange { it.copy(compare = held) } }
+                    }
+                    // Hold to hear the changes: only what the engine adds (rebuilt peaks, sharpened attacks, Air), to
+                    // hear where it does too much.
+                    if (p.restorationActive) {
+                        HoldButton(p.delta, "Hold to hear the changes", "Release to hear the music") { held -> onChange { it.copy(delta = held) } }
+                    }
                     if (p.enabled) {
                         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Auto settings per song", Modifier.weight(1f), fontWeight = FontWeight.Medium)
@@ -385,10 +396,36 @@ fun HeadphoneEqScreen(params: DspParams, outputs: OutputMonitor, onChange: ((Dsp
     LazyColumn(Modifier.fillMaxSize(), contentPadding = belowBars(16.dp, 16.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "about") {
             PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(
+                        "Corrects your headphones' frequency response. Works on its own, with or without the Restoration Engine. " +
+                            "While an EQ is on the music isn't bit-perfect, and DSD plays as PCM.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    // Hold-to-compare: the original without the EQs, crossfeed or the engine, at their loudness.
+                    if (p.processes) {
+                        HoldButton(p.compare, "Hold to hear the original", "Release to hear the EQ") { held -> onChange { it.copy(compare = held) } }
+                    }
+                }
+            }
+        }
+        item(key = "crossfeed") {
+            Section("Crossfeed", on = p.crossfeed > 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CROSSFEED_LEVELS.forEachIndexed { i, label ->
+                        FilterChip(
+                            selected = p.crossfeed == i,
+                            onClick = { onChange { it.copy(crossfeed = i) } },
+                            glass = if (p.crossfeed == i) AppGlass.prominent() else AppGlass.regular,
+                            label = { Text(label) },
+                        )
+                    }
+                }
                 Text(
-                    "Corrects your headphones' frequency response. Works on its own, with or without the Restoration Engine. " +
-                        "While an EQ is on the music isn't bit-perfect, and DSD plays as PCM.",
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp),
+                    "Headphones put hard-panned instruments in one ear only, which tires on long listens (60s and 70s stereo " +
+                        "especially). Crossfeed sends some of each channel's bass to the other ear, as speakers do. Low is subtle, " +
+                        "High the strongest. Leave it off for speakers. Works with or without the Restoration Engine.",
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
@@ -560,11 +597,11 @@ private fun GainMeter(name: String, db: Float, minDb: Float, maxDb: Float) {
 }
 
 /**
- * Hold-to-compare: while pressed, the untouched music plays at the engine's loudness (the chain
- * crossfades in ~20 ms); let go to hear the engine again. Leaving the screen lets go too.
+ * A hold button (hold-to-compare, hold to hear the changes): while pressed the chain plays the other
+ * thing (it crossfades in ~20 ms); let go to come back. Leaving the screen lets go too.
  */
 @Composable
-private fun CompareButton(held: Boolean, onHold: (Boolean) -> Unit) {
+private fun HoldButton(held: Boolean, idleText: String, heldText: String, onHold: (Boolean) -> Unit) {
     val hold by rememberUpdatedState(onHold)
     val shape = RoundedCornerShape(20.dp)
     val color = MaterialTheme.colorScheme.primary
@@ -582,6 +619,6 @@ private fun CompareButton(held: Boolean, onHold: (Boolean) -> Unit) {
             }
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(if (held) "Release to hear the engine" else "Hold to hear the original", color = color, style = MaterialTheme.typography.labelLarge)
+        Text(if (held) heldText else idleText, color = color, style = MaterialTheme.typography.labelLarge)
     }
 }

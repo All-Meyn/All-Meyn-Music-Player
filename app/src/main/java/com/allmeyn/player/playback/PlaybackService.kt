@@ -145,7 +145,7 @@ class PlaybackService : MediaSessionService() {
                 if (uri != null && (DecodeRegistry.isDsd(uri) || looksLikeDsd(uri))) reloadInPlace(player)
                 else DecodeRegistry.resetModes()
             }
-            if (old.copy(compare = false) != new.copy(compare = false)) mainHandler.post { scheduleScan(SETTLE_MS) }
+            if (old.unheld != new.unheld) mainHandler.post { scheduleScan(SETTLE_MS) }
         }
         DspSettings.addListener(dspListener)
         this.dspListener = dspListener

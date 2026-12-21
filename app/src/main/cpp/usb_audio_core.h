@@ -50,6 +50,7 @@ typedef struct {
     uint32_t frame_bytes;
     _Atomic uint64_t write_pos;
     _Atomic uint64_t read_pos;
+    uint32_t dither_rng;  // producer only: TPDF dither's random numbers (see dither_s32)
 } Ring;
 
 int ring_init(Ring *r, uint32_t capacity_frames, uint32_t frame_bytes);
@@ -78,6 +79,15 @@ int32_t sample_to_s32(const uint8_t *p, int in_format);
 
 /** Writes a left-justified 32-bit sample into an output slot of 2, 3 or 4 bytes. */
 void s32_to_slot(uint8_t *p, int subslot, int32_t v);
+
+/**
+ * TPDF dither for a float sample going into a narrower slot (16 or 24 bits): [v] (from
+ * sample_to_s32) rounded to the slot's step with +-1 step of triangular noise, so processed audio
+ * (Restoration Engine, EQ) leaves no quantisation distortion on quiet passages and fades. A value
+ * already on the slot's grid is left exactly as it is: integer sources (via float) stay bit-perfect,
+ * digital silence stays silent. 32-bit slots: unchanged.
+ */
+int32_t dither_s32(int32_t v, int subslot, uint32_t *rng);
 
 int input_sample_bytes(int in_format);
 

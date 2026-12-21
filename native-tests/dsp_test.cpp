@@ -1132,6 +1132,93 @@ int main() {
         }
     }
 
+    // Hold to hear the changes: the engine's output minus the input as an engine that changes
+    // nothing would play it. Every stage on but set to change nothing: (next to) silence; with
+    // restoring: what it adds, well below the music.
+    {
+        const int n = (int) (14.0 * SR);
+        std::vector<float> music(2 * n);
+        unsigned rng = 777;
+        for (int i = 0; i < n; i++) {
+            rng = rng * 1664525u + 1013904223u;
+            const float noise = ((rng >> 8) / 16777216.0f - 0.5f) * 0.5f;
+            const double t = std::fmod(i / SR, 0.5);
+            const float hit = (float) (0.6 * std::exp(-t / 0.02) * std::sin(2 * PI * 90 * t));
+            music[2 * i] = noise * 0.4f + hit;
+            music[2 * i + 1] = noise * 0.3f + hit;
+        }
+        for (bool declip : {false, true}) {
+            Params none; none.preGainDb = -8; none.declipOn = declip;
+            none.companderOn = true; none.expansionPercent = 0;
+            none.bassOn = true; none.bassPercent = 0;
+            none.impactOn = true; none.impactPercent = 0;
+            none.vocalOn = true; none.presencePercent = 0; none.detailPercent = 0; none.airPercent = 0;
+            none.delta = true;
+            auto out = run(none, music);
+            const double nullDb = rmsDb(out, 10.0, 14.0) - rmsDb(music, 10.0, 14.0);
+            check(nullDb < -60.0, declip ? "changes: an engine that changes nothing plays silence (dB) (De-clipper on)"
+                                         : "changes: an engine that changes nothing plays silence (dB)", nullDb);
+        }
+        Params on; on.preGainDb = -8; on.companderOn = true; on.expansionPercent = 50;
+        on.impactOn = true; on.impactPercent = 50; on.vocalOn = true; on.presencePercent = 50; on.detailPercent = 25; on.airPercent = 5;
+        Params held = on; held.delta = true;
+        const auto eng = run(on, music), changes = run(held, music);
+        const double ch = rmsDb(changes, 10.0, 14.0) - rmsDb(eng, 10.0, 14.0);
+        check(ch < -6.0 && ch > -60.0, "changes: restoring plays what it adds, well below the music (dB)", ch);
+        Params both = held; both.compare = true;  // the original wins
+        const auto cmp = run(both, music);
+        check(rmsDb(cmp, 10.0, 14.0) - rmsDb(eng, 10.0, 14.0) > -1.0, "changes: hold-to-compare wins when both are held (dB)",
+              rmsDb(cmp, 10.0, 14.0) - rmsDb(eng, 10.0, 14.0));
+    }
+
+    // Crossfeed: a mono signal comes out unchanged in level; a left-only bass tone reaches the right
+    // ear the chosen amount quieter (Low 9.5, Medium 6, High 4.5 dB), the treble barely at all.
+    {
+        Params p; p.crossfeed = 2;
+        const auto mono = run(p, sine(100, -20, 2.0));
+        check(std::fabs(rmsDb(mono, 1.0, 2.0) - (-20.0)) < 0.2, "crossfeed: mono stays at its level (dB)", rmsDb(mono, 1.0, 2.0) + 20.0);
+        const double want[] = {9.5, 6.0, 4.5};
+        for (int level = 1; level <= 3; level++) {
+            for (double hz : {60.0, 8000.0}) {
+                auto tone = sine(hz, -20, 2.0);
+                for (size_t i = 1; i < tone.size(); i += 2) tone[i] = 0;  // left only
+                Params x; x.crossfeed = level;
+                const auto out = run(x, tone);
+                double l = 0, r = 0;
+                for (int i = (int) SR; i < (int) (2 * SR); i++) { l += (double) out[2 * i] * out[2 * i]; r += (double) out[2 * i + 1] * out[2 * i + 1]; }
+                const double sep = 10.0 * std::log10(l / (r + 1e-30));
+                if (hz < 100) check(std::fabs(sep - want[level - 1]) < 1.0, "crossfeed: bass reaches the other ear this much quieter (dB)", sep);
+                else check(sep > want[level - 1] + 10.0, "crossfeed: treble stays mostly on its side (dB)", sep);
+            }
+        }
+    }
+
+    // Hold-to-compare with the Headphone EQ on (engine off): the original without the EQ, at the
+    // EQ's loudness.
+    {
+        auto noise = shapedNoise([](double) { return 1.0; }, SR, 8.0, 99);
+        Params eq; eq.eqOn = true; eq.eqBandCount = 1; eq.eqBands[0] = EqBand{kEqPeak, 1000.0f, 9.0f, 0.7f};
+        Params cmp = eq; cmp.compare = true;
+        const auto withEq = run(eq, noise), compared = run(cmp, noise);
+        const double levelDiff = rmsDb(compared, 6.0, 8.0) - rmsDb(withEq, 6.0, 8.0);
+        check(std::fabs(levelDiff) < 0.5, "compare: with the EQ on, the original at the EQ's loudness (dB apart)", levelDiff);
+        // its spectrum is the original's: the 1 kHz boost is gone (compare the ratio 1 kHz / 100 Hz)
+        auto bandRatio = [&](const std::vector<float>& v) {
+            Params lo; lo.eqOn = true; lo.eqBandCount = 1;
+            (void) lo;
+            double a = 0, b = 0;
+            // crude: correlate with 1 kHz and 100 Hz probes over 1 s
+            for (double hz : {1000.0, 100.0}) {
+                double re = 0, im = 0;
+                for (int i = (int) (6 * SR); i < (int) (7 * SR); i++) { re += v[2 * i] * std::cos(2 * PI * hz * i / SR); im += v[2 * i] * std::sin(2 * PI * hz * i / SR); }
+                (hz > 500 ? a : b) = re * re + im * im;
+            }
+            return 10.0 * std::log10(a / b);
+        };
+        const double boost = bandRatio(withEq) - bandRatio(noise), held = bandRatio(compared) - bandRatio(noise);
+        check(boost > 6.0 && std::fabs(held) < 1.0, "compare: the EQ's boost is gone while held (dB left of +9)", held);
+    }
+
     // Song analysis: a song in memory, read like a file.
     {
         struct MemReader : SongReader {

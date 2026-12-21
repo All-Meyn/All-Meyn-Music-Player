@@ -67,10 +67,17 @@ data class DspParams(
     val convGainDb: Float = 0f,          // -30..+10
     val order: List<DspProcessor> = CHAIN,
     /**
+     * Crossfeed for headphones (before the Headphone EQ, independent of the Restoration Engine):
+     * 0 off, 1 Low, 2 Medium, 3 High ([CROSSFEED_LEVELS]).
+     */
+    val crossfeed: Int = 0,
+    /**
      * Hold-to-compare (not saved): while held, the chain plays the music untouched by the Restoration
-     * Engine, as with it off, turned down to the engine's loudness, so the two compare fairly.
+     * Engine, crossfeed and the EQs, turned down or up to their loudness, so the two compare fairly.
      */
     val compare: Boolean = false,
+    /** Hold to hear the changes (not saved): only what the Restoration Engine adds, in place of the music. */
+    val delta: Boolean = false,
 ) {
     companion object {
         /**
@@ -95,6 +102,7 @@ data class DspParams(
             airPercent = airPercent.coerceIn(0f, 100f),
             volumeDb = volumeDb.coerceIn(-40f, 10f),
             preGainDb = preGainDb.coerceIn(-12f, 0f),
+            crossfeed = crossfeed.coerceIn(0, 3),
             eq = eq.sanitized(),
             convGainDb = convGainDb.coerceIn(-30f, 10f),
             order = CHAIN,
@@ -119,7 +127,10 @@ data class DspParams(
     val restorationActive: Boolean get() = enabled && (preGainDb != 0f || declipOn || declipAuto || companderOn || bassOn || impactOn || vocalOn || volumeDb != 0f)
 
     /** Whether the chain changes the audio at all: the Restoration Engine or either EQ. */
-    val processes: Boolean get() = restorationActive || eqActive || convActive
+    val processes: Boolean get() = restorationActive || eqActive || convActive || crossfeed > 0
+
+    /** Without the hold buttons (compare, the changes): what the settings are. */
+    val unheld: DspParams get() = copy(compare = false, delta = false)
 
     /** The convolution EQ changes the audio (on, with a filter). */
     val convActive: Boolean get() = convOn && conv.isSet
@@ -147,10 +158,12 @@ data class DspParams(
         // then: the De-clipper (on, or Auto), Pre-gain, hold-to-compare, whether the De-clipper rebuilds
         if (enabled && (declipOn || declipAuto)) 1f else 0f,
         if (enabled) preGainDb else 0f,
-        if (enabled && compare) 1f else 0f,
+        if (processes && compare) 1f else 0f,
         if (declipOn || songClipped) 1f else 0f,
-        // then the Gentle dynamics rating
+        // then the Gentle dynamics rating, crossfeed (0 off .. 3 High), hold to hear the changes
         if (autoPerSong && gentleRating) 1f else 0f,
+        crossfeed.coerceIn(0, 3).toFloat(),
+        if (restorationActive && delta && !compare) 1f else 0f,
     )
 
     fun toNativeOrder() = order.map { it.id }.toIntArray()
@@ -171,6 +184,9 @@ data class DspParams(
         }
     }
 }
+
+/** Crossfeed's settings, by [DspParams.crossfeed]: off, then Low (bs2b's Jan Meier), Medium (Chu Moy), High (bs2b's default). */
+val CROSSFEED_LEVELS = listOf("Off", "Low", "Medium", "High")
 
 /**
  * Saved-settings key marking settings saved since the EQs got their own switch. Before that the

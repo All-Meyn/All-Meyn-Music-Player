@@ -102,6 +102,12 @@ struct Params {
     // The dynamics rating's ramp (auto settings per song): Standard restores fully up to 10 dB of
     // peak-to-loudness and not at all from 18 dB; Gentle from 8 to 16.5 dB (less for every song).
     bool  gentleRating = false;
+    // Crossfeed (headphones: some of each channel into the other, low frequencies only, like
+    // speakers), before the Headphone EQ, independent of the engine: 0 off, 1 Low, 2 Medium, 3 High.
+    int   crossfeed = 0;
+    // Hold to hear the changes: only what the Restoration Engine adds (its output minus the input,
+    // time- and phase-aligned, at the engine's Pre-gain), in place of the music.
+    bool  delta = false;
     // Processing order of the processors (a permutation of 0..kNumProcessors-1). Vocal & Detail
     // Restoration always runs first: setParams moves it to the front whatever order is given.
     int   order[kNumProcessors] = {kVocal, kCompander, kBass, kImpact};
@@ -455,6 +461,9 @@ private:
     void runVocal(float x[kMaxChannels], int n);
     void runEq(float x[kMaxChannels], int n);
     void runConv(float x[kMaxChannels], int n);
+    void runCrossfeed(float x[kMaxChannels], int n);
+    void setCrossfeedLevel(int level);
+    void matchPhase(float dry[kMaxChannels]);
     void takeOfferedConvolution();
 public:
     /** The song's source, from the file: see CutoffDetector::setSource. */
@@ -491,6 +500,21 @@ private:
     int cmpLen = 1, cmpPos = 0;
     Smoothed compareMix;
     double engPower = 0, origPower = 0, loudC = 0;
+
+    // Hold to hear the changes: the input through the same phase shifts as the engine's band splits
+    // (allpasses at the crossovers of each band-splitting processor that runs), so an engine that
+    // changes nothing nulls to silence.
+    LR4 dryComp[kBands - 1], dryImp[kBands - 1], dryBass;
+    bool dryCompOn = false, dryImpOn = false, dryBassOn = false;
+    Smoothed deltaMix;
+
+    // Crossfeed (Bauer stereophonic-to-binaural, as bs2b): each channel's lows, lowpassed, into the
+    // other; the direct path's highs shelved up to keep the overall response flat.
+    Smoothed crossfeedMix;
+    int crossfeedLevel = 0;
+    float xfA0Lo = 0, xfB1Lo = 0, xfA0Hi = 1, xfA1Hi = 0, xfB1Hi = 0, xfGain = 1;
+    float xfLo[kMaxChannels] {}, xfHi[kMaxChannels] {}, xfPrev[kMaxChannels] {};
+    bool crossfeedFresh = true;
     float compareDb = 0;
     float declipRate = 0;
     bool declipFresh = true, limiterFresh = true;
