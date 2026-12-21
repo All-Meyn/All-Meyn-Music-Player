@@ -12,6 +12,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 
 #include "dsp_stage.h"
 #include "output.h"
@@ -44,6 +45,13 @@ public:
     void setDopAllowed(bool allowed) { setDsdModes(allowed, false); }
     /** ReplayGain for songs opened from now on (the app passes Off for bit-perfect outputs). */
     void setReplayGain(ReplayGainMode m) { rgMode_ = (int) m; }
+    ReplayGainMode replayGain() const { return (ReplayGainMode) rgMode_.load(); }
+    /**
+     * [path]'s analysis (made by the app ahead of playback), used when that song opens or joins
+     * gaplessly. [inputGain]: the linear ReplayGain it was measured with; the limiter level counts
+     * only if the song gets that gain. Any thread.
+     */
+    void setSongSeed(const std::string& path, const SongSeed& seed, float inputGain);
     /** The DSP chain's settings (any time; applies at once). With processing on, DSD opens as PCM. */
     void setDsp(const DspSettings& s) { dsp_.setSettings(s); }
     /** The convolution EQ's filter (null = none); built for the stream right away. */
@@ -108,6 +116,10 @@ private:
     std::atomic<int> rgMode_{0};
     /** Sets [s]'s ReplayGain from its tags and the mode (PCM only). */
     void prepareGain(Source& s) const;
+    /** The analysis for the song [info] describes (empty if none). */
+    SongSeed seedFor(const SourceInfo& info) const;
+    mutable std::mutex seedLock_;
+    std::unordered_map<std::string, std::pair<SongSeed, float>> seeds_;  // path -> analysis, its input gain
 
     mutable std::mutex nextLock_;
     std::unique_ptr<Source> next_;

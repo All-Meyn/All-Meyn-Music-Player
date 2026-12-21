@@ -65,7 +65,7 @@ bool Player::open(const std::string& path, std::string& error) {
         std::lock_guard<std::mutex> g(errorLock_);
         error_.clear();
     }
-    dsp_.configure(info.sampleRate, info.channels, !info.dop && !info.nativeDsd, airHintFor(info));
+    dsp_.configure(info.sampleRate, info.channels, !info.dop && !info.nativeDsd, airHintFor(info), seedFor(info));
     output_ = std::move(output);
     decoder_ = std::thread(&Player::decodeLoop, this);
     state_ = (int) PlayerState::Paused;
@@ -93,6 +93,21 @@ void Player::prepareGain(Source& s) const {
     const auto mode = (ReplayGainMode) rgMode_.load();
     if (mode == ReplayGainMode::Off || s.info().dop || s.info().nativeDsd) return;
     s.setReplayGainDb(pickGainDb(readReplayGains(s.info().path), mode));
+}
+
+void Player::setSongSeed(const std::string& path, const SongSeed& seed, float inputGain) {
+    std::lock_guard<std::mutex> g(seedLock_);
+    if (seeds_.size() >= 64 && seeds_.find(path) == seeds_.end()) seeds_.clear();  // (the app re-sends the playing and next songs)
+    seeds_[path] = {seed, inputGain};
+}
+
+SongSeed Player::seedFor(const SourceInfo& info) const {
+    std::lock_guard<std::mutex> g(seedLock_);
+    const auto it = seeds_.find(info.path);
+    if (it == seeds_.end()) return {};
+    SongSeed s = it->second.first;
+    if (gainFactor(info.replayGainDb) != it->second.second) s.holdDb = 1;  // measured with another ReplayGain
+    return s;
 }
 
 bool Player::nextIsCompatible() const {
@@ -291,7 +306,7 @@ void Player::decodeLoop() {
                     std::lock_guard<std::mutex> t(trackLock_);
                     boundaries_.push_back({written_.load(), next->info()});
                 }
-                dsp_.sourceAt(written_.load(), airHintFor(next->info()));
+                dsp_.sourceAt(written_.load(), airHintFor(next->info()), seedFor(next->info()));
                 source_ = std::move(next);
                 sourceEnded_ = false;
                 continue;

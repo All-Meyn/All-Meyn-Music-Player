@@ -1,7 +1,9 @@
 // Host tests for the DSP chain (app/src/main/cpp/dsp). Modelled on Tetra-Expand's DspTests.
 #include <string>
 #include "dsp_chain.h"
+#include "song_analysis.h"
 
+#include <algorithm>
 #include <cmath>
 #include <thread>
 #include <atomic>
@@ -27,6 +29,8 @@ static std::vector<float> sine(double hz, double rmsDb, double seconds) {
     for (int i = 0; i < n; i++) v[2 * i] = v[2 * i + 1] = (float) (amp * std::sin(2 * PI * hz * i / SR));
     return v;
 }
+
+static float dbToGainTest(float db) { return std::pow(10.0f, db / 20.0f); }
 
 static double rmsDb(const std::vector<float>& v, double fromSec, double toSec) {
     const int a = (int) (fromSec * SR), b = (int) (toSec * SR);
@@ -1108,6 +1112,94 @@ int main() {
             }
             check(std::abs(engBest - best) <= 2, (std::string("compare: in time with the engine (samples apart)") + tag).c_str(), engBest - best);
         }
+    }
+
+    // Song analysis: a song in memory, read like a file.
+    {
+        struct MemReader : SongReader {
+            const std::vector<float>& v; size_t pos = 0;
+            explicit MemReader(const std::vector<float>& s) : v(s) {}
+            int read(float* out, int maxFrames) override {
+                const int n = (int) std::min<size_t>((size_t) maxFrames, (v.size() - pos) / 2);
+                std::copy(v.begin() + (long) pos, v.begin() + (long) (pos + 2 * (size_t) n), out);
+                pos += 2 * (size_t) n;
+                return n;
+            }
+            bool rewind() override { pos = 0; return true; }
+        };
+        // 30 s: a quiet passage, then loud hits that need the limiter after 20 s.
+        const int n = (int) (30.0 * SR);
+        std::vector<float> song(2 * n);
+        unsigned rng = 777;
+        for (int i = 0; i < n; i++) {
+            rng = rng * 1664525u + 1013904223u;
+            const float noise = ((rng >> 8) / 16777216.0f - 0.5f);
+            const double t = (double) i / SR;
+            const float level = t < 20.0 ? 0.25f : 1.9f;  // peaks at -0.4 dBFS after 20 s
+            const float am = 0.6f + 0.4f * (float) std::sin(2 * PI * 2.0 * t);
+            song[2 * i] = song[2 * i + 1] = level * noise * am;
+        }
+        Params e; e.companderOn = true; e.expansionPercent = 50; e.impactOn = true; e.impactPercent = 30; e.limiterOn = true;
+        MemReader reader(song);
+        const SongMeasure m = measureSong(reader, SR, 2, e.preGainDb);
+        check(m.ok && m.hasOpening, "analysis: the song's opening is learned", m.ok);
+        check(m.clipsPerSecond == 0.0f, "analysis: an unclipped song has no clips", m.clipsPerSecond);
+        const float hold = limiterHoldFor(reader, SR, 2, e, 1.0f, &m.opening);
+        check(hold < -0.5f, "analysis: the limiter level the song will need (dB)", hold);
+        // Live, as today: the limiter steps down after 20 s. Started from the analysis: no step.
+        for (bool seeded : {false, true}) {
+            auto live = song;
+            Chain c(SR, 2);
+            c.setParams(e);
+            if (seeded) c.seedSong(&m.opening, hold);
+            float first = 1, last = 0;
+            for (int i = 0; i + 512 <= n; i += 512) {
+                c.process(live.data() + 2 * i, 512);
+                if (i < (int) SR && i > (int) (0.1 * SR)) first = std::min(first, c.meters().limiterDb);
+                last = c.meters().limiterDb;
+            }
+            if (seeded) {
+                check(std::fabs(first - hold) < 0.05f, "analysis: the limiter holds the song's level from its start (dB)", first);
+                check(std::fabs(last - hold) < 0.05f, "...and still at the end: no step mid-song (dB)", last);
+            } else {
+                check(first > -0.01f && last < -0.5f, "analysis: without it, the limiter steps down mid-song (dB at the end)", last);
+            }
+        }
+        // A clipped song: the De-clipper's detection counts its clips.
+        auto clipped = song;
+        for (float& v : clipped) v = std::clamp(v * 2.0f, -0.5f, 0.5f);
+        MemReader clippedReader(clipped);
+        const SongMeasure mc = measureSong(clippedReader, SR, 2, 0.0f);
+        check(mc.clipsPerSecond >= kAutoDeclipPerSecond, "analysis: a clipped song's clips per second (Auto threshold 1)", mc.clipsPerSecond);
+        // De-clipper Auto on an unclipped song: the stage runs (same delay) but rebuilds nothing.
+        Params d; d.declipOn = true; d.declipRepair = false;
+        auto out = clipped;
+        {
+            Chain c(SR, 2); c.setParams(d);
+            for (int i = 0; i + 512 <= n; i += 512) c.process(out.data() + 2 * i, 512);
+        }
+        Chain probe(SR, 2);
+        Params on; on.declipOn = true; probe.setParams(on);
+        const int delay = (int) std::lround(std::pow(2.0, std::round(std::log2(0.0116 * SR))));
+        double maxDiff = 0;
+        const int processed = n / 512 * 512;
+        for (int i = delay + 10; i < processed; i++) maxDiff = std::max(maxDiff, (double) std::fabs(out[2 * i] - clipped[2 * (i - delay)]));
+        check(maxDiff == 0.0, "De-clipper Auto, unclipped song: the audio passes delayed, untouched", maxDiff);
+    }
+
+    // The limiter seeded lower than the previous song rises to it; seeded below a hold it goes down.
+    {
+        TruePeakLimiter l;
+        l.setup(SR, 2, -1.05f);
+        float x[kMaxChannels] = {0.1f, 0.1f};
+        l.seedHold(dbToGainTest(-3.0f));
+        float g = 1;
+        for (int i = 0; i < 1000; i++) { x[0] = x[1] = 0.1f; g = l.process(x); }
+        check(std::fabs(20 * std::log10(g) + 3.0) < 0.01, "limiter seed: held at the seeded level on quiet audio (dB)", 20 * std::log10(g));
+        l.newSong();
+        l.seedHold(dbToGainTest(-1.0f));
+        for (int i = 0; i < (int) (0.2 * SR); i++) { x[0] = x[1] = 0.1f; g = l.process(x); }
+        check(std::fabs(20 * std::log10(g) + 1.0) < 0.01, "limiter seed: rises to the next song's level (dB)", 20 * std::log10(g));
     }
 
     std::printf(failures ? "%d DSP test(s) FAILED\n" : "DSP tests passed\n", failures);

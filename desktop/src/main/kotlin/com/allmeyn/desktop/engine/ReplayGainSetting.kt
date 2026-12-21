@@ -16,6 +16,7 @@ enum class ReplayGainMode(val label: String) {
     /** Tells the engine, for songs opened from now on. */
     fun apply(output: OutputSettings) {
         if (NativeEngine.isReady) NativeEngine.playerSetReplayGain(if (appliesTo(output)) ordinal else 0)
+        SongScan.settingsChanged()  // the analysis is measured with the song's ReplayGain
     }
 
     companion object {

@@ -1,10 +1,14 @@
 package com.allmeyn.player.audio
 
 import android.content.Context
+import android.os.Handler
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import com.allmeyn.player.usb.UsbAudioDriver
 import com.allmeyn.player.usb.UsbAudioOutputProvider
 import com.allmeyn.player.usb.UsbDacManager
@@ -17,6 +21,8 @@ import com.allmeyn.player.usb.UsbDacManager
  * - Wraps the audio sink with [CaptureAudioSink] so plugins see every buffer before output.
  * - Gives the sink a [UsbAudioOutputProvider], so output goes to the custom USB driver when it's
  *   on and to a normal AudioTrack otherwise.
+ * - Wraps the audio renderers with [SongTaggingRenderer], so the sink knows which song each stream
+ *   is (song analysis).
  */
 @UnstableApi
 class AllMeynRenderersFactory(
@@ -43,6 +49,22 @@ class AllMeynRenderersFactory(
             .setAudioOutputProvider(UsbAudioOutputProvider(context, usbDriver))
             .build()
         return CaptureAudioSink(sink, usbDac::onPcmConfigured) { usbDriver.isActive }
+    }
+
+    override fun buildAudioRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        audioSink: AudioSink,
+        eventHandler: Handler,
+        eventListener: AudioRendererEventListener,
+        out: ArrayList<Renderer>,
+    ) {
+        val from = out.size
+        super.buildAudioRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, audioSink, eventHandler, eventListener, out)
+        val sink = audioSink as? CaptureAudioSink ?: return
+        for (i in from until out.size) out[i] = SongTaggingRenderer(out[i], sink)
     }
 
     companion object {

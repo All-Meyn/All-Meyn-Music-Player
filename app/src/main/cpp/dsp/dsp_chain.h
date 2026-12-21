@@ -96,6 +96,9 @@ struct Params {
     // Hold-to-compare: plays the input untouched by the Restoration Engine (as with it off; the
     // EQs, Volume and the limiter still apply) turned down or up to the engine's loudness.
     bool  compare = false;
+    // De-clipper Auto: the stage runs (its delay stays the same from song to song), but rebuilds
+    // clips only when this is on (on for songs the analysis found clipped, and with the switch on).
+    bool  declipRepair = true;
     // Processing order of the processors (a permutation of 0..kNumProcessors-1). Vocal & Detail
     // Restoration always runs first: setParams moves it to the front whatever order is given.
     int   order[kNumProcessors] = {kVocal, kCompander, kBass, kImpact};
@@ -261,6 +264,8 @@ public:
     int delay() const { return window; }
     /** Clipped runs rebuilt since the last call (and cleared). */
     int takeRepaired() { const int n = repaired; repaired = 0; return n; }
+    /** Off: clips are left as they are (the stage still delays the audio by delay()). */
+    void setRepair(bool on) { repair = on; }
 private:
     struct Run { long start; int len; };
     void solve(int ch, long p);                 // sparse rebuild of the clips in [p, p + window/2)
@@ -272,6 +277,7 @@ private:
     std::vector<float> orig[kMaxChannels];        // the input as it came (solves read this, not repairs)
     std::vector<signed char> clip[kMaxChannels];  // +1 / -1 = part of a detected clip
     std::vector<Run> runs[kMaxChannels];          // detected, not yet rebuilt (oldest first)
+    bool repair = true;
     int len = 1, maxRun = 0, window = 256, minSparseRun = 3;
     long n[kMaxChannels] {};
     long runStart[kMaxChannels] {};
@@ -304,7 +310,12 @@ public:
     /** Clears the audio; [keepHold] keeps the level held so far (a seek within the song). */
     void reset(bool keepHold = false);
     /** A new song begins: the held level rises back to 1 (unless the new song needs it lower). */
-    void newSong() { recovering = true; }
+    void newSong() { recovering = true; recoverTo = 1.0f; }
+    /**
+     * A new song whose level is known (song analysis): held at [gain] from its start, so it never
+     * steps down mid-song. Rises to it at 60 dB/s from a lower level, or goes straight down to it.
+     */
+    void seedHold(float gain);
     /** One frame in place: the frame delay() frames earlier, limited. Returns the gain applied. */
     float process(float x[kMaxChannels]);
     int delay() const { return window - 1 + kHalfTaps; }
@@ -322,6 +333,7 @@ private:
     long pos = 0;
     double rampSum = 0;
     float released = 1, lastInterval = 0;     // released = the held level
+    float recoverTo = 1;                      // where newSong() / seedHold() let it rise to
     bool recovering = false;
 };
 
@@ -343,6 +355,17 @@ public:
     float macro() const { return macroAmount * warm; }
     /** What the song measures as (0..1), without the fade-in at its start: for the screen. */
     float measured() const { return std::min(microAmount, macroAmount); }
+    /** What the meter has learned about a song (song analysis: after its opening). */
+    struct Start { float psrDb, meanDb, varDb, micro, macro; };
+    Start learned() const { return {psrDb, meanDb, varDb, microAmount, macroAmount}; }
+    /** Loudness readings heard so far (one per 100 ms of music). */
+    long readings() const { return heard; }
+    /**
+     * Starts a song knowing [s] (what the meter learned from the song's opening, measured ahead):
+     * the amount is right from its first sample (still faded in over 8 s), and the meter keeps
+     * following the song from there.
+     */
+    void start(const Start& s);
 private:
     double sr = 48000;
     float peak = 0, peakDecay = 1, rmsMs = 0, rmsC = 0, psrDb = 14, psrC = 0;
@@ -382,7 +405,13 @@ public:
      * A new song begins (gapless join or the next song): the limiter's held level is let go and
      * the dynamics meter starts learning the new song (restoring fades in again).
      */
-    void newSong() { limiter.newSong(); dynMeter.reset(); }
+    void newSong() { limiter.newSong(); dynMeter.reset(); limiterSeedPending = false; }
+    /**
+     * The song that just started was analysed: the dynamics meter starts from [opening] (null =
+     * unknown), and the limiter holds [limiterDb] (dB, <= 0; > 0 = unknown) from its start.
+     * Call right after newSong() (or on a fresh chain), before its audio.
+     */
+    void seedSong(const DynamicsMeter::Start* opening, float limiterDb);
     const Meters& meters() const { return m; }
     double sampleRate() const { return sr; }
     int channels() const { return chans; }
@@ -454,6 +483,8 @@ private:
     float compareDb = 0;
     float declipRate = 0;
     bool declipFresh = true, limiterFresh = true;
+    float limiterSeed = 1;  // the analysed song's limiter level (linear), handed over when it runs
+    bool limiterSeedPending = false;
 
     VocalState voc;
     float vocLowC, vocHighC, airC, airC2;          // one-pole coefficients (airC2 at 2x rate)

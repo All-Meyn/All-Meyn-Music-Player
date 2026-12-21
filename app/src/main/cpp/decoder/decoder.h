@@ -49,4 +49,14 @@ Decoder *dsd_open(int fd, int dop, uint32_t native_max_rate, char *err, int err_
 /** APE/WavPack through FFmpeg. NULL if not supported or FFmpeg isn't built in. */
 Decoder *ff_open(int fd, char *err, int err_len);
 
+/**
+ * Any container and codec this FFmpeg build reads (FLAC, ALAC/AAC in M4A, MP3, WAV, AIFF, APE,
+ * WavPack): for song analysis, which reads the next song ahead of playback. The length may be
+ * unknown (total_frames 0). NULL if unreadable or FFmpeg isn't built in.
+ */
+Decoder *ff_open_any(int fd, char *err, int err_len);
+
+/** A tag of a decoder from ff_open / ff_open_any (key any case), e.g. "REPLAYGAIN_TRACK_GAIN"; NULL if missing. */
+const char *ff_tag(Decoder *d, const char *key);
+
 #endif
