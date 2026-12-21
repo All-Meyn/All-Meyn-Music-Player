@@ -1,5 +1,13 @@
 package com.allmeyn.player.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import com.allmeyn.player.library.SettingsTransfer
+import com.allmeyn.player.AllMeynApp
 import com.allmeyn.player.dsp.DSD_PCM_CUTOFFS
 import com.allmeyn.player.decode.DsdPcm
 import androidx.compose.ui.platform.LocalContext
@@ -53,8 +61,50 @@ import com.allmeyn.player.playback.ReplayGain
 import com.allmeyn.player.usb.UsbAudioDriver
 import kotlin.math.roundToInt
 
-/** Music folders, links to the sound screens, playback, appearance and the plugin tap. */
+/**
+ * Settings export / import: one text file (SettingsBackup) to move the sound settings, saved EQs,
+ * the EQ per output and the playlists to the Windows app or another phone, or keep as a backup.
+ */
 @UnstableApi
+@Composable
+private fun BackupSection() {
+    val context = LocalContext.current
+    val app = context.applicationContext as AllMeynApp
+    val scope = rememberCoroutineScope()
+    var note by remember { mutableStateOf<String?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            note = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(SettingsTransfer.export(app).toByteArray()) }
+                    "Saved. Import it in the Windows app or on another phone (Settings → Backup)."
+                }.getOrElse { "Couldn't save: ${it.message}" }
+            }
+        }
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes().takeIf { b -> b.size <= 8_000_000 }?.decodeToString() } }.getOrNull()
+            }
+            note = if (text == null) "Couldn't read that file." else withContext(Dispatchers.IO) { SettingsTransfer.import(app, text) }
+        }
+    }
+    Text(
+        "Export saves the Restoration Engine and EQ settings, your saved EQs, the EQ per output and your playlists in one file, " +
+            "to import in the Windows app or on another phone. Playlists find their songs by title, artist and album. " +
+            "Impulse-response WAVs aren't included.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { save.launch("All-Meyn settings.txt") }, glass = AppGlass.regular) { Text("Export settings") }
+        OutlinedButton(onClick = { open.launch(arrayOf("text/*", "application/octet-stream")) }, glass = AppGlass.regular) { Text("Import settings") }
+    }
+    note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+}
+
 /**
  * DSD played as PCM: its low-pass (40 kHz at 176.4 kHz, or 30 / 24 kHz at 88.2 kHz) and the +6 dB
  * to PCM's level (per song, as far as its peaks allow). Saved in DsdPcm; a DSD song re-opens.
@@ -88,6 +138,8 @@ private fun DsdPcmSetting() {
     }
 }
 
+/** Music folders, links to the sound screens, playback, appearance and the plugin tap. */
+@UnstableApi
 @Composable
 fun SettingsScreen(
     library: MusicLibrary.State,
@@ -163,6 +215,7 @@ fun SettingsScreen(
             }
             DsdPcmSetting()
         }
+        Section("Backup") { BackupSection() }
         Section("Appearance") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Background art", Modifier.weight(1f), fontWeight = FontWeight.Medium)
