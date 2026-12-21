@@ -31,6 +31,7 @@ import java.util.concurrent.Executors
  * last song is remembered, so the widget still shows it after the app or the phone restarts. Its
  * buttons work through the player's session while it's alive; with nothing to play they open the app.
  */
+@UnstableApi
 class NowPlayingWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val app = context.applicationContext
