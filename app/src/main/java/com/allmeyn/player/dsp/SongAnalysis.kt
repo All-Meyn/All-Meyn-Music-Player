@@ -121,6 +121,12 @@ object AutoProfile {
     const val TARGET_HI_DB = 0.8f
 
     /**
+     * The most Dynamics auto settings give a song (%): even a song that has lost all its dynamics.
+     * (The engine's dynamics rating, the restore amount, then scales it down for songs that kept some.)
+     */
+    const val MAX_DYNAMICS = 40f
+
+    /**
      * The settings a song's effects are measured at, once: the engine's defaults (what the rules
      * were tuned at), without the EQs and Volume, so a song's measurement never goes out of date.
      */
@@ -147,7 +153,7 @@ object AutoProfile {
 
     internal fun dynamics(base: Float, e: FloatArray): Float {
         if (base <= 0f) return base  // compression (or none) is left as set
-        var d = (base * hiScale(e)).coerceIn(10f, 65f)
+        var d = (base * hiScale(e)).coerceIn(10f, MAX_DYNAMICS)
         // No loudness range gained in a song being restored (squashed / limited masters): gently.
         if (e[SongAnalysis.E_LRA] < 0.2f && e[SongAnalysis.E_RESTORE] > 0.5f) d = min(d, 20f)
         return d

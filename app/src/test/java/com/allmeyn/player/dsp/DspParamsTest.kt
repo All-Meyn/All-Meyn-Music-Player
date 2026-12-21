@@ -218,19 +218,20 @@ class DspParamsTest {
         //                         hi    sub   pres  top   lra   restore
         val calm = floatArrayOf(0.8f, 0.0f, 0.0f, -0.2f, 1.0f, 1.0f)
         val p = AutoProfile.apply(base, at(calm))
-        assertEquals(50f, p.expansionPercent, 0.01f); assertEquals(30f, p.impactPercent, 0.01f)
+        assertEquals(40f, p.expansionPercent, 0.01f); assertEquals(30f, p.impactPercent, 0.01f)  // (Dynamics: 40 at most)
         assertEquals(50f, p.presencePercent, 0.01f); assertEquals(5f, p.airPercent, 0.01f)  // on target: as set
         // Sharper cymbals (+1.6 dB): Dynamics and Impact halved.
         val sharp = AutoProfile.apply(base, at(floatArrayOf(1.6f, 0f, 0f, -0.2f, 1f, 1f)))
         assertEquals(25f, sharp.expansionPercent, 0.01f); assertEquals(15f, sharp.impactPercent, 0.01f)
         // Never past the limits, either way.
         assertEquals(10.5f, AutoProfile.apply(base, at(floatArrayOf(9f, 0f, 0f, -0.2f, 1f, 1f))).impactPercent, 0.01f)  // (x 0.35 at most)
-        assertEquals(65f, AutoProfile.apply(base, at(floatArrayOf(0.01f, 0f, 0f, -0.2f, 1f, 1f))).expansionPercent, 0.01f)
+        assertEquals(40f, AutoProfile.apply(base, at(floatArrayOf(0.01f, 0f, 0f, -0.2f, 1f, 1f))).expansionPercent, 0.01f)
+        assertEquals(39f, AutoProfile.apply(base.copy(expansionPercent = 30f), at(floatArrayOf(0.01f, 0f, 0f, -0.2f, 1f, 1f))).expansionPercent, 0.01f)
         // Sub-bass lifted 0.8 dB: Impact halved again.
         assertEquals(15f, AutoProfile.apply(base, at(floatArrayOf(0.8f, 0.8f, 0f, -0.2f, 1f, 1f))).impactPercent, 0.01f)
         // No loudness range gained in a song being restored: gentle Dynamics; not for an already dynamic song.
         assertEquals(20f, AutoProfile.apply(base, at(floatArrayOf(0.8f, 0f, 0f, -0.2f, 0.1f, 0.9f))).expansionPercent, 0.01f)
-        assertEquals(50f, AutoProfile.apply(base, at(floatArrayOf(0.8f, 0f, 0f, -0.2f, 0.1f, 0.3f))).expansionPercent, 0.01f)
+        assertEquals(40f, AutoProfile.apply(base, at(floatArrayOf(0.8f, 0f, 0f, -0.2f, 0.1f, 0.3f))).expansionPercent, 0.01f)
         // Presence band raised 0.5 dB: Presence 20; top octave lost 1 dB: Air 13.
         val tone = AutoProfile.apply(base, at(floatArrayOf(0.8f, 0f, 0.5f, -1.0f, 1f, 1f)))
         assertEquals(20f, tone.presencePercent, 0.01f); assertEquals(13f, tone.airPercent, 0.01f)
