@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Needed for setPreferredMixerAttributes (bit-perfect USB). Normal permission, auto-granted. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- The Bluetooth codec in use (Now playing's Output line): "Nearby devices", asked for the first
+         time music plays over Bluetooth; Android 11 and older: BLUETOOTH, auto-granted. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
 
     <!-- USB DACs are optional; the app also plays through the phone speaker. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />

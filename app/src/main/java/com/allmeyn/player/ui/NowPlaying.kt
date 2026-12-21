@@ -48,11 +48,12 @@ fun NowPlaying(
     driverRoute: String,
     gainLabel: String?,
     dspOn: Boolean,
+    bluetoothLabel: String?,
     onDacVolume: (Int) -> Unit,
     restorationButton: @Composable () -> Unit,
 ) {
     val details: @Composable () -> Unit = {
-        NowPlayingDetails(player, sourceLabel, peak, driver, driverRoute, gainLabel, dspOn, onDacVolume, restorationButton)
+        NowPlayingDetails(player, sourceLabel, peak, driver, driverRoute, gainLabel, dspOn, bluetoothLabel, onDacVolume, restorationButton)
     }
     val wide = LocalWindowSize.current.wide
     BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = LocalBottomBarPadding.current)) {
@@ -88,6 +89,7 @@ private fun NowPlayingDetails(
     driverRoute: String,
     gainLabel: String?,
     dspOn: Boolean,
+    bluetoothLabel: String?,
     onDacVolume: (Int) -> Unit,
     restorationButton: @Composable () -> Unit,
 ) {
@@ -151,7 +153,7 @@ private fun NowPlayingDetails(
             "Output",
             if (driver.active) "${driver.deviceName ?: "USB DAC"} · All-Meyn USB driver · " +
                 (if (dspOn) "DSP on" else "bit-perfect") + " · ${driverRoute.removePrefix("USB driver · ")}"
-            else "Android audio",
+            else bluetoothLabel ?: "Android audio",
         )
         if (!driver.active && gainLabel != null) InfoLine("Gain", "ReplayGain $gainLabel")
         if (!sourceLabel.contains("DoP")) {
