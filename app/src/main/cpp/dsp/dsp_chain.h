@@ -500,6 +500,22 @@ private:
     int cmpLen = 1, cmpPos = 0;
     Smoothed compareMix;
     double engPower = 0, origPower = 0, loudC = 0;
+    // Loudness as ITU BS.1770 hears it (K-weighting: the head's treble lift and a 38 Hz highpass),
+    // so the match is short-term LUFS (3 s), not plain RMS: lifted treble counts for more, sub-bass
+    // for less. One pair of filters per path (the engine's output, the input before Pre-gain).
+    struct KWeight {
+        float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+        float z1[kMaxChannels] {}, z2[kMaxChannels] {};
+        float process(int ch, float x) {
+            const float y = b0 * x + z1[ch];
+            z1[ch] = b1 * x - a1 * y + z2[ch];
+            z2[ch] = b2 * x - a2 * y;
+            return y;
+        }
+        void reset() { for (int c = 0; c < kMaxChannels; c++) z1[c] = z2[c] = 0; }
+    };
+    KWeight kwEngShelf, kwEngHp, kwOrigShelf, kwOrigHp;
+    void setupKWeighting();
 
     // Hold to hear the changes: the input through the same phase shifts as the engine's band splits
     // (allpasses at the crossovers of each band-splitting processor that runs), so an engine that

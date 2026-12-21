@@ -431,7 +431,8 @@ constexpr float kLraPerStd = 2.75f;                           // EBU LRA ~ 2.75 
 // learn a song is already dynamic, so a quiet, sparse intro was restored fully (up to +3 dB louder
 // than recorded) and then sounded quieter once the song picked up.
 constexpr double kRestoreWarmSeconds = 8.0;
-// Hold-to-compare: the engine's and the input's loudness are averaged over ~3 s; the match is kept
+// Hold-to-compare: the engine's and the input's loudness (K-weighted: short-term LUFS) are averaged
+// over ~3 s; the match is kept
 // within -30..+12 dB.
 constexpr double kCompareLoudnessSeconds = 3.0;
 constexpr float kCompareMinDb = -30.0f, kCompareMaxDb = 12.0f;
@@ -780,6 +781,7 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     cmpLen = declip.delay() + 1;
     cmpRing.assign((size_t) cmpLen * chans, 0.0f);
     loudC = 1.0 - std::exp(-1.0 / (kCompareLoudnessSeconds * sr));
+    setupKWeighting();
     dynMeter.setup(sr);
     limiter.setup(sr, chans, kLimiterCeilingDb - 0.05f);  // margin for the short interpolator
     attFast = pole(kAttFastS, sr);
@@ -1234,6 +1236,30 @@ void Chain::runVocal(float x[kMaxChannels], int n) {
     }
 }
 
+void Chain::setupKWeighting() {
+    // BS.1770's two stages for any sample rate (as libebur128 / pyloudnorm derive them).
+    KWeight shelf, hp;
+    {
+        const double f0 = 1681.974450955533, gDb = 3.999843853973347, q = 0.7071752369554196;
+        const double k = std::tan(kPi * f0 / sr), vh = std::pow(10.0, gDb / 20.0), vb = std::pow(vh, 0.4996667741545416);
+        const double a0 = 1.0 + k / q + k * k;
+        shelf.b0 = (float) ((vh + vb * k / q + k * k) / a0);
+        shelf.b1 = (float) (2.0 * (k * k - vh) / a0);
+        shelf.b2 = (float) ((vh - vb * k / q + k * k) / a0);
+        shelf.a1 = (float) (2.0 * (k * k - 1.0) / a0);
+        shelf.a2 = (float) ((1.0 - k / q + k * k) / a0);
+    }
+    {
+        const double f0 = 38.13547087602444, q = 0.5003270373238773;
+        const double k = std::tan(kPi * f0 / sr), a0 = 1.0 + k / q + k * k;
+        hp.b0 = 1.0f; hp.b1 = -2.0f; hp.b2 = 1.0f;  // (its gain is the same on both paths: it cancels)
+        hp.a1 = (float) (2.0 * (k * k - 1.0) / a0);
+        hp.a2 = (float) ((1.0 - k / q + k * k) / a0);
+    }
+    kwEngShelf = kwOrigShelf = shelf;
+    kwEngHp = kwOrigHp = hp;
+}
+
 void Chain::matchPhase(float dry[kMaxChannels]) {
     // Each band-splitting processor that runs shifts the phase like its crossovers' allpasses (its
     // bands sum back to exactly that); the same, crossfaded by its on/off mix.
@@ -1354,7 +1380,12 @@ void Chain::process(float* data, int frames) {
         // loudness instead. Both loudnesses are measured all the time.
         {
             float e = 0, o = 0;
-            for (int c = 0; c < chans; c++) { e += x[c] * x[c]; o += orig[c] * orig[c]; }
+            for (int c = 0; c < chans; c++) {
+                const float ke = kwEngHp.process(c, kwEngShelf.process(c, x[c]));
+                const float ko = kwOrigHp.process(c, kwOrigShelf.process(c, orig[c]));
+                e += ke * ke;
+                o += ko * ko;
+            }
             if (deltaMix.value() <= 0) {  // (not while the changes play instead of the music)
                 engPower += loudC * (e - engPower);
                 origPower += loudC * (o - origPower);
@@ -1399,6 +1430,8 @@ void Chain::process(float* data, int frames) {
             if (std::fabs(eqFilters[i].z1[c]) < 1e-30) eqFilters[i].z1[c] = 0;
             if (std::fabs(eqFilters[i].z2[c]) < 1e-30) eqFilters[i].z2[c] = 0;
         }
+    for (KWeight* k : {&kwEngShelf, &kwEngHp, &kwOrigShelf, &kwOrigHp})
+        for (int c = 0; c < kMaxChannels; c++) { snap(k->z1[c]); snap(k->z2[c]); }
     m.vocalDb = vocFresh ? 0.0f : vocalMix.value() * amplitudeToDb(voc.gain);
     m.airCutoffHz = cutoffDet.cutoffHz();
     m.outputPeak = peak;

@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.border
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,6 +104,7 @@ private val opraLogo: ImageBitmap? by lazy {
  */
 @Composable
 fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
+    ReleaseAbOnLeave(onChange)
     var meters by remember { mutableStateOf<DspMeters?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -126,7 +128,7 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         "and DSD plays as PCM. Off = untouched audio again. The Headphone EQ has its own switch.",
                 )
                 val amount = meters?.restoreAmount
-                if (p.compare) {
+                if (p.compare && p.processes) {
                     Text(compareLabel(meters?.compareDb ?: 0f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 } else if (p.delta && p.restorationActive) {
                     Text("Playing only what the engine adds to the music", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -134,13 +136,14 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                     Text(restoreLabel(amount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
                 if (p.processes) {
-                    HoldButton(p.compare, "Hold to hear the original", "Release to hear the engine") { held -> onChange { it.copy(compare = held) } }
+                    AbButton(p.compare, "A/B: hear the original", "A/B: back to the engine") { v -> onChange { it.copy(compare = v) } }
                 }
-                // Hold to hear the changes: only what the engine adds (rebuilt peaks, sharpened attacks, Air), to
+                // Hear only the changes: what the engine adds (rebuilt peaks, sharpened attacks, Air), to
                 // hear where it does too much.
                 if (p.restorationActive) {
-                    HoldButton(p.delta, "Hold to hear the changes", "Release to hear the music") { held -> onChange { it.copy(delta = held) } }
+                    AbButton(p.delta, "Hear only the changes", "Back to the music") { v -> onChange { it.copy(delta = v) } }
                 }
+                if (p.processes) AbNote()
                 if (p.enabled) {
                     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Auto settings per song", Modifier.weight(1f), fontWeight = FontWeight.Medium)
@@ -325,6 +328,7 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
  */
 @Composable
 fun HeadphoneEqScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput: OutputId?, onChange: ((DspParams) -> DspParams) -> Unit) {
+    ReleaseAbOnLeave(onChange)
     val p = params
     val eqStore = remember { DesktopEqProfiles() }
     var savedEqs by remember { mutableStateOf(eqStore.load()) }
@@ -398,7 +402,8 @@ fun HeadphoneEqScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput
             )
             // Hold-to-compare: the original without the EQs, crossfeed or the engine, at their loudness.
             if (p.processes) {
-                HoldButton(p.compare, "Hold to hear the original", "Release to hear the EQ") { held -> onChange { it.copy(compare = held) } }
+                AbButton(p.compare, "A/B: hear the original", "A/B: back to the EQ") { v -> onChange { it.copy(compare = v) } }
+                AbNote()
             }
             Section("Crossfeed", on = p.crossfeed > 0) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -594,12 +599,14 @@ private val MeterUp = Color(0xFFE53935)    // boost (red), the Android colours
 private val MeterDown = Color(0xFFFDD835)  // cut (yellow)
 
 /**
- * A hold button (hold-to-compare, hold to hear the changes): while pressed the chain plays the other
- * thing (it crossfades in ~20 ms); let go to come back. Leaving the screen lets go too.
+ * A loudness-matched A/B button (the original; the changes): tap to switch over and tap again to
+ * come back, or hold to listen only while pressed. The chain crossfades in ~20 ms. Leaving the
+ * screen switches back (see [ReleaseAbOnLeave]).
  */
 @Composable
-private fun HoldButton(held: Boolean, idleText: String, heldText: String, onHold: (Boolean) -> Unit) {
-    val hold by rememberUpdatedState(onHold)
+private fun AbButton(on: Boolean, idleText: String, onText: String, onSet: (Boolean) -> Unit) {
+    val set by rememberUpdatedState(onSet)
+    val isOn by rememberUpdatedState(on)
     val shape = RoundedCornerShape(20.dp)
     val color = MaterialTheme.colorScheme.primary
     Box(
@@ -607,15 +614,48 @@ private fun HoldButton(held: Boolean, idleText: String, heldText: String, onHold
             .padding(top = 10.dp)
             .clip(shape)
             .border(1.dp, color, shape)
-            .background(if (held) color.copy(alpha = 0.22f) else Color.Transparent)
+            .background(if (on) color.copy(alpha = 0.22f) else Color.Transparent)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
-                    hold(true)
-                    try { tryAwaitRelease() } finally { hold(false) }
+                    val wasOn = isOn
+                    if (!wasOn) set(true)
+                    val pressedAt = System.currentTimeMillis()
+                    var released = false
+                    try {
+                        released = tryAwaitRelease()
+                    } finally {
+                        val tap = released && System.currentTimeMillis() - pressedAt < AB_TAP_MS
+                        // A tap on: stays on (switched). A tap while on, a hold, or a cancelled press: back.
+                        if (wasOn || !tap) set(false)
+                    }
                 })
             }
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(if (held) heldText else idleText, color = color, style = MaterialTheme.typography.labelLarge)
+        Text(if (on) onText else idleText, color = color, style = MaterialTheme.typography.labelLarge)
     }
 }
+
+/** Longer than this is a hold (listen while pressed), shorter a tap (switch). */
+private const val AB_TAP_MS = 350L
+
+/** Leaving an A/B screen switches back to what the settings play. */
+@Composable
+private fun ReleaseAbOnLeave(onChange: ((DspParams) -> DspParams) -> Unit) {
+    val change by rememberUpdatedState(onChange)
+    DisposableEffect(Unit) {
+        onDispose { change { if (it.compare || it.delta) it.unheld else it } }
+    }
+}
+
+/** How the A/B buttons work and what the match is. */
+@Composable
+private fun AbNote() {
+    Text(
+        "A/B: tap to switch, or hold to listen while pressed. The original is matched to the same loudness " +
+            "(short-term LUFS, measured before Pre-gain and after the engine and EQs), so louder never sounds better.",
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+}
+

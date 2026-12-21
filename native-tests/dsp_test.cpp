@@ -1201,7 +1201,7 @@ int main() {
         Params cmp = eq; cmp.compare = true;
         const auto withEq = run(eq, noise), compared = run(cmp, noise);
         const double levelDiff = rmsDb(compared, 6.0, 8.0) - rmsDb(withEq, 6.0, 8.0);
-        check(std::fabs(levelDiff) < 0.5, "compare: with the EQ on, the original at the EQ's loudness (dB apart)", levelDiff);
+        check(std::fabs(levelDiff) < 1.0, "compare: with the EQ on, the original at the EQ's loudness (RMS dB apart; matched as LUFS)", levelDiff);
         // its spectrum is the original's: the 1 kHz boost is gone (compare the ratio 1 kHz / 100 Hz)
         auto bandRatio = [&](const std::vector<float>& v) {
             Params lo; lo.eqOn = true; lo.eqBandCount = 1;
@@ -1217,6 +1217,25 @@ int main() {
         };
         const double boost = bandRatio(withEq) - bandRatio(noise), held = bandRatio(compared) - bandRatio(noise);
         check(boost > 6.0 && std::fabs(held) < 1.0, "compare: the EQ's boost is gone while held (dB left of +9)", held);
+    }
+
+    // The match is loudness as heard (K-weighted, BS.1770), not plain RMS: a sub-bass boost counts
+    // for less than its RMS, a treble boost for more.
+    {
+        auto noise = shapedNoise([](double f) { return 1000.0 / std::max(f, 20.0); }, SR, 8.0, 5);  // pink-ish
+        auto matchFor = [&](int type, float hz, float db, double& rmsDiff) {
+            Params eq; eq.eqOn = true; eq.eqBandCount = 1; eq.eqBands[0] = EqBand{type, hz, db, 0.7f};
+            Chain c(SR, 2);
+            c.setParams(eq);
+            auto out = noise;
+            for (size_t i = 0; i + 1024 <= out.size(); i += 1024) c.process(out.data() + i, 512);
+            rmsDiff = rmsDb(out, 6.0, 8.0) - rmsDb(noise, 6.0, 8.0);
+            return (double) c.meters().compareDb;
+        };
+        double rmsBass, rmsTreble;
+        const double bass = matchFor(kEqLowShelf, 50.0f, 12.0f, rmsBass), treble = matchFor(kEqHighShelf, 3000.0f, 9.0f, rmsTreble);
+        check(bass < rmsBass - 1.0, "compare: a sub-bass boost counts for less than its RMS (dB below)", rmsBass - bass);
+        check(treble > rmsTreble + 0.5, "compare: a treble boost counts for more than its RMS (dB above)", treble - rmsTreble);
     }
 
     // Song analysis: a song in memory, read like a file.
