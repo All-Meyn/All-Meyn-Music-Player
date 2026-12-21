@@ -25,7 +25,9 @@ val sharedSources = tasks.register<Sync>("sharedSources") {
         "com/allmeyn/player/dsp/ConvolutionEq.kt", "com/allmeyn/player/dsp/ConvolutionFiles.kt",
         "com/allmeyn/player/dsp/OpraPresets.kt", "com/allmeyn/player/ui/OpraPresetPicker.kt",
         "com/allmeyn/player/dsp/OutputEqs.kt", "com/allmeyn/player/ui/GlassFrost.kt",
-        "com/allmeyn/player/ui/RestorationEngineButton.kt") }
+        "com/allmeyn/player/ui/RestorationEngineButton.kt", "com/allmeyn/player/dsp/SongAnalysis.kt",
+        "com/allmeyn/player/library/SettingsBackup.kt", "com/allmeyn/player/library/CueSheet.kt",
+        "com/allmeyn/player/ui/OpenSourceNotices.kt", "com/allmeyn/player/ui/OpenSourceLicences.kt") }
     into(layout.buildDirectory.dir("shared-src"))
 }
 kotlin.sourceSets.main { kotlin.srcDir(sharedSources) }
@@ -39,6 +41,8 @@ tasks.processResources {
     // OPRA's headphone EQ presets and logo, the same files the Android app bundles.
     from("../app/src/main/assets/opra/presets.tsv.gz") { rename { "opra_presets.tsv.gz" } }
     from("../app/src/main/res/drawable-nodpi/opra_logo.png")
+    // The repository's GPL-3.0 text, for Settings → Open-source licences.
+    from("../LICENSE") { rename { "LICENSE.txt" } }
 }
 
 // The engine DLL is built by CI (desktop/native) into resources/windows-x64; tests that need it

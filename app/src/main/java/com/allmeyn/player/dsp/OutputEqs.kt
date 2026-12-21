@@ -81,29 +81,62 @@ class OutputEqStore(private val file: File) {
 
     // --- File: "enabled=true", then per output "[key]" and key=value lines (values escaped). ---
 
+    /** Everything remembered, as the file holds it (settings export). */
+    fun exportText(): String = synchronized(this) { load(); text() }
+
+    /** Settings import: [text]'s outputs replace the same outputs here (others are kept); its on/off too. */
+    fun importText(text: String) = synchronized(this) {
+        load()
+        val (enabled, outputs) = parse(text.replace("\r", "").split('\n'))
+        if (enabled != null) on = enabled
+        saved.putAll(outputs)
+        write()
+    }
+
     private fun load() {
         if (loaded) return
         loaded = true
         if (!file.isFile) return
         val lines = try { file.readLines(Charsets.UTF_8) } catch (e: Exception) { return }
+        val (enabled, outputs) = parse(lines)
+        if (enabled != null) on = enabled
+        saved.putAll(outputs)
+    }
+
+    private fun parse(lines: List<String>): Pair<Boolean?, Map<String, Pair<String, OutputEq>>> {
+        var enabled: Boolean? = null
+        val out = LinkedHashMap<String, Pair<String, OutputEq>>()
         var key: String? = null
         var fields = HashMap<String, String>()
         fun flush() {
             val k = key ?: return
-            decode(fields)?.let { saved[k] = (fields["label"] ?: k) to it }
+            decode(fields)?.let { out[k] = (fields["label"] ?: k) to it }
         }
         for (line in lines) {
             when {
                 line.startsWith("[") && line.endsWith("]") -> { flush(); key = unescape(line.substring(1, line.length - 1)); fields = HashMap() }
-                key == null && line.startsWith("enabled=") -> on = line.removePrefix("enabled=") != "false"
+                key == null && line.startsWith("enabled=") -> enabled = line.removePrefix("enabled=") != "false"
                 key != null && '=' in line -> fields[line.substringBefore('=')] = unescape(line.substringAfter('='))
             }
         }
         flush()
+        return enabled to out
     }
 
     private fun write() {
-        val text = buildString {
+        val text = text()
+        try {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(text, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        } catch (e: Exception) {
+            System.err.println("All-Meyn: couldn't save ${file.name}: $e")
+        }
+    }
+
+    private fun text(): String {
+        return buildString {
             append("# All-Meyn: headphone EQ per output\n")
             append("enabled=").append(on).append('\n')
             for ((k, v) in saved) {
@@ -121,14 +154,6 @@ class OutputEqStore(private val file: File) {
                 put("convGraphic", if (e.conv.graphic.isEmpty()) "" else GraphicEqParser.toText(e.conv.graphic))
                 put("convInfo", e.conv.info)
             }
-        }
-        try {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(text, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-        } catch (e: Exception) {
-            System.err.println("All-Meyn: couldn't save ${file.name}: $e")
         }
     }
 

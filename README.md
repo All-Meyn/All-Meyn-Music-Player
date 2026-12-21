@@ -138,7 +138,8 @@ see `desktop/` and the Windows workflow).
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); each preset's creator is shown in the app.
 - [Liquid Glass](https://github.com/shayann07/liquidglass) for Compose (Apache 2.0).
 - ASIO is a trademark and software of Steinberg Media Technologies GmbH.
-- The FFmpeg decoder dependency is GPL-3.0, so distributing this app means releasing it under a
-  GPL-compatible license.
+- The app is GPL-3.0 (see [LICENSE](LICENSE)): the Restoration Engine is built from Tetra-Expand (GPL-3.0), and the Windows
+  app uses Steinberg's ASIO SDK headers under the SDK's GPL-3.0 option.
+- FFmpeg is built without `--enable-gpl`, so it is LGPL-2.1+; libusb is LGPL-2.1+.
 
 Album covers in the screenshots belong to their respective owners.

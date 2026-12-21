@@ -172,7 +172,8 @@ float Declipper::process(int ch, float x) {
             else runLen[ch] = maxRun + 1;  // too long: left alone when it ends
         } else {
             const int rl = runLen[ch];
-            if (rl >= 3 && rl <= maxRun && runStart[ch] >= window) {
+            if (rl >= 3 && rl <= maxRun && runStart[ch] >= window && !repair) detected++;  // (counted, left as is)
+            if (repair && rl >= 3 && rl <= maxRun && runStart[ch] >= window) {
                 const signed char sign = input(ch, runStart[ch]) > 0 ? 1 : -1;
                 for (long k = runStart[ch]; k < runStart[ch] + rl; k++) flag(ch, k) = sign;
                 if (runs[ch].size() < runs[ch].capacity()) runs[ch].push_back({runStart[ch], rl});
@@ -345,6 +346,7 @@ void TruePeakLimiter::reset(bool keepHold) {
     if (!keepHold) {
         released = 1;
         recovering = false;
+        recoverTo = 1;
     }
     std::fill(ramp.begin(), ramp.end(), released);
     rampSum = (double) released * window;
@@ -352,6 +354,13 @@ void TruePeakLimiter::reset(bool keepHold) {
     head = tail = 0;
     pos = 0;
     lastInterval = 0;
+}
+
+void TruePeakLimiter::seedHold(float gain) {
+    gain = std::clamp(gain, 1e-3f, 1.0f);
+    recoverTo = gain;
+    recovering = released < gain;
+    released = std::min(released, gain);  // (the box ramp takes it down within the look-ahead)
 }
 
 float TruePeakLimiter::process(float x[kMaxChannels]) {
@@ -391,7 +400,7 @@ float TruePeakLimiter::process(float x[kMaxChannels]) {
     // rises back to exactly 1 at 60 dB/s.
     if (recovering) {
         released *= recoverC;
-        if (released >= 1.0f) { released = 1.0f; recovering = false; }
+        if (released >= recoverTo) { released = recoverTo; recovering = false; }
     }
     released = std::min(h, released);
     // Ramped in over the window (box average), so the held gain is reached when its peak comes out.
@@ -411,13 +420,22 @@ float TruePeakLimiter::process(float x[kMaxChannels]) {
 
 // ---- Dynamics meter ---------------------------------------------------------------------------
 
-constexpr float kMicroFullDb = 14.0f, kMicroNoneDb = 20.0f;  // peak-to-loudness
+// Peak-to-loudness: full restoring at or below the first, none from the second. Was 14 / 20 dB, which
+// rated every rock song the user tested as fully squashed (0.97-0.99); retuned on their 9 songs
+// (2026-12-21): Standard spreads them 0.60-0.97, Gentle 0.39-0.77.
+constexpr float kMicroFullDb = 10.0f, kMicroNoneDb = 18.0f;
+constexpr float kGentleMicroFullDb = 8.0f, kGentleMicroNoneDb = 16.5f;
 constexpr float kMacroFullLu = 10.0f, kMacroNoneLu = 20.0f;   // loudness range
 constexpr float kLraPerStd = 2.75f;                           // EBU LRA ~ 2.75 x std of 400 ms dB
 // Restoring fades in over a song's first 8 s of music: the meter starts at full and needs 10-20 s to
 // learn a song is already dynamic, so a quiet, sparse intro was restored fully (up to +3 dB louder
 // than recorded) and then sounded quieter once the song picked up.
 constexpr double kRestoreWarmSeconds = 8.0;
+// Hold-to-compare: the engine's and the input's loudness (K-weighted: short-term LUFS) are averaged
+// over ~3 s; the match is kept
+// within -30..+12 dB.
+constexpr double kCompareLoudnessSeconds = 3.0;
+constexpr float kCompareMinDb = -30.0f, kCompareMaxDb = 12.0f;
 
 void DynamicsMeter::setup(double sampleRate) {
     sr = sampleRate;
@@ -441,6 +459,31 @@ void DynamicsMeter::reset() {
     warm = 0;                       // ...faded in over the first seconds of music
 }
 
+void DynamicsMeter::start(const Start& s) {
+    psrDb = s.psrDb;
+    meanDb = s.meanDb;
+    varDb = std::max(0.0f, s.varDb);
+    microAmount = microFor(psrDb);  // (from the song's punch: the rating may have changed since it was measured)
+    macroAmount = clampf(s.macro, 0.0f, 1.0f);
+    heard = (long) std::lround(1.0f / spreadC);  // as if it had heard the whole spread window
+    rmsMs = shortMs = std::pow(10.0f, meanDb / 10.0f);
+    peak = std::sqrt(rmsMs) * std::pow(10.0f, psrDb / 20.0f);
+    tick = 0;
+    // Still faded in over the first 8 s, now towards the right amount: without the fade a song's
+    // first hits were lifted up to +2 dB (measured on the user's songs: Impact on the first
+    // attacks), which is what made quiet intros too loud.
+    warm = 0;
+}
+
+void DynamicsMeter::setGentle(bool gentle) {
+    microFullDb = gentle ? kGentleMicroFullDb : kMicroFullDb;
+    microNoneDb = gentle ? kGentleMicroNoneDb : kMicroNoneDb;
+}
+
+float DynamicsMeter::microFor(float psr) const {
+    return clampf((microNoneDb - psr) / (microNoneDb - microFullDb), 0.0f, 1.0f);
+}
+
 void DynamicsMeter::frame(const float* x, int channels) {
     float a = 0, ms = 0;
     for (int c = 0; c < channels; c++) { a = std::max(a, std::fabs(x[c])); ms += x[c] * x[c]; }
@@ -462,7 +505,7 @@ void DynamicsMeter::frame(const float* x, int channels) {
         }
     }
     const float lra = kLraPerStd * std::sqrt(std::max(varDb, 0.0f));
-    const float micro = clampf((kMicroNoneDb - psrDb) / (kMicroNoneDb - kMicroFullDb), 0.0f, 1.0f);
+    const float micro = microFor(psrDb);
     // The loudness range needs a few seconds of music before it means anything.
     const float macro = heard < 30 ? 1.0f : clampf((kMacroNoneLu - lra) / (kMacroNoneLu - kMacroFullLu), 0.0f, 1.0f);
     microAmount += amountC * (micro - microAmount);
@@ -705,6 +748,11 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     compSplit.setup(sr);
     impSplit.setup(sr);
     bassSplit.setup(kBassCrossoverHz, sr);
+    for (int k = 0; k < kBands - 1; k++) {
+        dryComp[k].setup(kCrossoverHz[k], sr);
+        dryImp[k].setup(kCrossoverHz[k], sr);
+    }
+    dryBass.setup(kBassCrossoverHz, sr);
     for (int b = 0; b < kBands; b++) {
         compDet[b].rmsC = onePole(kRmsSeconds[b], sr);
         compDet[b].attC = onePole(kLevelAttackSeconds[b], sr);
@@ -730,6 +778,11 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     voc.fill2.setupHighpass(kLosslessFillHz, 2.0 * sr, kButterQ2);
     cutoffDet.setup(sr);
     declip.setup(sr, chans);
+    cmpLen = declip.delay() + 1;
+    cmpRing.assign((size_t) cmpLen * chans, 0.0f);
+    loudC = 1.0 - std::exp(-1.0 / (kCompareLoudnessSeconds * sr));
+    setupKWeighting();
+    setupDeemphasis();
     dynMeter.setup(sr);
     limiter.setup(sr, chans, kLimiterCeilingDb - 0.05f);  // margin for the short interpolator
     attFast = pole(kAttFastS, sr);
@@ -744,9 +797,17 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     for (Smoothed* s : {&compMix, &bassMix, &impMix, &ratioMinusOne, &transition, &hfTransition,
                         &bassRatio, &bassPivot, &impactAmount, &volumeDb, &preGainDb,
                         &vocalMix, &presence, &detail, &air, &eqMix, &eqPreamp, &convMix,
-                        &declipMix, &limiterMix})
+                        &declipMix, &limiterMix, &compareMix, &deltaMix, &crossfeedMix})
         s->reset(sr, kSmoothingSeconds);
     reset();
+}
+
+void Chain::seedSong(const DynamicsMeter::Start* opening, float limiterDb) {
+    if (opening) dynMeter.start(*opening);
+    if (limiterDb <= 0) {  // handed over once the limiter runs (a fresh limiter starts with a reset)
+        limiterSeed = dbToGain(limiterDb);
+        limiterSeedPending = true;
+    }
 }
 
 void Chain::reset() {
@@ -768,7 +829,9 @@ void Chain::reset() {
     limiter.reset(/* keepHold= */ true);  // a seek within the song keeps the level
     // (the dynamics meter keeps its reading too: it describes the song, not the position)
     declipRate = 0;
-    compFresh = bassFresh = impFresh = vocFresh = eqFresh = convFresh = declipFresh = true;  // (not the limiter: it keeps its level)
+    std::fill(cmpRing.begin(), cmpRing.end(), 0.0f);  // (the loudness match keeps its reading, like the meter)
+    compFresh = bassFresh = impFresh = vocFresh = eqFresh = convFresh = declipFresh = crossfeedFresh = true;  // (not the limiter: it keeps its level)
+    dryCompOn = dryImpOn = dryBassOn = false;
     m = Meters {};
 }
 
@@ -910,6 +973,16 @@ void Chain::setParams(const Params& p) {
     air.set(clampf(p.airPercent, 0.0f, 100.0f) / 100.0f, snapNow);
     declipMix.set(p.declipOn ? 1.0f : 0.0f, snapNow);
     limiterMix.set(p.limiterOn ? 1.0f : 0.0f, snapNow);
+    compareMix.set(p.compare ? 1.0f : 0.0f, snapNow);
+    deltaMix.set(p.delta && !p.compare ? 1.0f : 0.0f, snapNow);
+    if (p.deemphasis != deemphasisOn) {  // (per song, at its start: switched, not crossfaded)
+        deemphasisOn = p.deemphasis;
+        for (int c = 0; c < kMaxChannels; c++) deX[c] = deY[c] = 0;
+    }
+    crossfeedMix.set(p.crossfeed > 0 && chans == 2 ? 1.0f : 0.0f, snapNow);
+    if (p.crossfeed > 0 && p.crossfeed != crossfeedLevel) setCrossfeedLevel(p.crossfeed);
+    declip.setRepair(p.declipRepair);
+    dynMeter.setGentle(p.gentleRating);
     if (p.impactReleaseMs != lastReleaseMs) {
         lastReleaseMs = p.impactReleaseMs;
         for (auto& t : trans) t.releaseC = onePole(0.001 * clampf(p.impactReleaseMs, 1.0f, 10000.0f) * t.releaseScale, sr);
@@ -1168,6 +1241,101 @@ void Chain::runVocal(float x[kMaxChannels], int n) {
     }
 }
 
+void Chain::setupDeemphasis() {
+    // H(s) = (1 + s t2) / (1 + s t1), t1 = 50 us (pole, 3183 Hz), t2 = 15 us (zero, 10610 Hz): -10.5
+    // dB at the top. A first-order bilinear can't follow it near 44.1 kHz's Nyquist (0.9 dB off at
+    // best), so CD (and DAT) rates use a pole and zero fitted to the curve over 20 Hz - 20 kHz
+    // (within 0.05 / 0.10 dB); higher rates (rips upsampled after pressing) a bilinear warped at
+    // 11.25 kHz (within 0.3 dB).
+    if (std::fabs(sr - 44100.0) < 1.0) { deA0 = 0.4614432779f; deA1 = -0.0918329429f; deB1 = -0.6303896650f; return; }
+    if (std::fabs(sr - 48000.0) < 1.0) { deA0 = 0.4471633633f; deA1 = -0.0964136609f; deB1 = -0.6492502976f; return; }
+    const double wm = 2.0 * kPi * 11250.0, c = wm / std::tan(wm / (2.0 * sr));
+    const double wp = 1.0 / 50e-6, wz = 1.0 / 15e-6;
+    const double b0 = 1.0 + c / wz, b1 = 1.0 - c / wz, a0 = 1.0 + c / wp, a1 = 1.0 - c / wp;
+    deA0 = (float) (b0 / a0);
+    deA1 = (float) (b1 / a0);
+    deB1 = (float) (a1 / a0);
+}
+
+void Chain::setupKWeighting() {
+    // BS.1770's two stages for any sample rate (as libebur128 / pyloudnorm derive them).
+    KWeight shelf, hp;
+    {
+        const double f0 = 1681.974450955533, gDb = 3.999843853973347, q = 0.7071752369554196;
+        const double k = std::tan(kPi * f0 / sr), vh = std::pow(10.0, gDb / 20.0), vb = std::pow(vh, 0.4996667741545416);
+        const double a0 = 1.0 + k / q + k * k;
+        shelf.b0 = (float) ((vh + vb * k / q + k * k) / a0);
+        shelf.b1 = (float) (2.0 * (k * k - vh) / a0);
+        shelf.b2 = (float) ((vh - vb * k / q + k * k) / a0);
+        shelf.a1 = (float) (2.0 * (k * k - 1.0) / a0);
+        shelf.a2 = (float) ((1.0 - k / q + k * k) / a0);
+    }
+    {
+        const double f0 = 38.13547087602444, q = 0.5003270373238773;
+        const double k = std::tan(kPi * f0 / sr), a0 = 1.0 + k / q + k * k;
+        hp.b0 = 1.0f; hp.b1 = -2.0f; hp.b2 = 1.0f;  // (its gain is the same on both paths: it cancels)
+        hp.a1 = (float) (2.0 * (k * k - 1.0) / a0);
+        hp.a2 = (float) ((1.0 - k / q + k * k) / a0);
+    }
+    kwEngShelf = kwOrigShelf = shelf;
+    kwEngHp = kwOrigHp = hp;
+}
+
+void Chain::matchPhase(float dry[kMaxChannels]) {
+    // Each band-splitting processor that runs shifts the phase like its crossovers' allpasses (its
+    // bands sum back to exactly that); the same, crossfaded by its on/off mix.
+    auto stage = [&](bool running, bool& on, LR4* aps, int count, float mix) {
+        if (!running) { on = false; return; }
+        if (!on) { for (int k = 0; k < count; k++) aps[k].reset(); on = true; }
+        for (int c = 0; c < chans; c++) {
+            float y = dry[c];
+            for (int k = 0; k < count; k++) y = aps[k].allpass(c, y);
+            dry[c] += mix * (y - dry[c]);
+        }
+    };
+    stage(!compFresh, dryCompOn, dryComp, kBands - 1, compMix.value());
+    stage(!impFresh, dryImpOn, dryImp, kBands - 1, impMix.value());
+    stage(!bassFresh, dryBassOn, &dryBass, 1, bassMix.value());
+}
+
+void Chain::setCrossfeedLevel(int level) {
+    // bs2b's presets: Low = Jan Meier (650 Hz, 9.5 dB), Medium = Chu Moy (700 Hz, 6 dB), High =
+    // bs2b's default (700 Hz, 4.5 dB): how much quieter the crossfed lows are than the direct ones.
+    static constexpr float kHz[] = {650.0f, 700.0f, 700.0f}, kFeedDb[] = {9.5f, 6.0f, 4.5f};
+    crossfeedLevel = std::clamp(level, 1, 3);
+    const double fcLo = kHz[crossfeedLevel - 1], feed = kFeedDb[crossfeedLevel - 1];
+    const double gbLo = feed * -5.0 / 6.0 - 3.0, gbHi = feed / 6.0 - 3.0;
+    const double gLo = std::pow(10.0, gbLo / 20.0), gHi = 1.0 - std::pow(10.0, gbHi / 20.0);
+    const double fcHi = fcLo * std::pow(2.0, (gbLo - 20.0 * std::log10(gHi)) / 12.0);
+    double x = std::exp(-2.0 * kPi * fcLo / sr);
+    xfB1Lo = (float) x;
+    xfA0Lo = (float) (gLo * (1.0 - x));
+    x = std::exp(-2.0 * kPi * fcHi / sr);
+    xfB1Hi = (float) x;
+    xfA0Hi = (float) (1.0 - gHi * (1.0 - x));
+    xfA1Hi = (float) -x;
+    xfGain = (float) (1.0 / (1.0 - gHi + gLo));  // a mono signal comes out at its own level
+}
+
+void Chain::runCrossfeed(float x[kMaxChannels], int n) {
+    const float mix = crossfeedMix.next();
+    if (n < 2 || (mix <= 0.0f && crossfeedMix.idle())) { crossfeedFresh = true; return; }
+    if (crossfeedFresh) {
+        crossfeedFresh = false;
+        for (int c = 0; c < kMaxChannels; c++) { xfLo[c] = xfHi[c] = 0; xfPrev[c] = x[c]; }
+    }
+    for (int c = 0; c < 2; c++) {
+        xfLo[c] = xfA0Lo * x[c] + xfB1Lo * xfLo[c];
+        xfHi[c] = xfA0Hi * x[c] + xfA1Hi * xfPrev[c] + xfB1Hi * xfHi[c];
+        xfPrev[c] = x[c];
+        snap(xfLo[c]);
+        snap(xfHi[c]);
+    }
+    const float l = (xfHi[0] + xfLo[1]) * xfGain, r = (xfHi[1] + xfLo[0]) * xfGain;
+    x[0] += mix * (l - x[0]);
+    x[1] += mix * (r - x[1]);
+}
+
 void Chain::process(float* data, int frames) {
     takeOfferedConvolution();  // a new convolution kernel, if one was handed over
     float peak = 0, minGain = 1;
@@ -1178,9 +1346,30 @@ void Chain::process(float* data, int frames) {
     else if (declipFresh) { declip.reset(); declipFresh = false; }
     if (!limiterRuns) limiterFresh = true;
     else if (limiterFresh) { limiter.reset(); limiterFresh = false; }
+    if (limiterRuns && limiterSeedPending) { limiter.seedHold(limiterSeed); limiterSeedPending = false; }
+    const float matchGain = dbToGain(compareDb);  // (per call: it moves over seconds)
     for (int i = 0; i < frames; i++) {
         float* f = data + (long) i * chans;
         float x[kMaxChannels] = {f[0], chans > 1 ? f[1] : 0.0f};
+        if (deemphasisOn) {  // a pre-emphasised CD: its treble boost undone, before anything hears it
+            for (int c = 0; c < chans; c++) {
+                const float y = deA0 * x[c] + deA1 * deX[c] - deB1 * deY[c];
+                deX[c] = x[c];
+                deY[c] = y;
+                snap(deY[c]);
+                x[c] = y;
+            }
+        }
+        // The untouched input, delayed as much as the De-clipper delays the engine while it runs.
+        float orig[kMaxChannels] = {};
+        {
+            float* slot = cmpRing.data() + (size_t) cmpPos * chans;
+            const int back = declipRuns ? cmpLen - 1 : 0;
+            const float* from = cmpRing.data() + (size_t) ((cmpPos + cmpLen - back) % cmpLen) * chans;
+            for (int c = 0; c < chans; c++) slot[c] = x[c];
+            for (int c = 0; c < chans; c++) orig[c] = from[c];
+            cmpPos = (cmpPos + 1) % cmpLen;
+        }
         // Pre-gain: headroom before anything raises the level (identical samples stay identical,
         // so the De-clipper still finds clips).
         const float pre = dbToGain(preGainDb.next());
@@ -1202,8 +1391,38 @@ void Chain::process(float* data, int frames) {
                 case kVocal: runVocal(x, chans); break;
             }
         }
+        // Hold to hear the changes: the engine's output minus the input as it would come out of an
+        // engine that changes nothing (Pre-gain, the De-clipper's delay, the band splits' phase).
+        {
+            const float dm = deltaMix.next();
+            if (dm > 0 || !deltaMix.idle()) {
+                float dry[kMaxChannels] = {orig[0] * pre, orig[1] * pre};
+                matchPhase(dry);
+                for (int c = 0; c < chans; c++) x[c] += dm * ((x[c] - dry[c]) - x[c]);
+            } else {
+                dryCompOn = dryImpOn = dryBassOn = false;  // (started fresh when next held)
+            }
+        }
+        runCrossfeed(x, chans);  // headphones: before their EQ
         runEq(x, chans);    // headphone correction last, before volume and the limiter
         runConv(x, chans);  // (convolution EQ right after the parametric one)
+        // Hold-to-compare: the input, untouched by the engine, crossfeed and the EQs, at their
+        // loudness instead. Both loudnesses are measured all the time.
+        {
+            float e = 0, o = 0;
+            for (int c = 0; c < chans; c++) {
+                const float ke = kwEngHp.process(c, kwEngShelf.process(c, x[c]));
+                const float ko = kwOrigHp.process(c, kwOrigShelf.process(c, orig[c]));
+                e += ke * ke;
+                o += ko * ko;
+            }
+            if (deltaMix.value() <= 0) {  // (not while the changes play instead of the music)
+                engPower += loudC * (e - engPower);
+                origPower += loudC * (o - origPower);
+            }
+            const float cm = compareMix.next();
+            if (cm > 0) for (int c = 0; c < chans; c++) x[c] += cm * (matchGain * orig[c] - x[c]);
+        }
         const float vol = dbToGain(volumeDb.next());
         for (int c = 0; c < chans; c++) x[c] *= vol;
         if (limiterRuns) {
@@ -1227,6 +1446,9 @@ void Chain::process(float* data, int frames) {
     m.declipPerSecond = declipRate;
     m.limiterDb = amplitudeToDb(minGain);
     m.restoreAmount = dynMeter.measured();  // (not the fade-in: the screen says what the song gets)
+    if (origPower > 1e-12 && engPower > 1e-12)  // (silence: keep the last match)
+        compareDb = clampf((float) (10.0 * std::log10(engPower / origPower)), kCompareMinDb, kCompareMaxDb);
+    m.compareDb = compareDb;
     compSplit.snapToZero();
     impSplit.snapToZero();
     bassSplit.snapToZero();
@@ -1238,6 +1460,8 @@ void Chain::process(float* data, int frames) {
             if (std::fabs(eqFilters[i].z1[c]) < 1e-30) eqFilters[i].z1[c] = 0;
             if (std::fabs(eqFilters[i].z2[c]) < 1e-30) eqFilters[i].z2[c] = 0;
         }
+    for (KWeight* k : {&kwEngShelf, &kwEngHp, &kwOrigShelf, &kwOrigHp})
+        for (int c = 0; c < kMaxChannels; c++) { snap(k->z1[c]); snap(k->z2[c]); }
     m.vocalDb = vocFresh ? 0.0f : vocalMix.value() * amplitudeToDb(voc.gain);
     m.airCutoffHz = cutoffDet.cutoffHz();
     m.outputPeak = peak;

@@ -30,6 +30,7 @@ public:
     void setRunning(bool running) override { wantRunning_ = running; }
     int64_t bufferedFrames() const override { return buffered_.load(); }
     std::string description() const override { return description_; }
+    bool lost() const override { return lost_.load(); }
 
 private:
     void run(std::shared_ptr<OpenResult> result);
@@ -41,6 +42,7 @@ private:
     std::atomic<bool> quit_{false};
     std::atomic<bool> wantRunning_{false};
     std::atomic<int64_t> buffered_{0};
+    std::atomic<bool> lost_{false};  // the device went away (unplugged, disabled)
     std::string description_;  // set before open() returns
 };
 

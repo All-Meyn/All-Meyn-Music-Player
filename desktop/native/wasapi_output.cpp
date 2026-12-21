@@ -265,25 +265,31 @@ void WasapiOutput::run(std::shared_ptr<OpenResult> result) {
                 } else {
                     client->Stop();
                 }
+                // Keep the PC awake while playing (Windows doesn't count an exclusive stream).
+                SetThreadExecutionState(running ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);
             }
             if (WaitForSingleObject(event, 50) != WAIT_OBJECT_0) {
-                if (!running) {
-                    UINT32 pad = 0;
-                    if (SUCCEEDED(client->GetCurrentPadding(&pad))) buffered_ = pad;
-                }
+                // No event: paused, or (exclusive) the device stopped asking because it's gone.
+                UINT32 pad = 0;
+                if (FAILED(client->GetCurrentPadding(&pad))) { lost_ = true; break; }
+                if (!running) buffered_ = pad;
                 continue;
             }
             if (exclusive) {
                 // Event-driven exclusive: each event wants one whole buffer.
                 BYTE* data = nullptr;
-                if (SUCCEEDED(render->GetBuffer(bufferFrames, &data))) {
+                const HRESULT g = render->GetBuffer(bufferFrames, &data);
+                if (SUCCEEDED(g)) {
                     const int got = fill(data, bufferFrames);
                     render->ReleaseBuffer(bufferFrames, got == 0 ? AUDCLNT_BUFFERFLAGS_SILENT : 0);
+                } else if (g == AUDCLNT_E_DEVICE_INVALIDATED) {
+                    lost_ = true;
+                    break;
                 }
                 buffered_ = (int64_t) bufferFrames * 2;  // this buffer and the one being played
             } else {
                 UINT32 padding = 0;
-                if (FAILED(client->GetCurrentPadding(&padding))) break;  // device gone
+                if (FAILED(client->GetCurrentPadding(&padding))) { lost_ = true; break; }  // device gone
                 const UINT32 free = bufferFrames - padding;
                 if (free > 0) {
                     BYTE* data = nullptr;
@@ -297,6 +303,7 @@ void WasapiOutput::run(std::shared_ptr<OpenResult> result) {
             }
         }
         client->Stop();
+        SetThreadExecutionState(ES_CONTINUOUS);
         if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
     }
     release(render);

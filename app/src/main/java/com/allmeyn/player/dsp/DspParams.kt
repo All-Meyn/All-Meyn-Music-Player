@@ -26,6 +26,21 @@ data class DspParams(
     val preGainDb: Float = -8f,
     /** De-clipper: rebuilds hard-clipped peaks, right after Pre-gain. */
     val declipOn: Boolean = false,
+    /**
+     * De-clipper Auto: rebuilds clips only in songs the song analysis found clipped (the stage runs,
+     * with its ~12 ms delay, for every song; [declipOn] on rebuilds in every song).
+     */
+    val declipAuto: Boolean = false,
+    /**
+     * Auto settings per song: each analysed song plays with its own Dynamics, Impact, Presence,
+     * Detail and Air ([AutoProfile]); songs not analysed yet use the sliders.
+     */
+    val autoPerSong: Boolean = true,
+    /**
+     * Auto settings per song's dynamics rating: Standard (false) or Gentle (true), which rates every
+     * song as less squashed, so it's restored less (native Params::gentleRating). Only with auto on.
+     */
+    val gentleRating: Boolean = false,
     val companderOn: Boolean = true,
     val expansionPercent: Float = 50f,   // -50..+50
     val transitionDb: Float = 0f,        // -12..+12: pivot, dB from each band's own average level in the song
@@ -51,6 +66,18 @@ data class DspParams(
     val conv: ConvolutionFilter = ConvolutionFilter(),
     val convGainDb: Float = 0f,          // -30..+10
     val order: List<DspProcessor> = CHAIN,
+    /**
+     * Crossfeed for headphones (before the Headphone EQ, independent of the Restoration Engine):
+     * 0 off, 1 Low, 2 Medium, 3 High ([CROSSFEED_LEVELS]).
+     */
+    val crossfeed: Int = 0,
+    /**
+     * Hold-to-compare (not saved): while held, the chain plays the music untouched by the Restoration
+     * Engine, crossfeed and the EQs, turned down or up to their loudness, so the two compare fairly.
+     */
+    val compare: Boolean = false,
+    /** Hold to hear the changes (not saved): only what the Restoration Engine adds, in place of the music. */
+    val delta: Boolean = false,
 ) {
     companion object {
         /**
@@ -75,6 +102,7 @@ data class DspParams(
             airPercent = airPercent.coerceIn(0f, 100f),
             volumeDb = volumeDb.coerceIn(-40f, 10f),
             preGainDb = preGainDb.coerceIn(-12f, 0f),
+            crossfeed = crossfeed.coerceIn(0, 3),
             eq = eq.sanitized(),
             convGainDb = convGainDb.coerceIn(-30f, 10f),
             order = CHAIN,
@@ -92,13 +120,17 @@ data class DspParams(
     }
 
     /** What Settings → Sound lists as on: the De-clipper, then the processors, in chain order. */
-    val stagesOn: List<String> get() = listOfNotNull(if (declipOn) DECLIPPER_LABEL else null) + processorsOn.map { it.label }
+    val stagesOn: List<String> get() =
+        listOfNotNull(if (declipOn) DECLIPPER_LABEL else if (declipAuto) "$DECLIPPER_LABEL (Auto)" else null) + processorsOn.map { it.label }
 
     /** The Restoration Engine changes the audio (on, with Pre-gain, the De-clipper, a processor or a volume change). */
-    val restorationActive: Boolean get() = enabled && (preGainDb != 0f || declipOn || companderOn || bassOn || impactOn || vocalOn || volumeDb != 0f)
+    val restorationActive: Boolean get() = enabled && (preGainDb != 0f || declipOn || declipAuto || companderOn || bassOn || impactOn || vocalOn || volumeDb != 0f)
 
     /** Whether the chain changes the audio at all: the Restoration Engine or either EQ. */
-    val processes: Boolean get() = restorationActive || eqActive || convActive
+    val processes: Boolean get() = restorationActive || eqActive || convActive || crossfeed > 0
+
+    /** Without the hold buttons (compare, the changes): what the settings are. */
+    val unheld: DspParams get() = copy(compare = false, delta = false)
 
     /** The convolution EQ changes the audio (on, with a filter). */
     val convActive: Boolean get() = convOn && conv.isSet
@@ -110,8 +142,10 @@ data class DspParams(
      * The layout NativeDsp.setParams expects. The Restoration Engine's switch is applied here (the
      * De-clipper, its processors and Volume go as off while it is), so the engines need no master
      * switch. The limiter goes as set: it guards the EQs too (the chain only runs when [processes]).
+     * [songClipped]: the song analysis found the current song clipped (De-clipper Auto rebuilds it).
+     * [deemphasis]: the current song is a pre-emphasised CD (de-emphasised first, engine on or off).
      */
-    fun toNativeValues() = floatArrayOf(
+    fun toNativeValues(songClipped: Boolean = false, deemphasis: Boolean = false) = floatArrayOf(
         if (enabled && companderOn) 1f else 0f, expansionPercent, transitionDb, hfTransitionDb,
         if (enabled && bassOn) 1f else 0f, bassPercent, bassTransitionDb,
         if (enabled && impactOn) 1f else 0f, impactPercent, impactReleaseMs,
@@ -122,9 +156,16 @@ data class DspParams(
         *eq.bands.flatMap { listOf(it.type.id.toFloat(), it.freqHz, it.gainDb, it.q) }.toFloatArray(),
         // then: convolution on (the filter itself goes separately: NativeDsp.setConvolution)
         if (convActive) 1f else 0f,
-        // then: the De-clipper, Pre-gain
-        if (enabled && declipOn) 1f else 0f,
+        // then: the De-clipper (on, or Auto), Pre-gain, hold-to-compare, whether the De-clipper rebuilds
+        if (enabled && (declipOn || declipAuto)) 1f else 0f,
         if (enabled) preGainDb else 0f,
+        if (processes && compare) 1f else 0f,
+        if (declipOn || songClipped) 1f else 0f,
+        // then the Gentle dynamics rating, crossfeed (0 off .. 3 High), hold to hear the changes
+        if (autoPerSong && gentleRating) 1f else 0f,
+        crossfeed.coerceIn(0, 3).toFloat(),
+        if (restorationActive && delta && !compare) 1f else 0f,
+        if (deemphasis) 1f else 0f,
     )
 
     fun toNativeOrder() = order.map { it.id }.toIntArray()
@@ -146,6 +187,9 @@ data class DspParams(
     }
 }
 
+/** Crossfeed's settings, by [DspParams.crossfeed]: off, then Low (bs2b's Jan Meier), Medium (Chu Moy), High (bs2b's default). */
+val CROSSFEED_LEVELS = listOf("Off", "Low", "Medium", "High")
+
 /**
  * Saved-settings key marking settings saved since the EQs got their own switch. Before that the
  * master switch (now the Restoration Engine's) also gated both EQs.
@@ -153,6 +197,16 @@ data class DspParams(
 const val EQ_INDEPENDENT = "eqIndependent"
 
 const val DECLIPPER_LABEL = "De-clipper"
+
+/** The Restoration Engine screen's line while hold-to-compare plays the original. */
+fun compareLabel(matchDb: Float): String {
+    val db = kotlin.math.abs(matchDb)
+    return when {
+        db < 0.05f -> "Playing the original, at the same loudness"
+        matchDb < 0 -> "Playing the original, turned down ${"%.1f".format(db)} dB to match"
+        else -> "Playing the original, turned up ${"%.1f".format(db)} dB to match"
+    }
+}
 
 /** The Restoration Engine screen's line about how much this song is being restored. */
 fun restoreLabel(amount: Float): String =
@@ -180,11 +234,15 @@ data class DspMeters(
     val limiterDb: Float = 0f,
     /** 0..1: how much restoring this song gets (less when it's already dynamic). */
     val restoreAmount: Float = 1f,
+    /** Gain (dB) that brings the untouched music to the engine's loudness for hold-to-compare. */
+    val compareDb: Float = 0f,
+    /** The settings the song heard plays with when Auto settings per song picked them (not native). */
+    val songAuto: DspParams? = null,
 ) {
     companion object {
         fun from(m: FloatArray) = DspMeters(
             m.copyOfRange(0, 4), m[4], m.copyOfRange(5, 9), m[9], m[10], m[11],
-            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f }, m.getOrElse(14) { 1f },
+            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f }, m.getOrElse(14) { 1f }, m.getOrElse(15) { 0f },
         )
     }
 }

@@ -49,11 +49,12 @@ fun NowPlaying(
     gainLabel: String?,
     dspOn: Boolean,
     bluetoothLabel: String?,
+    qualityLabel: String?,
     onDacVolume: (Int) -> Unit,
     restorationButton: @Composable () -> Unit,
 ) {
     val details: @Composable () -> Unit = {
-        NowPlayingDetails(player, sourceLabel, peak, driver, driverRoute, gainLabel, dspOn, bluetoothLabel, onDacVolume, restorationButton)
+        NowPlayingDetails(player, sourceLabel, peak, driver, driverRoute, gainLabel, dspOn, bluetoothLabel, qualityLabel, onDacVolume, restorationButton)
     }
     val wide = LocalWindowSize.current.wide
     BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = LocalBottomBarPadding.current)) {
@@ -90,6 +91,7 @@ private fun NowPlayingDetails(
     gainLabel: String?,
     dspOn: Boolean,
     bluetoothLabel: String?,
+    qualityLabel: String?,
     onDacVolume: (Int) -> Unit,
     restorationButton: @Composable () -> Unit,
 ) {
@@ -149,6 +151,7 @@ private fun NowPlayingDetails(
         // Where the sound comes from and where it goes.
         Spacer(Modifier.height(8.dp))
         InfoLine("Source", sourceLabel)
+        qualityLabel?.let { InfoLine("Quality", it) }  // what the file really holds (song analysis)
         InfoLine(
             "Output",
             if (driver.active) "${driver.deviceName ?: "USB DAC"} · All-Meyn USB driver · " +

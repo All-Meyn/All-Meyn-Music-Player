@@ -171,6 +171,7 @@ struct FakeOutput : Output {
     PullFn pull;
     StreamFormat format;
     bool refuseBitExact = false;  // like shared mode / a busy device
+    bool gone = false;            // like an unplugged DAC
     bool open(const StreamFormat& f, PullFn p, std::string& err) override {
         if (f.bitExact && refuseBitExact) { err = "not bit-exact"; return false; }
         format = f;
@@ -180,6 +181,7 @@ struct FakeOutput : Output {
     void setRunning(bool) override {}
     int64_t bufferedFrames() const override { return 0; }
     std::string description() const override { return "fake"; }
+    bool lost() const override { return gone; }
 };
 
 static void testPlayer() {
@@ -222,6 +224,11 @@ static void testPlayer() {
     player.play();  // play after the end starts over
     auto again = pullFrames(1000);
     check(player.state() == PlayerState::Playing && again.size() == 2000 && !memcmp(again.data(), all.data(), again.size() * sizeof(float)), "player: play after the end starts over");
+    check(!player.outputLost(), "player: output present");
+    fake->gone = true;
+    check(player.outputLost() && player.state() == PlayerState::Paused, "player: a lost output pauses playback");
+    std::string e3;
+    check(player.open(asset("clip16.flac"), e3) && !player.outputLost(), "player: opening again gets a new output " + e3);
     player.close();
     check(player.state() == PlayerState::Idle, "player: closes");
 }
@@ -389,6 +396,17 @@ static void testConversion() {
     int16_t c[2];
     convertFromFloat(hot, reinterpret_cast<uint8_t*>(c), 2, SampleFormat::Int16);
     check(c[0] == 32767 && c[1] == -32768, "convert: out-of-range floats clip instead of wrapping");
+    // Processed audio (between the 16-bit steps): TPDF-dithered, unbiased, within one step.
+    {
+        const float f = 0.3f / 32768.0f;
+        double sum = 0; int lo = 0, hi = 0;
+        for (int i = 0; i < 200000; i++) {
+            int16_t o; convertFromFloat(&f, reinterpret_cast<uint8_t*>(&o), 1, SampleFormat::Int16);
+            sum += o; lo = std::min(lo, (int) o); hi = std::max(hi, (int) o);
+        }
+        check(std::fabs(sum / 200000 - 0.3) < 0.01 && lo >= -1 && hi <= 2 && hi > lo,
+              "convert: in-between values dithered (unbiased, within one step)");
+    }
 }
 
 static void testDop() {
@@ -678,6 +696,38 @@ static void testDsp() {
     bool finite = busy.size() == 40000;
     for (float v : busy) finite &= std::isfinite(v) && std::fabs(v) < 4.0f;
     check(finite, "dsp: full chain on music stays finite while settings change");
+    player.close();
+
+    // Song analysis: a song's seed set before it opens reaches the chain (the limiter holds its level
+    // from the first buffer); another song gets none; a seed measured with another gain has no level.
+    DspSettings lim;
+    lim.enabled = true;
+    lim.params.preGainDb = -1;  // processing (the limiter alone doesn't count)
+    lim.params.limiterOn = true;
+    player.setDsp(lim);
+    SongSeed seed;
+    seed.holdDb = -2.5f;
+    player.setSongSeed(asset("clip24.flac"), seed, 1.0f);
+    float seededDb = 0, otherDb = 0;
+    check(player.open(asset("clip24.flac"), err), "analysis: opens the analysed song " + err);
+    player.play();
+    pullFrames(4096);
+    dsp::Meters sm {};
+    if (player.dspMeters(sm)) seededDb = sm.limiterDb;
+    check(std::fabs(seededDb + 2.5f) < 0.05f, "analysis: the limiter holds the analysed level from the start (dB)", seededDb);
+    player.close();
+    check(player.open(asset("clip16.flac"), err), "analysis: opens a song without analysis " + err);
+    player.play();
+    pullFrames(4096);
+    if (player.dspMeters(sm)) otherDb = sm.limiterDb;
+    check(otherDb > -0.01f, "analysis: ...and a song without one starts unlimited (dB)", otherDb);
+    player.close();
+    player.setSongSeed(asset("clip24.flac"), seed, 0.5f);  // measured with another ReplayGain
+    check(player.open(asset("clip24.flac"), err), "analysis: reopens the analysed song " + err);
+    player.play();
+    pullFrames(4096);
+    if (player.dspMeters(sm)) otherDb = sm.limiterDb;
+    check(otherDb > -0.01f, "analysis: ...a level measured with another ReplayGain isn't used (dB)", otherDb);
     player.close();
     player.setDsp(DspSettings{});
 }

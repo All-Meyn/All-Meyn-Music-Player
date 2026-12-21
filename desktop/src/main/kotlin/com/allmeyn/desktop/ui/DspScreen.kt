@@ -4,6 +4,7 @@ import com.allmeyn.player.ui.AppGlass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -26,9 +28,16 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import com.wexpa.liquidglass.material3.OutlinedButton
 import com.wexpa.liquidglass.material3.Slider
+import com.wexpa.liquidglass.material3.FilterChip
 import com.wexpa.liquidglass.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.allmeyn.player.dsp.compareLabel
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.border
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,8 +74,11 @@ import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.io.File
 import com.allmeyn.player.dsp.DspMeters
+import com.allmeyn.player.dsp.CROSSFEED_LEVELS
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspProcessor
+import com.allmeyn.desktop.engine.SongScan
+import com.allmeyn.player.dsp.AutoProfile
 import com.allmeyn.player.dsp.DECLIPPER_LABEL
 import com.allmeyn.player.dsp.restoreLabel
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +104,7 @@ private val opraLogo: ImageBitmap? by lazy {
  */
 @Composable
 fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
+    ReleaseAbOnLeave(onChange)
     var meters by remember { mutableStateOf<DspMeters?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -100,6 +113,8 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
         }
     }
     val p = params
+    // This song's values under auto settings per song, shown on the sliders next to the user's own.
+    val song = meters?.songAuto?.takeIf { p.enabled && p.autoPerSong }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(28.dp),
@@ -113,8 +128,71 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         "and DSD plays as PCM. Off = untouched audio again. The Headphone EQ has its own switch.",
                 )
                 val amount = meters?.restoreAmount
-                if (p.enabled && amount != null) {
+                if (p.compare && p.processes) {
+                    Text(compareLabel(meters?.compareDb ?: 0f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                } else if (p.delta && p.restorationActive) {
+                    Text("Playing only what the engine adds to the music", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                } else if (p.enabled && amount != null) {
                     Text(restoreLabel(amount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                if (p.processes) {
+                    AbButton(p.compare, "A/B: hear the original", "A/B: back to the engine") { v -> onChange { it.copy(compare = v) } }
+                }
+                // Hear only the changes: what the engine adds (rebuilt peaks, sharpened attacks, Air), to
+                // hear where it does too much.
+                if (p.restorationActive) {
+                    AbButton(p.delta, "Hear only the changes", "Back to the music") { v -> onChange { it.copy(delta = v) } }
+                }
+                if (p.processes) AbNote()
+                if (p.enabled) {
+                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Auto settings per song", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                        Switch(checked = p.autoPerSong, onCheckedChange = { v -> onChange { it.copy(autoPerSong = v) } })
+                    }
+                    if (p.autoPerSong) {
+                        // The dynamics rating: how squashed songs are judged to be (Standard | Gentle).
+                        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Dynamics rating", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Standard", style = MaterialTheme.typography.bodyMedium,
+                                color = if (p.gentleRating) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                            )
+                            Switch(
+                                checked = p.gentleRating, onCheckedChange = { v -> onChange { it.copy(gentleRating = v) } },
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                            Text(
+                                "Gentle", style = MaterialTheme.typography.bodyMedium,
+                                color = if (p.gentleRating) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    val auto = meters?.songAuto
+                    Text(
+                        when {
+                            !p.autoPerSong -> "Every song uses the settings below."
+                            auto != null -> "This song: ${AutoProfile.label(auto)}"
+                            else -> "This song isn't analysed yet: it uses the settings below."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (p.autoPerSong) {
+                        SongScan.progress?.let { (done, total) ->
+                            Text(
+                                if (done >= total) "Library: all $total songs analysed" else "Library: $done of $total songs analysed",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Text(
+                            "Songs are analysed ahead of playback (and the whole library after each library scan). Each one starts " +
+                                "from the settings below, and its Dynamics, Impact, Presence and Air are corrected for what " +
+                                "the engine measurably does to it: sharper cymbals, tone change, loudness range. Gentle rates every " +
+                                "song as less squashed, so it's restored less. Those sliders show " +
+                                    "your setting → this song's, with a notch where this song's sits.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             }
 
@@ -137,14 +215,22 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                 )
             }
 
-            Section(DECLIPPER_LABEL, on = p.enabled && p.declipOn) {
+            Section(DECLIPPER_LABEL, on = p.enabled && (p.declipOn || p.declipAuto)) {
                 Note(
                     "Rebuilds the tops of clipped peaks (flattened by loud mastering) from the frequencies of the " +
                         "music around them, before anything else processes it. Rebuilt peaks can go over 0 dBFS, so keep " +
                         "the limiter on. Works on hard clipping in lossless files; MP3/AAC smear the clipped tops, so it " +
                         "finds little there.",
                 )
-                if (p.enabled && p.declipOn && meters != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Auto: only songs found clipped", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Switch(checked = p.declipAuto, onCheckedChange = { v -> onChange { it.copy(declipAuto = v) } }, enabled = p.enabled && !p.declipOn)
+                }
+                Note(
+                    "Auto: songs the background analysis found clipped are rebuilt, others pass through " +
+                        "untouched. Songs are analysed ahead of playback (the next one in the queue).",
+                )
+                if (p.enabled && (p.declipOn || p.declipAuto) && meters != null) {
                     val rate = meters?.declipPerSecond ?: 0f
                     Text(
                         if (rate >= 0.5f) "Rebuilding about ${rate.roundToInt()} clipped peaks per second" else "No clipping found right now",
@@ -155,9 +241,9 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
             }
 
             Section(DspProcessor.VOCAL.label, on = p.enabled && p.vocalOn) {
-                LabeledSlider("Presence", "${p.presencePercent.roundToInt()} %", p.presencePercent, 0f..100f, 1f) { v -> onChange { it.copy(presencePercent = v) } }
+                LabeledSlider("Presence", "${p.presencePercent.roundToInt()} %", p.presencePercent, 0f..100f, 1f, song?.presencePercent, song?.let { "${it.presencePercent.roundToInt()} %" }) { v -> onChange { it.copy(presencePercent = v) } }
                 LabeledSlider("Detail", "${p.detailPercent.roundToInt()} %", p.detailPercent, 0f..100f, 1f) { v -> onChange { it.copy(detailPercent = v) } }
-                LabeledSlider("Air", "${p.airPercent.roundToInt()} %", p.airPercent, 0f..100f, 1f) { v -> onChange { it.copy(airPercent = v) } }
+                LabeledSlider("Air", "${p.airPercent.roundToInt()} %", p.airPercent, 0f..100f, 1f, song?.airPercent, song?.let { "${it.airPercent.roundToInt()} %" }) { v -> onChange { it.copy(airPercent = v) } }
                 Note(
                     "Works on the centre of the mix, where vocals sit. Presence: crisper consonants and attacks. " +
                         "Detail: lifts quiet passages a little. Air: adds sparkle above 9 kHz, and on " +
@@ -180,7 +266,7 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         LabeledSlider(
                             "Dynamics", "${signed(p.expansionPercent)} % · ${p.ratioLabel}" +
                                 if (p.expansionPercent < 0) " (compress)" else if (p.expansionPercent > 0) " (expand)" else "",
-                            p.expansionPercent, -50f..50f, 1f,
+                            p.expansionPercent, -50f..50f, 1f, song?.expansionPercent, song?.let { "${signed(it.expansionPercent)} % · ${it.ratioLabel}" },
                         ) { v -> onChange { it.copy(expansionPercent = v) } }
                         LabeledSlider("Transition", "${signed(p.transitionDb)} dB from the song", p.transitionDb, -12f..12f, 0.5f) { v -> onChange { it.copy(transitionDb = v) } }
                         LabeledSlider("HF Trim", "${signed(p.hfTransitionDb)} dB", p.hfTransitionDb, -10f..10f, 0.5f) { v -> onChange { it.copy(hfTransitionDb = v) } }
@@ -192,7 +278,7 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         GainMeter("Bass", meters?.bassDb ?: 0f, -20f, 12f)
                     }
                     DspProcessor.IMPACT -> Section(proc.label, on = p.enabled && p.impactOn) {
-                        LabeledSlider("Impact", p.impactLabel, p.impactPercent, 0f..100f, 1f) { v -> onChange { it.copy(impactPercent = v) } }
+                        LabeledSlider("Impact", p.impactLabel, p.impactPercent, 0f..100f, 1f, song?.impactPercent, song?.impactLabel) { v -> onChange { it.copy(impactPercent = v) } }
                         LabeledSlider("Release", "${p.impactReleaseMs.roundToInt()} ms", p.impactReleaseMs, 25f..1500f, 5f) { v -> onChange { it.copy(impactReleaseMs = v) } }
                         BandMeters(meters?.impactDb, 0f, 12f)
                     }
@@ -242,6 +328,7 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
  */
 @Composable
 fun HeadphoneEqScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput: OutputId?, onChange: ((DspParams) -> DspParams) -> Unit) {
+    ReleaseAbOnLeave(onChange)
     val p = params
     val eqStore = remember { DesktopEqProfiles() }
     var savedEqs by remember { mutableStateOf(eqStore.load()) }
@@ -313,6 +400,28 @@ fun HeadphoneEqScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput
                 "Corrects your headphones' frequency response. Works on its own, with or without the Restoration Engine. " +
                     "While an EQ is on the music isn't bit-perfect (also with exclusive mode or ASIO), and DSD plays as PCM.",
             )
+            // Hold-to-compare: the original without the EQs, crossfeed or the engine, at their loudness.
+            if (p.processes) {
+                AbButton(p.compare, "A/B: hear the original", "A/B: back to the EQ") { v -> onChange { it.copy(compare = v) } }
+                AbNote()
+            }
+            Section("Crossfeed", on = p.crossfeed > 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CROSSFEED_LEVELS.forEachIndexed { i, label ->
+                        FilterChip(
+                            selected = p.crossfeed == i,
+                            onClick = { onChange { it.copy(crossfeed = i) } },
+                            glass = if (p.crossfeed == i) AppGlass.prominent() else AppGlass.regular,
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                Note(
+                    "Headphones put hard-panned instruments in one ear only, which tires on long listens (60s and 70s stereo " +
+                        "especially). Crossfeed sends some of each channel's bass to the other ear, as speakers do. Low is subtle, " +
+                        "High the strongest. Leave it off for speakers. Works with or without the Restoration Engine.",
+                )
+            }
             Section("Per output", on = outputsOn) {
                 OutputEqSection(
                     enabled = outputsOn, current = currentOutput, remembered = remembered,
@@ -425,16 +534,37 @@ private fun Note(text: String) {
 
 @Composable
 private fun LabeledSlider(
-    label: String, value: String, current: Float, range: ClosedFloatingPointRange<Float>, step: Float, onChange: (Float) -> Unit,
+    label: String, value: String, current: Float, range: ClosedFloatingPointRange<Float>, step: Float,
+    songValue: Float? = null, songText: String? = null, onChange: (Float) -> Unit,
 ) {
     Column {
         Row {
             Text(label, Modifier.weight(1f))
-            Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (songValue != null && songText != null) "$value → $songText" else value, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Slider(
-            value = current, valueRange = range,
-            onValueChange = { v -> onChange((Math.round(v / step) * step).coerceIn(range.start, range.endInclusive)) },
+        // Your setting is the slider; this song's (auto settings per song) a notch under the thumb.
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+            if (songValue != null) SongNotch(songValue, range)
+            Slider(
+                value = current, valueRange = range,
+                onValueChange = { v -> onChange((Math.round(v / step) * step).coerceIn(range.start, range.endInclusive)) },
+            )
+        }
+    }
+}
+
+/** liquidglass-material3 1.0.0's slider thumb width: its centre runs from half of it in from each end. */
+private val SLIDER_THUMB = 38.dp
+
+/** A notch on a slider's track at [value] (this song's, under auto settings per song). */
+@Composable
+private fun SongNotch(value: Float, range: ClosedFloatingPointRange<Float>) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(16.dp)) {
+        val f = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+        val x = SLIDER_THUMB / 2 + (maxWidth - SLIDER_THUMB) * f
+        Box(
+            Modifier.offset(x = x - 2.dp).width(4.dp).fillMaxHeight()
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .7f), RoundedCornerShape(2.dp)),
         )
     }
 }
@@ -467,3 +597,65 @@ private fun GainMeter(name: String, db: Float, minDb: Float, maxDb: Float) {
 
 private val MeterUp = Color(0xFFE53935)    // boost (red), the Android colours
 private val MeterDown = Color(0xFFFDD835)  // cut (yellow)
+
+/**
+ * A loudness-matched A/B button (the original; the changes): tap to switch over and tap again to
+ * come back, or hold to listen only while pressed. The chain crossfades in ~20 ms. Leaving the
+ * screen switches back (see [ReleaseAbOnLeave]).
+ */
+@Composable
+private fun AbButton(on: Boolean, idleText: String, onText: String, onSet: (Boolean) -> Unit) {
+    val set by rememberUpdatedState(onSet)
+    val isOn by rememberUpdatedState(on)
+    val shape = RoundedCornerShape(20.dp)
+    val color = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier
+            .padding(top = 10.dp)
+            .clip(shape)
+            .border(1.dp, color, shape)
+            .background(if (on) color.copy(alpha = 0.22f) else Color.Transparent)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    val wasOn = isOn
+                    if (!wasOn) set(true)
+                    val pressedAt = System.currentTimeMillis()
+                    var released = false
+                    try {
+                        released = tryAwaitRelease()
+                    } finally {
+                        val tap = released && System.currentTimeMillis() - pressedAt < AB_TAP_MS
+                        // A tap on: stays on (switched). A tap while on, a hold, or a cancelled press: back.
+                        if (wasOn || !tap) set(false)
+                    }
+                })
+            }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text(if (on) onText else idleText, color = color, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** Longer than this is a hold (listen while pressed), shorter a tap (switch). */
+private const val AB_TAP_MS = 350L
+
+/** Leaving an A/B screen switches back to what the settings play. */
+@Composable
+private fun ReleaseAbOnLeave(onChange: ((DspParams) -> DspParams) -> Unit) {
+    val change by rememberUpdatedState(onChange)
+    DisposableEffect(Unit) {
+        onDispose { change { if (it.compare || it.delta) it.unheld else it } }
+    }
+}
+
+/** How the A/B buttons work and what the match is. */
+@Composable
+private fun AbNote() {
+    Text(
+        "A/B: tap to switch, or hold to listen while pressed. The original is matched to the same loudness " +
+            "(short-term LUFS, measured before Pre-gain and after the engine and EQs), so louder never sounds better.",
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+}
+

@@ -109,7 +109,7 @@ object ReplayGain {
      * [encoding] is a Media3 C.ENCODING_PCM_* constant; others are left alone. Rounds, no dither.
      */
     fun scale(buf: ByteBuffer, encoding: Int, gain: Float) {
-        if (gain >= 1f || buf.isReadOnly) return
+        if (gain >= 1f && encoding != C.ENCODING_PCM_FLOAT || gain == 1f || buf.isReadOnly) return  // (float: DSD's gain may raise)
         val b = buf.duplicate().order(ByteOrder.LITTLE_ENDIAN)
         val end = buf.limit()
         var i = buf.position()

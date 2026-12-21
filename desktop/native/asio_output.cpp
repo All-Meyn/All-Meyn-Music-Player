@@ -92,10 +92,15 @@ void cbSampleRateDidChange(ASIOSampleRate) {}
 long cbAsioMessage(long selector, long value, void*, double*) {
     switch (selector) {
         case kAsioSelectorSupported:
-            return value == kAsioEngineVersion || value == kAsioSupportsTimeInfo ? 1 : 0;
+            return value == kAsioEngineVersion || value == kAsioSupportsTimeInfo || value == kAsioResetRequest ? 1 : 0;
         case kAsioEngineVersion: return 2;
         case kAsioSupportsTimeInfo: return 0;  // plain bufferSwitch is all we need
-        default: return 0;  // reset/resync requests: the next song reopens the driver
+        case kAsioResetRequest:
+            // The driver must be reopened (DAC unplugged, or its buffer size or rate changed): the
+            // app pauses, and Play opens the song again.
+            if (AsioOutput* o = g_active.load()) o->onResetRequest();
+            return 1;
+        default: return 0;  // resync requests: nothing to do (no clock of our own)
     }
 }
 ASIOCallbacks g_callbacks{cbBufferSwitch, cbSampleRateDidChange, cbAsioMessage, cbBufferSwitchTimeInfo};
@@ -223,6 +228,7 @@ bool AsioOutput::open(const StreamFormat& format, PullFn pull, std::string& erro
 }
 
 void AsioOutput::onBufferSwitch(long index) {
+    lastSwitchMs_ = GetTickCount64();
     uint8_t* outs[kMaxChannels];
     for (int c = 0; c < outChannels_; c++) outs[c] = static_cast<uint8_t*>(buffers_[index][(size_t) c]);
     const bool running = wantRunning_.load();
@@ -348,10 +354,25 @@ void AsioOutput::run(std::shared_ptr<AsioOpenResult> result) {
     result->done.set_value(error);
 
     // Keep the driver's window messages flowing until we're closed; open its panel when asked.
+    // The driver calls back even while paused (silence), so 2 s without a call means it's gone
+    // (some drivers just stop when the DAC is unplugged, without a reset request).
+    lastSwitchMs_ = GetTickCount64();
+    bool awake = false;
     while (error.empty() && !quit_) {
         pumpMessages();
-        if (panelWanted_.exchange(false)) driver_->controlPanel();
+        if (panelWanted_.exchange(false)) {
+            driver_->controlPanel();
+            lastSwitchMs_ = GetTickCount64();  // the panel may block this thread for a while
+        }
+        if (GetTickCount64() - lastSwitchMs_.load() > 2000) lost_ = true;
+        // Keep the PC awake while playing (Windows doesn't see ASIO streams).
+        const bool want = wantRunning_.load() && !lost_.load();
+        if (want != awake) {
+            awake = want;
+            SetThreadExecutionState(awake ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);
+        }
     }
+    if (awake) SetThreadExecutionState(ES_CONTINUOUS);
     if (started) driver_->stop();
     if (buffersCreated) driver_->disposeBuffers();
     if (driver_) { driver_->Release(); driver_ = nullptr; }

@@ -1,5 +1,6 @@
 package com.allmeyn.player.audio
 
+import com.allmeyn.player.library.PreEmphasis
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -12,12 +13,15 @@ import com.allmeyn.player.playback.ReplayGain
 import com.allmeyn.player.plugin.PcmFormat
 import com.allmeyn.player.plugin.PluginHost
 import com.allmeyn.player.dsp.AirSource
+import com.allmeyn.player.dsp.AutoProfile
 import com.allmeyn.player.dsp.DspMeters
 import com.allmeyn.player.dsp.ConvKind
 import com.allmeyn.player.dsp.ConvolutionFiles
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.dsp.NativeDsp
+import com.allmeyn.player.dsp.SongAnalysis
+import com.allmeyn.player.playback.SongAnalyses
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -74,6 +78,26 @@ class CaptureAudioSink(
     private var convertBuffer: ByteBuffer? = null  // int -> float conversion (direct, little-endian)
     private var pendingOut: ByteBuffer? = null     // converted buffer still being fed to the sink
     private val meterValues = FloatArray(NativeDsp.METER_COUNT)
+
+    // ---- Song analysis (playback/SongScanner) ----
+    /** Each stream's song (URI), by output offset, from [SongTaggingRenderer]. */
+    private val songsByOffset = object : LinkedHashMap<Long, String?>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, String?>?) = size > 16
+    }
+    private var song: String? = null
+    /** A song started (or a new chain): its analysis goes to the chain before its audio. */
+    private var seedPending = true
+    /** De-clipper Auto: the song analysis found the current song clipped. */
+    private var songClipped = false
+    private var songDeemph = false  // the current song is a pre-emphasised CD (PreEmphasis)
+    /** The current song's analysis (null = none yet). */
+    private var songAnalysis: SongAnalysis? = null
+
+    /** From [SongTaggingRenderer]: the stream with [offsetUs] is [uri] (before its audio arrives). */
+    fun expectSong(offsetUs: Long, uri: String?) {
+        songsByOffset[offsetUs] = uri
+        if (offsetUs == streamOffsetUs) song = uri
+    }
 
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
         isPcm = MimeTypes.AUDIO_RAW == inputFormat.sampleMimeType
@@ -141,7 +165,10 @@ class CaptureAudioSink(
     /** Runs the DSP chain on a new buffer (in place for float, into [pendingOut] for int). */
     private fun applyDsp(buffer: ByteBuffer, presentationTimeUs: Long) {
         val params = DspSettings.live
-        val processing = realPcm && params.processes
+        // A pre-emphasised CD is de-emphasised whatever the settings (it's how it's meant to sound).
+        val deemph = song?.let { PreEmphasis.has(it) } == true
+        if (deemph != songDeemph) { songDeemph = deemph; paramsVersion = -1 }
+        val processing = realPcm && (params.processes || deemph)
         val src = sourceFormat ?: return
         // DSP switched on/off for integer audio: reconfigure the real sink at this buffer boundary.
         if (realPcm && encoding != C.ENCODING_PCM_FLOAT && processing != floatSink) {
@@ -154,9 +181,18 @@ class CaptureAudioSink(
             return
         }
         if (!ensureChain(src.sampleRate, src.channelCount)) return
+        if (seedPending) {
+            songAnalysis = song?.let { SongAnalyses.get(it) }
+            val clipped = songAnalysis?.clipped == true
+            if (clipped != songClipped || params.autoPerSong) paramsVersion = -1  // this song's De-clipper Auto / auto settings
+            songClipped = clipped
+        }
+        // Auto settings per song: the analysed song's own Dynamics, Impact, Presence, Detail and Air.
+        val auto = songAnalysis?.takeIf { params.autoPerSong && it.currentEffects != null }?.let { AutoProfile.apply(params, it) }
+        val effective = auto ?: params
         if (paramsVersion != DspSettings.version) {
             paramsVersion = DspSettings.version
-            NativeDsp.setParams(chain, params.toNativeValues(), params.toNativeOrder())
+            NativeDsp.setParams(chain, effective.toNativeValues(songClipped, songDeemph), effective.toNativeOrder())
             // Convolution EQ: build the filter for this chain when it changed (a few ms, between
             // buffers; the chain swaps it in without waiting).
             val key = if (params.convActive) params.conv to params.convGainDb else null
@@ -164,6 +200,10 @@ class CaptureAudioSink(
                 convKey = key
                 giveConvolution(chain, params)
             }
+        }
+        if (seedPending) {
+            seedPending = false
+            songAnalysis?.let { seed(it, effective) }
         }
         if (sourceVersion != AirSource.version) {
             sourceVersion = AirSource.version
@@ -181,7 +221,7 @@ class CaptureAudioSink(
         }
         // The sink plays this 0.25-0.75 s later: the reading waits for it (publishMeters).
         if (pendingMeters.size >= MAX_PENDING_METERS) pendingMeters.removeFirst()
-        pendingMeters.addLast(presentationTimeUs + frames * 1_000_000L / src.sampleRate to DspMeters.from(meterValues))
+        pendingMeters.addLast(presentationTimeUs + frames * 1_000_000L / src.sampleRate to DspMeters.from(meterValues).copy(songAuto = auto))
     }
 
     /**
@@ -200,9 +240,28 @@ class CaptureAudioSink(
     }
     private val pendingMeters = ArrayDeque<Pair<Long, DspMeters>>()
 
+    /**
+     * Hands the starting song's analysis to the chain: the dynamics meter starts from the song's
+     * opening, and the limiter holds the song's level from its start if it was measured for exactly
+     * these settings ([params]: with the song's auto settings, if on) and this ReplayGain (a little lower, for what the previous song leaves in the
+     * chain at a gapless join).
+     */
+    private fun seed(a: SongAnalysis, params: DspParams) {
+        val gain = when {
+            // Our decoded formats scale in DecodingDataSource (same tags), never for the bit-perfect driver.
+            gains.isEmpty -> if (bitPerfectOutput()) 1f else a.inputGain
+            bitPerfectOutput() -> 1f
+            else -> ReplayGain.volumeFor(ReplayGain.pick(gains, ReplayGain.liveMode))
+        }
+        val p = params.unheld
+        val hold = a.holdFor(p.toNativeValues(songClipped), p.toNativeOrder(), gain)
+        NativeDsp.seedSong(chain, a.opening, if (hold != null) hold - HOLD_MARGIN_DB else 1f)
+    }
+
     private fun ensureChain(rate: Int, channels: Int): Boolean {
         if (chain != 0L && chainRate == rate && chainChannels == channels) return true
         releaseChain()
+        seedPending = true
         chain = NativeDsp.create(rate, channels)
         chainRate = rate
         chainChannels = channels
@@ -273,6 +332,8 @@ class CaptureAudioSink(
         if (outputStreamOffsetUs != streamOffsetUs) {
             if (streamOffsetUs != C.TIME_UNSET && chain != 0L) NativeDsp.newSong(chain)
             streamOffsetUs = outputStreamOffsetUs
+            song = songsByOffset[outputStreamOffsetUs]
+            seedPending = true
         }
         super.setOutputStreamOffsetUs(outputStreamOffsetUs)
     }
@@ -310,6 +371,8 @@ class CaptureAudioSink(
     private companion object {
         /** Meter readings waiting to be heard (a buffer is >= ~1 ms, the sink holds <= 0.75 s). */
         const val MAX_PENDING_METERS = 1024
+        /** The analysed limiter level is held this much lower (dB): margin for a gapless join. */
+        const val HOLD_MARGIN_DB = 0.1f
         val DSP_ENCODINGS = setOf(C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT)
         fun asFloat(f: Format): Format = f.buildUpon().setPcmEncoding(C.ENCODING_PCM_FLOAT).build()
     }

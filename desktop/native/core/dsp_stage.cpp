@@ -21,7 +21,7 @@ void DspStage::setSettings(const DspSettings& s) {
     processes_ = s.processes();
 }
 
-void DspStage::configure(int sampleRate, int channels, bool pcm, AirHint first) {
+void DspStage::configure(int sampleRate, int channels, bool pcm, AirHint first, const SongSeed& seed) {
     // Lock order everywhere: convLock_, then chainLock_.
     std::lock_guard<std::mutex> cv(convLock_);
     std::lock_guard<std::mutex> c(chainLock_);
@@ -37,7 +37,7 @@ void DspStage::configure(int sampleRate, int channels, bool pcm, AirHint first) 
     }
     {
         std::lock_guard<std::mutex> g(pendingLock_);
-        sources_[0] = {0, first};
+        sources_[0] = {0, first, false, true, seed};
         sourceCount_ = 1;
         resetPending_ = false;
     }
@@ -68,13 +68,13 @@ void DspStage::release() {
     metersValid_ = false;
 }
 
-void DspStage::sourceAt(int64_t at, AirHint hint) {
+void DspStage::sourceAt(int64_t at, AirHint hint, const SongSeed& seed) {
     std::lock_guard<std::mutex> g(pendingLock_);
     if (sourceCount_ == kMaxPendingSources) {  // (never in practice) keep the newest
         for (int i = 1; i < sourceCount_; i++) sources_[(size_t) i - 1] = sources_[(size_t) i];
         sourceCount_--;
     }
-    sources_[(size_t) sourceCount_++] = {at, hint, true};
+    sources_[(size_t) sourceCount_++] = {at, hint, true, true, seed};
 }
 
 void DspStage::restart(AirHint hint) {
@@ -88,10 +88,10 @@ void DspStage::process(float* data, int frames, int64_t firstFrame) {
     std::lock_guard<std::mutex> c(chainLock_);
     if (!chain_) return;
     if (pendingLock_.try_lock()) {
-        if (applied_ != version_) {
+        bool apply = applied_ != version_;
+        if (apply) {
             settings_ = pending_;
             applied_ = version_;
-            chain_->setParams(settings_.params);
         }
         if (resetPending_) {
             chain_->reset();
@@ -105,7 +105,27 @@ void DspStage::process(float* data, int frames, int64_t firstFrame) {
             // The limiter holds its level for a whole song; a new one starts fresh. (A new stream
             // gets a new chain; a seek keeps the level: restart() isn't a new song.)
             if (sources_[(size_t) used].newSong) chain_->newSong();
+            // The song's analysis, if the app made one.
+            const PendingSource& src = sources_[(size_t) used];
+            if (src.song) {
+                chain_->seedSong(src.seed.hasOpening ? &src.seed.opening : nullptr, src.seed.holdDb);
+                songClipped_ = src.seed.clipped;
+                song_ = src.seed;
+                apply = true;  // this song's De-clipper Auto and auto settings
+            }
             used++;
+        }
+        if (apply) {
+            dsp::Params p = settings_.params;
+            p.declipRepair = p.declipRepair || songClipped_;  // De-clipper Auto: rebuild this song or not
+            p.deemphasis = song_.deemphasis;
+            if (settings_.autoProfile && song_.hasProfile) {  // auto settings per song
+                p.expansionPercent = song_.expansionPercent;
+                p.impactPercent = song_.impactPercent;
+                p.presencePercent = song_.presencePercent;
+                p.airPercent = song_.airPercent;
+            }
+            chain_->setParams(p);
         }
         if (used > 0) {
             for (int i = used; i < sourceCount_; i++) sources_[(size_t) (i - used)] = sources_[(size_t) i];
@@ -113,7 +133,7 @@ void DspStage::process(float* data, int frames, int64_t firstFrame) {
         }
         pendingLock_.unlock();
     }
-    if (!settings_.processes()) {
+    if (!settings_.processes() && !song_.deemphasis) {
         if (metersLock_.try_lock()) { metersValid_ = false; metersLock_.unlock(); }
         return;  // untouched
     }

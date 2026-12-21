@@ -1,0 +1,177 @@
+package com.allmeyn.desktop.engine
+
+import com.allmeyn.player.dsp.dsdGainDb
+import com.allmeyn.desktop.library.DesktopLibrary
+import com.allmeyn.player.dsp.AutoProfile
+import com.allmeyn.player.dsp.DspParams
+import com.allmeyn.player.dsp.SongAnalysis
+import com.allmeyn.player.dsp.analyseSong
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Song analysis on Windows, as on Android (playback/SongScanner.kt): the playing song and the next
+ * one are analysed ahead of playback on one low-priority thread, then the whole library (after each
+ * library scan; songs already analysed for the current settings are skipped in a moment), remembered
+ * in song-analysis.tsv, and handed to the player ([NativeEngine.playerSetSongSeed]) before they open
+ * or join.
+ */
+object SongScan {
+    private val file = File(DesktopLibrary.defaultDataDir(), "song-analysis.tsv")
+    private const val MAX = 20000  // ~150 bytes each
+    private val map = object : LinkedHashMap<String, SongAnalysis>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SongAnalysis>?) = size > MAX
+    }
+    @Volatile private var loaded = false
+
+    /** The settings the engine has (DspStore.apply). */
+    @Volatile var params: DspParams = DspParams()
+        private set
+
+    private val executor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "All-Meyn song analysis").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
+    }
+    private val scheduler = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "All-Meyn song analysis timer").apply { isDaemon = true } }
+    private var settle: ScheduledFuture<*>? = null  // (lock)
+    @Volatile private var wanted: List<String> = emptyList()
+    @Volatile private var library: List<String> = emptyList()
+
+    /** Library songs looked at, of all (null = not started). */
+    @Volatile var progress: Pair<Int, Int>? = null
+        private set
+
+    /** After a library scan: every song gets analysed, after the playing and next ones. */
+    fun analyseLibrary(paths: List<String>) {
+        library = paths
+        request(wanted)
+    }
+    private val generation = AtomicInteger()
+    private val lock = Any()
+    private var handle = 0L  // the analysis running (lock)
+    private var running: String? = null  // its song (lock)
+
+    /** The songs worth analysing now (the playing one, then the next). Any thread. */
+    fun request(paths: List<String>) {
+        if (!NativeEngine.isReady) return
+        val list = paths.distinct()
+        wanted = list
+        val gen = generation.incrementAndGet()
+        // An analysis running for a song still wanted goes on (it's then skipped as done).
+        synchronized(lock) { if (handle != 0L && running !in list && running !in library) NativeEngine.analysisCancel(handle) }
+        executor.execute { if (gen == generation.get()) work(gen) }
+    }
+
+    /** New settings (or ReplayGain): limiter levels are measured again once they've settled. */
+    fun settingsChanged(p: DspParams = params) {
+        params = p
+        synchronized(lock) {
+            settle?.cancel(false)
+            settle = scheduler.schedule({ request(wanted) }, 2, TimeUnit.SECONDS)
+        }
+    }
+
+    /** Hands [path]'s remembered analysis to the player, for the current settings. Engine thread. */
+    fun seedNow(path: String) {
+        if (!NativeEngine.isReady) return
+        load()
+        val a = synchronized(map) { map[path] } ?: return
+        val base = params.unheld
+        val played = if (base.autoPerSong) AutoProfile.apply(base, a) else base  // as the song will play
+        val hold = a.holdFor(played.toNativeValues(a.clipped), played.toNativeOrder(), a.inputGain)
+        val auto = AutoProfile.apply(base, a).takeIf { a.currentEffects != null }
+            ?.let { floatArrayOf(it.expansionPercent, it.impactPercent, it.presencePercent, it.airPercent) }
+        NativeEngine.playerSetSongSeed(
+            path, a.opening, if (hold != null) hold - HOLD_MARGIN_DB else 1f, a.clipped, a.inputGain, auto, dsdGainDb(DsdPcmSetting.gain, a),
+        )
+    }
+
+    /** [path]'s analysis, if it has one (the Now playing "Quality" line). */
+    fun analysis(path: String): SongAnalysis? = synchronized(map) { map[path] }
+
+    /** The settings [path] plays with under auto settings per song; null if off or not analysed yet. */
+    fun playedWith(path: String): DspParams? {
+        val base = params.unheld
+        if (!base.autoPerSong) return null
+        val a = synchronized(map) { map[path] } ?: return null
+        return if (a.currentEffects != null) AutoProfile.apply(base, a) else null
+    }
+
+    @Synchronized
+    private fun load() {
+        if (loaded) return
+        val read = try {
+            if (file.isFile) file.readLines().mapNotNull { SongAnalysis.fromLine(it) } else emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+        synchronized(map) { read.forEach { (k, v) -> map.putIfAbsent(k, v) } }
+        loaded = true
+    }
+
+    @Synchronized
+    private fun save() {
+        load()  // (never over the file before it was read)
+        val lines = synchronized(map) { map.entries.map { (k, v) -> v.toLine(k) } }
+        try {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.writeText(lines.joinToString("\n", postfix = "\n"))
+            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }  // (Windows won't rename over a file)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun work(gen: Int) {
+        load()
+        for (path in wanted) {
+            if (gen != generation.get()) return
+            try {
+                if (analyse(path, wantHold = true)) save()
+                seedNow(path)
+            } catch (_: Exception) {
+            }
+        }
+        val all = library
+        for ((i, path) in all.withIndex()) {
+            if (gen != generation.get()) return  // a new song or new settings: those first, then the library again
+            try {
+                if (analyse(path, wantHold = false)) save()  // (the limiter level: when it's next to play)
+            } catch (_: Exception) {
+            }
+            progress = i + 1 to all.size
+        }
+    }
+
+    /** True if something new was learned. */
+    private fun analyse(path: String, wantHold: Boolean): Boolean {
+        val p = params  // (also with the engine off: pass 1's true resolution)
+        val f = File(path)
+        if (!f.isFile) return false
+        val h = NativeEngine.analysisOpen(path)
+        if (h == 0L) return false
+        synchronized(lock) { handle = h; running = path }
+        try {
+            if (path !in wanted && path !in library) return false
+            val gain = NativeEngine.analysisGain(h)
+            val a = analyseSong(
+                synchronized(map) { map[path] }, f.length(), f.lastModified(), gain, p, wantHold,
+                measure = { NativeEngine.analysisMeasure(h, it) },
+                play = { values, order, opening, from, seconds -> NativeEngine.analysisPlay(h, values, order, gain, opening, from, seconds) },
+            ) ?: return false
+            synchronized(map) { map[path] = a }
+            return true
+        } finally {
+            synchronized(lock) {
+                handle = 0L
+                running = null
+                NativeEngine.analysisClose(h)
+            }
+        }
+    }
+
+    /** The analysed limiter level is held this much lower (dB): margin for a gapless join. */
+    private const val HOLD_MARGIN_DB = 0.1f
+}

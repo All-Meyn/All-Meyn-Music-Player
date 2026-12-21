@@ -1,6 +1,9 @@
 // Host tests for the DSP chain (app/src/main/cpp/dsp). Modelled on Tetra-Expand's DspTests.
+#include <string>
 #include "dsp_chain.h"
+#include "song_analysis.h"
 
+#include <algorithm>
 #include <cmath>
 #include <thread>
 #include <atomic>
@@ -26,6 +29,8 @@ static std::vector<float> sine(double hz, double rmsDb, double seconds) {
     for (int i = 0; i < n; i++) v[2 * i] = v[2 * i + 1] = (float) (amp * std::sin(2 * PI * hz * i / SR));
     return v;
 }
+
+static float dbToGainTest(float db) { return std::pow(10.0f, db / 20.0f); }
 
 static double rmsDb(const std::vector<float>& v, double fromSec, double toSec) {
     const int a = (int) (fromSec * SR), b = (int) (toSec * SR);
@@ -1041,6 +1046,24 @@ int main() {
             c.process(again.data(), (int) (again.size() / 2));
             check(c.meters().companderDb[2] < 1.0f, "...and it starts over at the next song", c.meters().companderDb[2]);
         }
+        // The Gentle rating restores less: a song with ~12 dB of peak-to-loudness (Standard: 10-18 dB,
+        // Gentle: 8-16.5 dB).
+        {
+            std::vector<float> mid(2 * n);
+            uint32_t seed = 7; double lp2 = 0;
+            for (int i = 0; i < n; i++) {
+                seed = seed * 1664525u + 1013904223u;
+                lp2 += 0.2 * (((seed >> 8) / 8388608.0 - 1.0) - lp2);
+                const double t = std::fmod(i / SR, 0.25);
+                mid[2 * i] = mid[2 * i + 1] = (float) (0.25 * lp2 + 0.5 * std::exp(-t / 0.004) * std::sin(2 * PI * 150 * t));
+            }
+            const float standard = amountOf(mid, &mc, &mi);
+            p.gentleRating = true;
+            const float gentle = amountOf(mid, &mc, &mi);
+            p.gentleRating = false;
+            check(gentle < standard - 0.1f, "dynamics rating: Gentle restores a mid-punch song less (Standard - Gentle)", standard - gentle);
+            check(standard > 0.05f && standard < 0.95f, "...which Standard rates in between", standard);
+        }
         const float pu = amountOf(punchy, &mc, &mi);
         check(pu < 0.15f, "dynamics detection: a very punchy song gets next to none", pu);
         check(mi < 1.0f, "...and Impact stays near 0 dB (max dB, 2nd half)", mi);
@@ -1055,6 +1078,347 @@ int main() {
         float flat[kBands] = {2.0f, 2.5f, 1.5f, 2.0f};
         Chain::coupleBands(flat, 3.0f);
         check(flat[0] == 2.0f && flat[1] == 2.5f && flat[2] == 1.5f && flat[3] == 2.0f, "band coupling: neighbouring gains within the spread are untouched", 0);
+    }
+
+    // Hold-to-compare: the input untouched (only scaled) at the engine's loudness, in time with the
+    // engine also when the De-clipper delays it.
+    {
+        const int n = (int) (12.0 * SR);
+        std::vector<float> music(2 * n);
+        unsigned rng = 12345;
+        for (int i = 0; i < n; i++) {
+            rng = rng * 1664525u + 1013904223u;
+            const float noise = ((rng >> 8) / 16777216.0f - 0.5f) * 0.5f;
+            const float am = 0.55f + 0.45f * (float) std::sin(2 * PI * 2.0 * i / SR);  // beats
+            music[2 * i] = noise * am;
+            music[2 * i + 1] = 0.8f * noise * am;
+        }
+        for (bool declip : {false, true}) {
+            Params e; e.preGainDb = -8; e.companderOn = true; e.expansionPercent = 50;
+            e.impactOn = true; e.impactPercent = 30; e.vocalOn = true; e.presencePercent = 50; e.detailPercent = 25;
+            e.declipOn = declip;
+            Params cmp = e; cmp.compare = true;
+            auto engine = music, compared = music;
+            Chain ce(SR, 2), cc(SR, 2);
+            ce.setParams(e); cc.setParams(cmp);
+            for (int i = 0; i + 512 <= n; i += 512) { ce.process(engine.data() + 2 * i, 512); cc.process(compared.data() + 2 * i, 512); }
+            const double matchDb = cc.meters().compareDb;
+            const char* tag = declip ? " (De-clipper on)" : "";
+            const double levelDiff = rmsDb(compared, 10.0, 12.0) - rmsDb(engine, 10.0, 12.0);
+            check(std::fabs(levelDiff) < 0.5, (std::string("compare: the original plays at the engine's loudness (dB apart)") + tag).c_str(), levelDiff);
+            check(matchDb < -6.0 && matchDb > -10.0, (std::string("compare: matched by turning the original down ~8 dB (Pre-gain)") + tag).c_str(), matchDb);
+            // the original, delayed by the lag that fits best, times the match: nothing else changed
+            const double g = std::pow(10.0, matchDb / 20.0);
+            int best = -1; double bestErr = 1e30;
+            const int a0 = (int) (11.0 * SR), a1 = a0 + (int) (0.05 * SR);
+            for (int L = 0; L <= 4096; L++) {
+                double err = 0;
+                for (int i = a0; i < a1; i++) { const double d = compared[2 * i] - g * music[2 * (i - L)]; err += d * d; }
+                if (err < bestErr) { bestErr = err; best = L; }
+            }
+            double sig = 0;
+            for (int i = a0; i < a1; i++) sig += (double) compared[2 * i] * compared[2 * i];
+            const double errDb = 10.0 * std::log10(bestErr / sig + 1e-30);
+            check(errDb < -40.0, (std::string("compare: the original is untouched, only scaled (error dB)") + tag).c_str(), errDb);
+            check(declip ? best > 0 : best == 0, (std::string("compare: delayed only as much as the engine (samples)") + tag).c_str(), best);
+            // the engine's output lines up with the same delay (its strongest match to the input)
+            double bestCorr = -1; int engBest = -1;
+            for (int L = 0; L <= 4096; L++) {
+                double xy = 0;
+                for (int i = a0; i < a1; i++) xy += (double) engine[2 * i] * music[2 * (i - L)];
+                if (xy > bestCorr) { bestCorr = xy; engBest = L; }
+            }
+            check(std::abs(engBest - best) <= 2, (std::string("compare: in time with the engine (samples apart)") + tag).c_str(), engBest - best);
+        }
+    }
+
+    // Hold to hear the changes: the engine's output minus the input as an engine that changes
+    // nothing would play it. Every stage on but set to change nothing: (next to) silence; with
+    // restoring: what it adds, well below the music.
+    {
+        const int n = (int) (14.0 * SR);
+        std::vector<float> music(2 * n);
+        unsigned rng = 777;
+        for (int i = 0; i < n; i++) {
+            rng = rng * 1664525u + 1013904223u;
+            const float noise = ((rng >> 8) / 16777216.0f - 0.5f) * 0.5f;
+            const double t = std::fmod(i / SR, 0.5);
+            const float hit = (float) (0.6 * std::exp(-t / 0.02) * std::sin(2 * PI * 90 * t));
+            music[2 * i] = noise * 0.4f + hit;
+            music[2 * i + 1] = noise * 0.3f + hit;
+        }
+        for (bool declip : {false, true}) {
+            Params none; none.preGainDb = -8; none.declipOn = declip;
+            none.companderOn = true; none.expansionPercent = 0;
+            none.bassOn = true; none.bassPercent = 0;
+            none.impactOn = true; none.impactPercent = 0;
+            none.vocalOn = true; none.presencePercent = 0; none.detailPercent = 0; none.airPercent = 0;
+            none.delta = true;
+            auto out = run(none, music);
+            const double nullDb = rmsDb(out, 10.0, 14.0) - rmsDb(music, 10.0, 14.0);
+            check(nullDb < -60.0, declip ? "changes: an engine that changes nothing plays silence (dB) (De-clipper on)"
+                                         : "changes: an engine that changes nothing plays silence (dB)", nullDb);
+        }
+        Params on; on.preGainDb = -8; on.companderOn = true; on.expansionPercent = 50;
+        on.impactOn = true; on.impactPercent = 50; on.vocalOn = true; on.presencePercent = 50; on.detailPercent = 25; on.airPercent = 5;
+        Params held = on; held.delta = true;
+        const auto eng = run(on, music), changes = run(held, music);
+        const double ch = rmsDb(changes, 10.0, 14.0) - rmsDb(eng, 10.0, 14.0);
+        check(ch < -6.0 && ch > -60.0, "changes: restoring plays what it adds, well below the music (dB)", ch);
+        Params both = held; both.compare = true;  // the original wins
+        const auto cmp = run(both, music);
+        check(rmsDb(cmp, 10.0, 14.0) - rmsDb(eng, 10.0, 14.0) > -1.0, "changes: hold-to-compare wins when both are held (dB)",
+              rmsDb(cmp, 10.0, 14.0) - rmsDb(eng, 10.0, 14.0));
+    }
+
+    // De-emphasis (a pre-emphasised CD): the 50/15 us curve, -0.37 dB at 1 kHz, -7.6 at 10 kHz, at 44.1 and 48 kHz.
+    {
+        for (double rate : {44100.0, 48000.0}) {
+            auto level = [&](double hz) {
+                const int n = (int) rate * 2;
+                std::vector<float> v(2 * (size_t) n);
+                for (int i = 0; i < n; i++) v[2 * (size_t) i] = v[2 * (size_t) i + 1] = (float) (0.1 * std::sin(2 * PI * hz * i / rate));
+                Params p; p.deemphasis = true;
+                Chain c(rate, 2);
+                c.setParams(p);
+                for (int i = 0; i + 512 <= n; i += 512) c.process(v.data() + 2 * (size_t) i, 512);
+                double s = 0;
+                for (int i = n / 2; i < n; i++) s += (double) v[2 * (size_t) i] * v[2 * (size_t) i];
+                return 10 * std::log10(s / (n / 2)) - 10 * std::log10(0.005);
+            };
+            auto want = [](double hz) { return 10 * std::log10((1 + std::pow(hz / 10610.3, 2)) / (1 + std::pow(hz / 3183.1, 2))); };
+            double worst = 0;
+            for (double hz : {100.0, 1000.0, 5000.0, 10000.0, 16000.0}) worst = std::max(worst, std::fabs(level(hz) - want(hz)));
+            check(worst < 0.15, rate > 45000 ? "de-emphasis: the 50/15 us curve at 48 kHz (worst dB off)" : "de-emphasis: the 50/15 us curve at 44.1 kHz (worst dB off)", worst);
+        }
+    }
+
+    // Crossfeed: a mono signal comes out unchanged in level; a left-only bass tone reaches the right
+    // ear the chosen amount quieter (Low 9.5, Medium 6, High 4.5 dB), the treble barely at all.
+    {
+        Params p; p.crossfeed = 2;
+        const auto mono = run(p, sine(100, -20, 2.0));
+        check(std::fabs(rmsDb(mono, 1.0, 2.0) - (-20.0)) < 0.2, "crossfeed: mono stays at its level (dB)", rmsDb(mono, 1.0, 2.0) + 20.0);
+        const double want[] = {9.5, 6.0, 4.5};
+        for (int level = 1; level <= 3; level++) {
+            for (double hz : {60.0, 8000.0}) {
+                auto tone = sine(hz, -20, 2.0);
+                for (size_t i = 1; i < tone.size(); i += 2) tone[i] = 0;  // left only
+                Params x; x.crossfeed = level;
+                const auto out = run(x, tone);
+                double l = 0, r = 0;
+                for (int i = (int) SR; i < (int) (2 * SR); i++) { l += (double) out[2 * i] * out[2 * i]; r += (double) out[2 * i + 1] * out[2 * i + 1]; }
+                const double sep = 10.0 * std::log10(l / (r + 1e-30));
+                if (hz < 100) check(std::fabs(sep - want[level - 1]) < 1.0, "crossfeed: bass reaches the other ear this much quieter (dB)", sep);
+                else check(sep > want[level - 1] + 10.0, "crossfeed: treble stays mostly on its side (dB)", sep);
+            }
+        }
+    }
+
+    // Hold-to-compare with the Headphone EQ on (engine off): the original without the EQ, at the
+    // EQ's loudness.
+    {
+        auto noise = shapedNoise([](double) { return 1.0; }, SR, 8.0, 99);
+        Params eq; eq.eqOn = true; eq.eqBandCount = 1; eq.eqBands[0] = EqBand{kEqPeak, 1000.0f, 9.0f, 0.7f};
+        Params cmp = eq; cmp.compare = true;
+        const auto withEq = run(eq, noise), compared = run(cmp, noise);
+        const double levelDiff = rmsDb(compared, 6.0, 8.0) - rmsDb(withEq, 6.0, 8.0);
+        check(std::fabs(levelDiff) < 1.0, "compare: with the EQ on, the original at the EQ's loudness (RMS dB apart; matched as LUFS)", levelDiff);
+        // its spectrum is the original's: the 1 kHz boost is gone (compare the ratio 1 kHz / 100 Hz)
+        auto bandRatio = [&](const std::vector<float>& v) {
+            Params lo; lo.eqOn = true; lo.eqBandCount = 1;
+            (void) lo;
+            double a = 0, b = 0;
+            // crude: correlate with 1 kHz and 100 Hz probes over 1 s
+            for (double hz : {1000.0, 100.0}) {
+                double re = 0, im = 0;
+                for (int i = (int) (6 * SR); i < (int) (7 * SR); i++) { re += v[2 * i] * std::cos(2 * PI * hz * i / SR); im += v[2 * i] * std::sin(2 * PI * hz * i / SR); }
+                (hz > 500 ? a : b) = re * re + im * im;
+            }
+            return 10.0 * std::log10(a / b);
+        };
+        const double boost = bandRatio(withEq) - bandRatio(noise), held = bandRatio(compared) - bandRatio(noise);
+        check(boost > 6.0 && std::fabs(held) < 1.0, "compare: the EQ's boost is gone while held (dB left of +9)", held);
+    }
+
+    // The match is loudness as heard (K-weighted, BS.1770), not plain RMS: a sub-bass boost counts
+    // for less than its RMS, a treble boost for more.
+    {
+        auto noise = shapedNoise([](double f) { return 1000.0 / std::max(f, 20.0); }, SR, 8.0, 5);  // pink-ish
+        auto matchFor = [&](int type, float hz, float db, double& rmsDiff) {
+            Params eq; eq.eqOn = true; eq.eqBandCount = 1; eq.eqBands[0] = EqBand{type, hz, db, 0.7f};
+            Chain c(SR, 2);
+            c.setParams(eq);
+            auto out = noise;
+            for (size_t i = 0; i + 1024 <= out.size(); i += 1024) c.process(out.data() + i, 512);
+            rmsDiff = rmsDb(out, 6.0, 8.0) - rmsDb(noise, 6.0, 8.0);
+            return (double) c.meters().compareDb;
+        };
+        double rmsBass, rmsTreble;
+        const double bass = matchFor(kEqLowShelf, 50.0f, 12.0f, rmsBass), treble = matchFor(kEqHighShelf, 3000.0f, 9.0f, rmsTreble);
+        check(bass < rmsBass - 1.0, "compare: a sub-bass boost counts for less than its RMS (dB below)", rmsBass - bass);
+        check(treble > rmsTreble + 0.5, "compare: a treble boost counts for more than its RMS (dB above)", treble - rmsTreble);
+    }
+
+    // True resolution (pass 1): bits used and where the treble stops dead.
+    {
+        struct Mem : SongReader {
+            std::vector<float> v; size_t pos = 0;
+            int read(float* out, int maxFrames) override {
+                const int n = (int) std::min<size_t>((size_t) maxFrames, (v.size() - pos) / 2);
+                std::copy(v.begin() + (long) pos, v.begin() + (long) (pos + 2 * (size_t) n), out);
+                pos += 2 * (size_t) n;
+                return n;
+            }
+            bool rewind() override { pos = 0; return true; }
+        };
+        // Sines every 100 Hz up to [topHz] (random phases), [rollOff] dB/octave above 10 kHz, on a [bits] grid (0: none).
+        auto tones = [](double sr, double topHz, double rollOff, int bits, double seconds) {
+            Mem m;
+            const int n = (int) (sr * seconds);
+            m.v.assign(2 * (size_t) n, 0.0f);
+            unsigned rng = 4242;
+            std::vector<double> freqs, amps, phases;
+            for (double f = 100; f <= topHz; f += 100) {
+                rng = rng * 1664525u + 1013904223u;
+                freqs.push_back(f);
+                amps.push_back(0.004 * (f > 10000 ? std::pow(10.0, -rollOff * std::log2(f / 10000) / 20) : 1.0));
+                phases.push_back(2 * PI * (rng >> 8) / 16777216.0);
+            }
+            for (size_t k = 0; k < freqs.size(); k++) {
+                const double w = 2 * PI * freqs[k] / sr;
+                for (int i = 0; i < n; i++) m.v[2 * (size_t) i] += (float) (amps[k] * std::sin(w * i + phases[k]));
+            }
+            for (int i = 0; i < n; i++) {
+                float x = m.v[2 * (size_t) i];
+                if (bits > 0) x = (float) (std::nearbyint((double) x * std::ldexp(1.0, bits - 1)) / std::ldexp(1.0, bits - 1));
+                m.v[2 * (size_t) i] = m.v[2 * (size_t) i + 1] = x;
+            }
+            return m;
+        };
+        auto up = tones(96000, 21900, 0, 24, 4.0);
+        const auto mu = measureSong(up, 96000, 2, 0.0f);
+        check(std::fabs(mu.cliffHz - 22000) <= 800, "resolution: a 96 kHz file with nothing above 22 kHz (upsampled) (Hz)", mu.cliffHz);
+        check(mu.bitsUsed == 24, "resolution: 24-bit samples use 24 bits", mu.bitsUsed);
+        auto hi = tones(96000, 47000, 0, 24, 4.0);
+        const auto mh = measureSong(hi, 96000, 2, 0.0f);
+        check(mh.cliffHz == 0, "resolution: real hi-res (content to the top): no cliff (Hz)", mh.cliffHz);
+        auto soft = tones(96000, 47000, 12, 24, 4.0);
+        const auto ms = measureSong(soft, 96000, 2, 0.0f);
+        check(ms.cliffHz == 0, "resolution: a gradual roll-off isn't a cliff (Hz)", ms.cliffHz);
+        auto lossy = tones(44100, 16000, 0, 16, 4.0);
+        const auto ml = measureSong(lossy, 44100, 2, 0.0f);
+        check(std::fabs(ml.cliffHz - 16000) <= 800, "resolution: a lossy-looking cliff at 16 kHz (Hz)", ml.cliffHz);
+        check(ml.bitsUsed == 16, "resolution: 16-bit samples use 16 bits", ml.bitsUsed);
+        auto f32 = tones(48000, 20000, 0, 0, 1.0);
+        check(measureSong(f32, 48000, 2, 0.0f).bitsUsed == 32, "resolution: float samples are finer than 24-bit", 0);
+    }
+
+    // Song analysis: a song in memory, read like a file.
+    {
+        struct MemReader : SongReader {
+            const std::vector<float>& v; size_t pos = 0;
+            explicit MemReader(const std::vector<float>& s) : v(s) {}
+            int read(float* out, int maxFrames) override {
+                const int n = (int) std::min<size_t>((size_t) maxFrames, (v.size() - pos) / 2);
+                std::copy(v.begin() + (long) pos, v.begin() + (long) (pos + 2 * (size_t) n), out);
+                pos += 2 * (size_t) n;
+                return n;
+            }
+            bool rewind() override { pos = 0; return true; }
+        };
+        // 30 s: a quiet passage, then loud hits that need the limiter after 20 s.
+        const int n = (int) (30.0 * SR);
+        std::vector<float> song(2 * n);
+        unsigned rng = 777;
+        for (int i = 0; i < n; i++) {
+            rng = rng * 1664525u + 1013904223u;
+            const float noise = ((rng >> 8) / 16777216.0f - 0.5f);
+            const double t = (double) i / SR;
+            const float level = t < 20.0 ? 0.25f : 1.9f;  // peaks at -0.4 dBFS after 20 s
+            const float am = 0.6f + 0.4f * (float) std::sin(2 * PI * 2.0 * t);
+            song[2 * i] = song[2 * i + 1] = level * noise * am;
+        }
+        Params e; e.companderOn = true; e.expansionPercent = 50; e.impactOn = true; e.impactPercent = 30; e.limiterOn = true;
+        MemReader reader(song);
+        const SongMeasure m = measureSong(reader, SR, 2, e.preGainDb);
+        check(m.ok && m.hasOpening, "analysis: the song's opening is learned", m.ok);
+        check(m.clipsPerSecond == 0.0f, "analysis: an unclipped song has no clips", m.clipsPerSecond);
+        const float hold = limiterHoldFor(reader, SR, 2, e, 1.0f, &m.opening);
+        check(hold < -0.5f, "analysis: the limiter level the song will need (dB)", hold);
+        // Live, as today: the limiter steps down after 20 s. Started from the analysis: no step.
+        for (bool seeded : {false, true}) {
+            auto live = song;
+            Chain c(SR, 2);
+            c.setParams(e);
+            if (seeded) c.seedSong(&m.opening, hold);
+            float first = 1, last = 0;
+            for (int i = 0; i + 512 <= n; i += 512) {
+                c.process(live.data() + 2 * i, 512);
+                if (i < (int) SR && i > (int) (0.1 * SR)) first = std::min(first, c.meters().limiterDb);
+                last = c.meters().limiterDb;
+            }
+            if (seeded) {
+                check(std::fabs(first - hold) < 0.05f, "analysis: the limiter holds the song's level from its start (dB)", first);
+                check(std::fabs(last - hold) < 0.05f, "...and still at the end: no step mid-song (dB)", last);
+            } else {
+                check(first > -0.01f && last < -0.5f, "analysis: without it, the limiter steps down mid-song (dB at the end)", last);
+            }
+        }
+        // Effects: nothing processing = nothing measured; the engine at work = measured changes.
+        {
+            auto quiet = song;
+            for (float& v : quiet) v *= 0.25f;  // (the limiter always runs here: below its ceiling)
+            MemReader quietReader(quiet);
+            Params off;
+            const SongEffects none = playThrough(quietReader, SR, 2, off, 1.0f, nullptr);
+            const float most = std::max({std::fabs(none.hiDb), std::fabs(none.subDb), std::fabs(none.presenceDb), std::fabs(none.topDb), std::fabs(none.lraDb)});
+            check(none.ok && most < 0.05f, "effects: an untouched song measures no change (largest dB)", most);
+            Params busy = e; busy.impactPercent = 100; busy.expansionPercent = 50;
+            const SongEffects some = playThrough(quietReader, SR, 2, busy, 1.0f, &m.opening);
+            check(some.ok && some.subDb > 0.4f, "effects: Impact at 100 % lifts the sub-bass on beats (dB, the auto rule's trigger)", some.subDb);
+            check(std::fabs(some.holdDb - limiterHoldFor(quietReader, SR, 2, busy, 1.0f, &m.opening)) < 1e-6f, "effects: the same limiter level as limiterHoldFor", some.holdDb);
+            // A section: only it is played (the loud part after 20 s needs the limiter, the quiet start doesn't).
+            const SongEffects early = playThrough(reader, SR, 2, e, 1.0f, nullptr, nullptr, 2.0, 10.0);
+            const SongEffects late = playThrough(reader, SR, 2, e, 1.0f, nullptr, nullptr, 22.0, 6.0);
+            check(early.ok && early.holdDb > -0.01f, "effects: a quiet section alone isn't limited (dB)", early.holdDb);
+            check(late.ok && late.holdDb < -0.5f, "effects: a loud section alone is (dB)", late.holdDb);
+        }
+        // A clipped song: the De-clipper's detection counts its clips.
+        auto clipped = song;
+        for (float& v : clipped) v = std::clamp(v * 2.0f, -0.5f, 0.5f);
+        MemReader clippedReader(clipped);
+        const SongMeasure mc = measureSong(clippedReader, SR, 2, 0.0f);
+        check(mc.clipsPerSecond >= kAutoDeclipPerSecond, "analysis: a clipped song's clips per second (Auto threshold 1)", mc.clipsPerSecond);
+        // De-clipper Auto on an unclipped song: the stage runs (same delay) but rebuilds nothing.
+        Params d; d.declipOn = true; d.declipRepair = false;
+        auto out = clipped;
+        {
+            Chain c(SR, 2); c.setParams(d);
+            for (int i = 0; i + 512 <= n; i += 512) c.process(out.data() + 2 * i, 512);
+        }
+        Chain probe(SR, 2);
+        Params on; on.declipOn = true; probe.setParams(on);
+        const int delay = (int) std::lround(std::pow(2.0, std::round(std::log2(0.0116 * SR))));
+        double maxDiff = 0;
+        const int processed = n / 512 * 512;
+        for (int i = delay + 10; i < processed; i++) maxDiff = std::max(maxDiff, (double) std::fabs(out[2 * i] - clipped[2 * (i - delay)]));
+        check(maxDiff == 0.0, "De-clipper Auto, unclipped song: the audio passes delayed, untouched", maxDiff);
+    }
+
+    // The limiter seeded lower than the previous song rises to it; seeded below a hold it goes down.
+    {
+        TruePeakLimiter l;
+        l.setup(SR, 2, -1.05f);
+        float x[kMaxChannels] = {0.1f, 0.1f};
+        l.seedHold(dbToGainTest(-3.0f));
+        float g = 1;
+        for (int i = 0; i < 1000; i++) { x[0] = x[1] = 0.1f; g = l.process(x); }
+        check(std::fabs(20 * std::log10(g) + 3.0) < 0.01, "limiter seed: held at the seeded level on quiet audio (dB)", 20 * std::log10(g));
+        l.newSong();
+        l.seedHold(dbToGainTest(-1.0f));
+        for (int i = 0; i < (int) (0.2 * SR); i++) { x[0] = x[1] = 0.1f; g = l.process(x); }
+        check(std::fabs(20 * std::log10(g) + 1.0) < 0.01, "limiter seed: rises to the next song's level (dB)", 20 * std::log10(g));
     }
 
     std::printf(failures ? "%d DSP test(s) FAILED\n" : "DSP tests passed\n", failures);

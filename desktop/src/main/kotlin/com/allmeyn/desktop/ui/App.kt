@@ -1,5 +1,8 @@
 package com.allmeyn.desktop.ui
 
+import com.allmeyn.desktop.library.DesktopEqProfiles
+import com.allmeyn.player.library.SettingsBackup
+import com.allmeyn.desktop.engine.DsdPcmSetting
 import com.allmeyn.player.ui.GlassFrost
 import com.allmeyn.player.ui.AppGlass
 import com.allmeyn.player.ui.RestorationEngineButton
@@ -78,6 +81,11 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
     val scope = rememberCoroutineScope()
     var output by remember { mutableStateOf(OutputSettings.load().also { it.apply() }) }
     var replayGain by remember { mutableStateOf(ReplayGainMode.load().also { it.apply(output) }) }
+    remember { DsdPcmSetting.apply() }  // DSD as PCM: the chosen low-pass
+    // Pre-emphasised CDs in the library: the engine de-emphasises them (with the DSP on or off).
+    LaunchedEffect(library.view) {
+        if (NativeEngine.isReady) NativeEngine.playerSetPreEmphasis(library.view.tracks.filter { it.preEmphasis }.map { it.uri }.toTypedArray())
+    }
     var backdrop by remember { mutableStateOf(BackdropSettings.strength()) }
     var dsp by remember { mutableStateOf(DspStore.load().also(DspStore::apply)) }
     // The headphone EQ follows the output (each output keeps its own; output_eqs.txt).
@@ -94,6 +102,27 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
         // claim): reopen it, from the same spot.
         if (new.processes != old.processes) player.reopen()
         if (OutputEq.of(old) != OutputEq.of(new)) currentOutput?.let { outputEqs.remember(it, new) }
+    }
+    // Settings import (SettingsBackup, shared with Android): sound settings, saved EQs (same names
+    // replaced), the EQ per output, playlists (same names replaced; songs matched by tags).
+    fun importSettings(text: String): String {
+        val c = SettingsBackup.decode(text) ?: return "That isn't an All-Meyn settings file."
+        c.dsp?.let { setDsp(it) }
+        val eqs = DesktopEqProfiles()
+        c.eqProfiles.forEach { eqs.save(it) }
+        c.outputEqs?.let { outputEqs.importText(it) }
+        val tracks = library.view.tracks
+        var found = 0
+        var missing = 0
+        for ((name, refs) in c.playlists) {
+            val songs = SettingsBackup.match(refs, tracks)
+            found += songs.size
+            missing += refs.size - songs.size
+            library.playlists.all.filter { it.name == name }.forEach { library.playlists.delete(it.id) }
+            library.playlists.create(name, songs.map { it.uri })
+        }
+        return "Imported the sound settings, ${c.eqProfiles.size} saved EQs and ${c.playlists.size} playlists" +
+            (if (c.playlists.isNotEmpty()) " ($found songs found" + (if (missing > 0) ", $missing not in this library" else "") + ")" else "") + "."
     }
     LaunchedEffect(output) {
         while (true) {
@@ -267,6 +296,15 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
                         Route.Settings -> SettingsScreen(
                             library, output,
                             replayGain = replayGain,
+                            onDsdPcmChange = { player.reopen() },  // a DSD song plays with the new filter / gain now
+                            onExportSettings = {
+                                val tracks = library.view.tracks
+                                SettingsBackup.encode(
+                                    dsp.unheld, DesktopEqProfiles().load(), outputEqs.exportText(),
+                                    library.playlists.all.map { it.name to SettingsBackup.refs(it.uris, tracks) },
+                                )
+                            },
+                            onImportSettings = { text -> importSettings(text) },
                             backdrop = backdrop,
                             glassFrost = GlassFrost.level,
                             onGlassFrostChange = { GlassFrost.level = it; BackdropSettings.setFrost(it) },

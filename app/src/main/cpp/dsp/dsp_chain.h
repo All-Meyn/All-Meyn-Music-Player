@@ -93,6 +93,23 @@ struct Params {
     // Output
     float volumeDb = 0.0f;           // -40..+10
     bool  limiterOn = false;         // true-peak limiter at -1 dBTP, last
+    // Hold-to-compare: plays the input untouched by the Restoration Engine (as with it off; the
+    // EQs, Volume and the limiter still apply) turned down or up to the engine's loudness.
+    bool  compare = false;
+    // De-clipper Auto: the stage runs (its delay stays the same from song to song), but rebuilds
+    // clips only when this is on (on for songs the analysis found clipped, and with the switch on).
+    bool  declipRepair = true;
+    // The dynamics rating's ramp (auto settings per song): Standard restores fully up to 10 dB of
+    // peak-to-loudness and not at all from 18 dB; Gentle from 8 to 16.5 dB (less for every song).
+    bool  gentleRating = false;
+    // Crossfeed (headphones: some of each channel into the other, low frequencies only, like
+    // speakers), before the Headphone EQ, independent of the engine: 0 off, 1 Low, 2 Medium, 3 High.
+    int   crossfeed = 0;
+    // Hold to hear the changes: only what the Restoration Engine adds (its output minus the input,
+    // time- and phase-aligned, at the engine's Pre-gain), in place of the music.
+    bool  delta = false;
+    // This song was mastered with 50/15 us pre-emphasis (CD FLAGS PRE): de-emphasised first.
+    bool  deemphasis = false;
     // Processing order of the processors (a permutation of 0..kNumProcessors-1). Vocal & Detail
     // Restoration always runs first: setParams moves it to the front whatever order is given.
     int   order[kNumProcessors] = {kVocal, kCompander, kBass, kImpact};
@@ -109,8 +126,9 @@ struct Meters {
     float declipPerSecond;      // clipped peaks rebuilt per second (smoothed)
     float limiterDb;            // the limiter's deepest gain reduction in the last call (<= 0)
     float restoreAmount;        // 0..1: how much restoring the song gets (less when it's already dynamic)
+    float compareDb;            // gain that matches the untouched input to the engine's loudness (dB)
 };
-constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1 + 1;
+constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1 + 1 + 1;
 
 /** juce::dsp::LinkwitzRileyFilter (LR4, TPT): both outputs, or the matching allpass. */
 class LR4 {
@@ -257,6 +275,10 @@ public:
     int delay() const { return window; }
     /** Clipped runs rebuilt since the last call (and cleared). */
     int takeRepaired() { const int n = repaired; repaired = 0; return n; }
+    /** Off: clips are left as they are (the stage still delays the audio by delay()). */
+    void setRepair(bool on) { repair = on; }
+    /** With repair off: clipped runs found since the last call (and cleared); song analysis counts them. */
+    long takeDetected() { const long n = detected; detected = 0; return n; }
 private:
     struct Run { long start; int len; };
     void solve(int ch, long p);                 // sparse rebuild of the clips in [p, p + window/2)
@@ -268,6 +290,8 @@ private:
     std::vector<float> orig[kMaxChannels];        // the input as it came (solves read this, not repairs)
     std::vector<signed char> clip[kMaxChannels];  // +1 / -1 = part of a detected clip
     std::vector<Run> runs[kMaxChannels];          // detected, not yet rebuilt (oldest first)
+    bool repair = true;
+    long detected = 0;
     int len = 1, maxRun = 0, window = 256, minSparseRun = 3;
     long n[kMaxChannels] {};
     long runStart[kMaxChannels] {};
@@ -300,7 +324,12 @@ public:
     /** Clears the audio; [keepHold] keeps the level held so far (a seek within the song). */
     void reset(bool keepHold = false);
     /** A new song begins: the held level rises back to 1 (unless the new song needs it lower). */
-    void newSong() { recovering = true; }
+    void newSong() { recovering = true; recoverTo = 1.0f; }
+    /**
+     * A new song whose level is known (song analysis): held at [gain] from its start, so it never
+     * steps down mid-song. Rises to it at 60 dB/s from a lower level, or goes straight down to it.
+     */
+    void seedHold(float gain);
     /** One frame in place: the frame delay() frames earlier, limited. Returns the gain applied. */
     float process(float x[kMaxChannels]);
     int delay() const { return window - 1 + kHalfTaps; }
@@ -318,6 +347,7 @@ private:
     long pos = 0;
     double rampSum = 0;
     float released = 1, lastInterval = 0;     // released = the held level
+    float recoverTo = 1;                      // where newSong() / seedHold() let it rise to
     bool recovering = false;
 };
 
@@ -328,7 +358,8 @@ private:
  *    80s rock ~14 dB, open acoustic / classical 17-20 dB.
  *  - loudness range: the spread of 400 ms loudness (~15 s), x 2.75 ~ EBU loudness range
  *    (calibrated on the user's songs: rock 3-10 LU, a symphony 21 LU).
- * micro() = 1 up to 14 dB of peak-to-loudness, 0 at 20 dB; macro() = 1 up to 10 LU, 0 at 20 LU.
+ * micro() = 1 up to 10 dB of peak-to-loudness, 0 at 18 dB (Gentle: 8 and 16.5 dB, setGentle);
+ * macro() = 1 up to 10 LU, 0 at 20 LU.
  */
 class DynamicsMeter {
 public:
@@ -339,12 +370,27 @@ public:
     float macro() const { return macroAmount * warm; }
     /** What the song measures as (0..1), without the fade-in at its start: for the screen. */
     float measured() const { return std::min(microAmount, macroAmount); }
+    /** What the meter has learned about a song (song analysis: after its opening). */
+    struct Start { float psrDb, meanDb, varDb, micro, macro; };
+    Start learned() const { return {psrDb, meanDb, varDb, microAmount, macroAmount}; }
+    /** Loudness readings heard so far (one per 100 ms of music). */
+    long readings() const { return heard; }
+    /**
+     * Starts a song knowing [s] (what the meter learned from the song's opening, measured ahead):
+     * the amount is right from its first sample (still faded in over 8 s), and the meter keeps
+     * following the song from there.
+     */
+    void start(const Start& s);
+    /** The Gentle rating (Params::gentleRating): restores less for every song. */
+    void setGentle(bool gentle);
 private:
     double sr = 48000;
     float peak = 0, peakDecay = 1, rmsMs = 0, rmsC = 0, psrDb = 14, psrC = 0;
     float shortMs = 0, shortC = 0, meanDb = 0, varDb = 0, spreadC = 0;
     long tick = 0, tickEvery = 1, heard = 0;
     float microAmount = 1, macroAmount = 1, amountC = 0, warm = 0, warmStep = 1;
+    float microFullDb = 10, microNoneDb = 18;
+    float microFor(float psr) const;
 };
 
 class Chain {
@@ -378,7 +424,13 @@ public:
      * A new song begins (gapless join or the next song): the limiter's held level is let go and
      * the dynamics meter starts learning the new song (restoring fades in again).
      */
-    void newSong() { limiter.newSong(); dynMeter.reset(); }
+    void newSong() { limiter.newSong(); dynMeter.reset(); limiterSeedPending = false; }
+    /**
+     * The song that just started was analysed: the dynamics meter starts from [opening] (null =
+     * unknown), and the limiter holds [limiterDb] (dB, <= 0; > 0 = unknown) from its start.
+     * Call right after newSong() (or on a fresh chain), before its audio.
+     */
+    void seedSong(const DynamicsMeter::Start* opening, float limiterDb);
     const Meters& meters() const { return m; }
     double sampleRate() const { return sr; }
     int channels() const { return chans; }
@@ -411,6 +463,10 @@ private:
     void runVocal(float x[kMaxChannels], int n);
     void runEq(float x[kMaxChannels], int n);
     void runConv(float x[kMaxChannels], int n);
+    void runCrossfeed(float x[kMaxChannels], int n);
+    void setupDeemphasis();
+    void setCrossfeedLevel(int level);
+    void matchPhase(float dry[kMaxChannels]);
     void takeOfferedConvolution();
 public:
     /** The song's source, from the file: see CutoffDetector::setSource. */
@@ -440,8 +496,53 @@ private:
     Declipper declip;
     TruePeakLimiter limiter;
     Smoothed declipMix, limiterMix;
+
+    // Hold-to-compare: the input, delayed like the De-clipper delays the engine, crossfaded in before
+    // the EQs at the engine's loudness (both measured over ~3 s, before the EQs).
+    std::vector<float> cmpRing;
+    int cmpLen = 1, cmpPos = 0;
+    Smoothed compareMix;
+    double engPower = 0, origPower = 0, loudC = 0;
+    // Loudness as ITU BS.1770 hears it (K-weighting: the head's treble lift and a 38 Hz highpass),
+    // so the match is short-term LUFS (3 s), not plain RMS: lifted treble counts for more, sub-bass
+    // for less. One pair of filters per path (the engine's output, the input before Pre-gain).
+    struct KWeight {
+        float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+        float z1[kMaxChannels] {}, z2[kMaxChannels] {};
+        float process(int ch, float x) {
+            const float y = b0 * x + z1[ch];
+            z1[ch] = b1 * x - a1 * y + z2[ch];
+            z2[ch] = b2 * x - a2 * y;
+            return y;
+        }
+        void reset() { for (int c = 0; c < kMaxChannels; c++) z1[c] = z2[c] = 0; }
+    };
+    KWeight kwEngShelf, kwEngHp, kwOrigShelf, kwOrigHp;
+    void setupKWeighting();
+
+    // Hold to hear the changes: the input through the same phase shifts as the engine's band splits
+    // (allpasses at the crossovers of each band-splitting processor that runs), so an engine that
+    // changes nothing nulls to silence.
+    LR4 dryComp[kBands - 1], dryImp[kBands - 1], dryBass;
+    bool dryCompOn = false, dryImpOn = false, dryBassOn = false;
+    Smoothed deltaMix;
+
+    // Crossfeed (Bauer stereophonic-to-binaural, as bs2b): each channel's lows, lowpassed, into the
+    // other; the direct path's highs shelved up to keep the overall response flat.
+    // De-emphasis (50/15 us: the CD standard's treble boost undone), before anything else.
+    bool deemphasisOn = false;
+    float deA0 = 1, deA1 = 0, deB1 = 0;
+    float deX[kMaxChannels] {}, deY[kMaxChannels] {};
+    Smoothed crossfeedMix;
+    int crossfeedLevel = 0;
+    float xfA0Lo = 0, xfB1Lo = 0, xfA0Hi = 1, xfA1Hi = 0, xfB1Hi = 0, xfGain = 1;
+    float xfLo[kMaxChannels] {}, xfHi[kMaxChannels] {}, xfPrev[kMaxChannels] {};
+    bool crossfeedFresh = true;
+    float compareDb = 0;
     float declipRate = 0;
     bool declipFresh = true, limiterFresh = true;
+    float limiterSeed = 1;  // the analysed song's limiter level (linear), handed over when it runs
+    bool limiterSeedPending = false;
 
     VocalState voc;
     float vocLowC, vocHighC, airC, airC2;          // one-pole coefficients (airC2 at 2x rate)

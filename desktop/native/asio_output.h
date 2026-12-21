@@ -39,9 +39,12 @@ public:
     void setRunning(bool running) override { wantRunning_ = running; }
     int64_t bufferedFrames() const override { return buffered_; }
     std::string description() const override { return description_; }
+    bool lost() const override { return lost_.load(); }
 
     /** From the driver's thread (bufferSwitch): fill both halves' [index] buffers. */
     void onBufferSwitch(long index);
+    /** The driver asked to be reset (device unplugged, or its settings changed): reopen to go on. */
+    void onResetRequest() { lost_ = true; }
 
 private:
     void run(std::shared_ptr<AsioOpenResult> result);
@@ -53,6 +56,8 @@ private:
     std::atomic<bool> quit_{false};
     std::atomic<bool> wantRunning_{false};
     std::atomic<bool> panelWanted_{false};  // open the control panel from the control thread
+    std::atomic<bool> lost_{false};          // reset requested, or the driver stopped calling back
+    std::atomic<uint64_t> lastSwitchMs_{0};  // GetTickCount64 at the last bufferSwitch
     friend bool openAsioControlPanel(const std::string&, std::string&);
     int64_t buffered_ = 0;     // set before open() returns
     std::string description_;  // set before open() returns

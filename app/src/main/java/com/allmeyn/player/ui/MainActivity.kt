@@ -89,6 +89,9 @@ import com.wexpa.liquidglass.material3.NavigationBarItem
 import com.wexpa.liquidglass.material3.TopAppBar
 import com.wexpa.liquidglass.material3.Surface as GlassSurface
 import kotlinx.coroutines.delay
+import com.allmeyn.player.library.CueRef
+import com.allmeyn.player.playback.SongAnalyses
+import com.allmeyn.player.dsp.resolutionLabel
 
 @UnstableApi
 class MainActivity : ComponentActivity() {
@@ -317,6 +320,14 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
             else -> "codec shows after the headset reconnects"
         }
     }
+    // What the file really holds (song analysis; known a moment after the song is first analysed).
+    var qualityLabel by remember(player.currentUri) { mutableStateOf<String?>(null) }
+    LaunchedEffect(player.currentUri) {
+        while (true) {
+            qualityLabel = resolutionLabel(SongAnalyses.get(CueRef.parse(player.currentUri)?.fileUri ?: player.currentUri))
+            delay(2000)
+        }
+    }
     val route = driverStatus.lineSequence().firstOrNull { it.startsWith("Player output:") }?.substringAfter(": ").orEmpty()
 
     ArtBackdrop(player.artPath, backdropStrength, playing = player.isPlaying)
@@ -340,7 +351,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
 
     // Now playing, full screen or (open Fold) on its own side of the split.
     val nowPlaying: @Composable () -> Unit = {
-        NowPlaying(player, sourceLabel, peak, driver, route, gainLabel, dspParams.processes, bluetoothLabel, app.usbDriver::setVolumeStep) {
+        NowPlaying(player, sourceLabel, peak, driver, route, gainLabel, dspParams.processes, bluetoothLabel, qualityLabel, app.usbDriver::setVolumeStep) {
             // Beside shuffle, as on the mini player: tap = on/off, hold 1 s = its settings.
             RestorationEngineButton(
                 ImageVector.vectorResource(R.drawable.ic_restoration_engine), dspParams.enabled,

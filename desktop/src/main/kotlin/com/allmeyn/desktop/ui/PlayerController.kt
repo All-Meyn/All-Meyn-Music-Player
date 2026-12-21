@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.allmeyn.desktop.engine.NativeEngine
 import com.allmeyn.desktop.engine.PlayState
+import com.allmeyn.desktop.engine.SongScan
 import com.allmeyn.desktop.engine.TrackInfo
 import com.allmeyn.desktop.library.QueueSnapshot
 import com.allmeyn.player.library.Track
@@ -44,6 +45,8 @@ class PlayerController(private val scope: CoroutineScope) {
     /** While shuffled: the list in its own order (to go back to). The queue is always in play order. */
     private var original: List<Track>? = null
 
+    /** The output device went away: paused, and Play opens the song again (on the output as it is now). */
+    private var outputLost = false
     private var busy = 0           // engine opens in flight: don't poll (the engine holds its lock meanwhile)
     private var lastSerial = 0
 
@@ -188,6 +191,7 @@ class PlayerController(private val scope: CoroutineScope) {
 
     fun togglePlay() {
         if (current == null || busy > 0) return
+        if (outputLost) return openCurrent(startMs = positionMs, autoplay = true)
         if (state == PlayState.PLAYING) NativeEngine.playerPause() else NativeEngine.playerPlay()
         refresh()
     }
@@ -208,6 +212,10 @@ class PlayerController(private val scope: CoroutineScope) {
             lastSerial = serial
             playing = TrackInfo.from(NativeEngine.playerInfo())
             queueNextInEngine()
+        }
+        if (!outputLost && NativeEngine.playerOutputLost()) {
+            outputLost = true
+            error = "Output disconnected · playback paused. Press Play to go on."
         }
         state = PlayState.of(NativeEngine.playerState())
         val rate = playing?.sampleRate?.coerceAtLeast(1) ?: 1
@@ -236,9 +244,13 @@ class PlayerController(private val scope: CoroutineScope) {
     private fun openCurrent(startMs: Long = 0, autoplay: Boolean = true) {
         val track = current ?: return
         if (!NativeEngine.isReady) return
+        outputLost = false  // a new output with the song
         busy++
         scope.launch {
-            val err = withContext(engine) { NativeEngine.playerOpen(track.uri) }
+            val err = withContext(engine) {
+                SongScan.seedNow(track.uri)  // its analysis, if it has one
+                NativeEngine.playerOpen(track.uri)
+            }
             try {
                 if (current != track) return@launch  // the user picked another song meanwhile
                 if (err != null) {
@@ -266,8 +278,13 @@ class PlayerController(private val scope: CoroutineScope) {
         val next = QueueOrder.autoNext(index, queue.size, repeat)?.let(queue::getOrNull)
         scope.launch {
             withContext(engine) {
-                if (next == null) NativeEngine.playerClearNext() else NativeEngine.playerSetNext(next.uri)
+                if (next == null) NativeEngine.playerClearNext() else {
+                    SongScan.seedNow(next.uri)
+                    NativeEngine.playerSetNext(next.uri)
+                }
             }
+            // Song analysis: the playing song (for next time) and the next one.
+            SongScan.request(listOfNotNull(current?.uri, next?.uri))
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.allmeyn.player.library
 
+import com.allmeyn.player.playback.LibraryAnalysis
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -91,6 +92,7 @@ class MusicLibrary(private val context: Context) {
         scanJob = scope.launch {
             _state.update { it.copy(scanning = true, progress = "Looking for music…") }
             val previous = _state.value.tracks.associateBy { it.uri }
+            val sheets = HashMap<Uri, CueSheet.Sheet?>()  // the CUE sheets read so far this scan
             val found = mutableListOf<Track>()
             var seen = 0
             try {
@@ -98,6 +100,14 @@ class MusicLibrary(private val context: Context) {
                     walk(root) { file ->
                         if (!isActive) return@walk
                         seen++
+                        // A CD image with a CUE sheet next to it: its tracks (read fresh: the sheet may have changed).
+                        val sheet = file.folderCues().firstNotNullOfOrNull { cue ->
+                            sheets.getOrPut(cue) { readSheet(cue) }?.takeIf { s -> s.files.any { CueSheet.sameFile(it.name, file.name) && it.tracks.size >= 2 } }
+                        }
+                        if (sheet != null) {
+                            readTrack(root, file)?.let { image -> found += CueSheet.tracksFor(image, sheet) ?: listOf(image) }
+                            return@walk
+                        }
                         val old = previous[file.uri.toString()]
                         val track = if (old != null && old.modified == file.modified && old.size == file.size &&
                             (old.art.isEmpty() || File(old.art).exists())
@@ -115,6 +125,7 @@ class MusicLibrary(private val context: Context) {
                 if (isActive) {
                     publish(found)
                     saveCache(found)
+                    LibraryAnalysis.schedule(context)  // new songs: analysed the next time the phone charges
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "scan failed", e)
@@ -137,6 +148,7 @@ class MusicLibrary(private val context: Context) {
         val modified: Long,
         val size: Long,
         val folderImages: () -> List<Pair<String, Uri>>,
+        val folderCues: () -> List<Uri>,
     )
 
     /** Depth-first walk of a picked folder via DocumentsContract (no file-path access needed). */
@@ -157,6 +169,7 @@ class MusicLibrary(private val context: Context) {
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(root, dirId)
             val audio = mutableListOf<FileEntry>()
             val images = mutableListOf<Pair<String, Uri>>()
+            val cues = mutableListOf<Uri>()
             context.contentResolver.query(children, cols, null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     val id = c.getString(0)
@@ -169,13 +182,23 @@ class MusicLibrary(private val context: Context) {
                     val uri = DocumentsContract.buildDocumentUriUsingTree(root, id)
                     val ext = name.substringAfterLast('.', "").lowercase()
                     when {
-                        ext in AUDIO_EXTENSIONS -> audio += FileEntry(uri, name, path, c.getLong(3), c.getLong(4)) { images }
+                        ext in AUDIO_EXTENSIONS -> audio += FileEntry(uri, name, path, c.getLong(3), c.getLong(4), { images }, { cues })
                         ext in IMAGE_EXTENSIONS -> images += name.lowercase() to uri
+                        ext == "cue" -> cues += uri
                     }
                 }
             }
             audio.forEach(onAudio)
         }
+    }
+
+    private fun readSheet(uri: Uri): CueSheet.Sheet? = try {
+        context.contentResolver.openInputStream(uri)?.use { s ->
+            s.readBytes().takeIf { it.size <= 1 shl 20 }?.let { CueSheet.parse(CueSheet.decode(it)) }
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "can't read $uri: ${e.message}")
+        null
     }
 
     private fun readTrack(root: Uri, f: FileEntry): Track? {
@@ -194,7 +217,10 @@ class MusicLibrary(private val context: Context) {
             trackNo = tags.trackNo, discNo = tags.discNo, year = tags.year, durationMs = tags.durationMs,
             format = tags.format.ifBlank { ext.uppercase() }, sampleRate = tags.sampleRate, bits = tags.bits,
             art = "", modified = f.modified, size = f.size,
-        )
+        ).let { t ->
+            val x = LibraryIndex.extras(tags.extra)
+            t.copy(work = x.work, movement = x.movement, movementNo = x.movementNo, preEmphasis = x.preEmphasis)
+        }
         val key = LibraryIndex.albumKey(base)
         val cover = art.existing(key).ifEmpty {
             tags.cover?.let { art.store(key, it) }.orEmpty().ifEmpty { folderCover(key, f) }
@@ -218,6 +244,7 @@ class MusicLibrary(private val context: Context) {
     // ---- state + cache ----------------------------------------------------------------------------
 
     private fun publish(tracks: List<Track>, loaded: Boolean = true) {
+        PreEmphasis.set(tracks)
         val albums = LibraryIndex.albums(tracks)
         _state.update {
             it.copy(
@@ -242,6 +269,8 @@ class MusicLibrary(private val context: Context) {
                     discNo = o.getInt("discNo"), year = o.getInt("year"), durationMs = o.getLong("durationMs"),
                     format = o.getString("format"), sampleRate = o.getInt("sampleRate"), bits = o.getInt("bits"),
                     art = o.getString("art"), modified = o.getLong("modified"), size = o.getLong("size"),
+                    work = o.optString("work"), movement = o.optString("movement"), movementNo = o.optInt("movementNo"),
+                    preEmphasis = o.optBoolean("preEmphasis"),
                 )
             }
         }
@@ -259,7 +288,8 @@ class MusicLibrary(private val context: Context) {
                     .put("title", t.title).put("artist", t.artist).put("album", t.album).put("albumArtist", t.albumArtist)
                     .put("trackNo", t.trackNo).put("discNo", t.discNo).put("year", t.year).put("durationMs", t.durationMs)
                     .put("format", t.format).put("sampleRate", t.sampleRate).put("bits", t.bits).put("art", t.art)
-                    .put("modified", t.modified).put("size", t.size),
+                    .put("modified", t.modified).put("size", t.size)
+                    .put("work", t.work).put("movement", t.movement).put("movementNo", t.movementNo).put("preEmphasis", t.preEmphasis),
             )
         }
         val tmp = File(cacheFile.path + ".tmp")

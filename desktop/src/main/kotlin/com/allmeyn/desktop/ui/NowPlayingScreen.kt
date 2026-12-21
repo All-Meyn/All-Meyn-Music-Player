@@ -24,6 +24,8 @@ import com.allmeyn.desktop.engine.DacVolume
 import com.allmeyn.desktop.engine.OutputSettings
 import com.allmeyn.desktop.engine.ReplayGainMode
 import androidx.compose.runtime.LaunchedEffect
+import com.allmeyn.desktop.engine.SongScan
+import com.allmeyn.player.dsp.resolutionLabel
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +46,11 @@ fun NowPlayingScreen(player: PlayerController, replayGain: ReplayGainMode, outpu
         while (true) { volume = withContext(Dispatchers.IO) { DacVolume.read(output) }; delay(1000) }
     }
     val track = player.current
+    // What the file really holds (song analysis; known a moment after the song is first analysed).
+    var quality by remember(track?.uri) { mutableStateOf<String?>(null) }
+    LaunchedEffect(track?.uri) {
+        while (true) { quality = track?.let { resolutionLabel(SongScan.analysis(it.uri)) }; delay(2000) }
+    }
     Column(Modifier.fillMaxSize().padding(28.dp)) {
         ScreenTitle("Now playing", onBack = onBack)
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -65,6 +72,7 @@ fun NowPlayingScreen(player: PlayerController, replayGain: ReplayGainMode, outpu
                     Spacer(Modifier.height(24.dp))
                     player.playing?.let { p ->
                         InfoLine("Source", p.formatLabel)
+                        quality?.let { InfoLine("Quality", it) }
                         InfoLine("Output", p.output)
                         p.replayGainDb?.let { InfoLine("Gain", "ReplayGain " + ReplayGainMode.label(it, replayGain)) }
                     }

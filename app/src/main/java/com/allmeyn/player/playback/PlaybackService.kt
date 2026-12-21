@@ -5,6 +5,7 @@ import android.content.Intent
 import com.allmeyn.player.ui.ACTION_OPEN_NOW_PLAYING
 import com.allmeyn.player.ui.MainActivity
 import android.content.SharedPreferences
+import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import android.net.Uri
 import androidx.media3.common.MediaItem
@@ -20,6 +21,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.allmeyn.player.audio.AllMeynRenderersFactory
 import com.allmeyn.player.decode.DecodeRegistry
+import com.allmeyn.player.decode.DsdPcm
 import com.allmeyn.player.decode.DecodingDataSource
 import com.allmeyn.player.decode.DsdOutput
 import androidx.media3.common.Format
@@ -33,6 +35,11 @@ import com.allmeyn.player.usb.UsbAudioDriver
 /** Owns the player so music keeps playing in the background with a media notification. */
 @UnstableApi
 class PlaybackService : MediaSessionService() {
+
+    private companion object {
+        /** Settings and ReplayGain changes are analysed for once they've settled (slider drags). */
+        const val SETTLE_MS = 2_000L
+    }
 
     private var session: MediaSession? = null
     private var dacVolumePlayer: DacVolumePlayer? = null
@@ -123,12 +130,23 @@ class PlaybackService : MediaSessionService() {
         driverListener = listener
 
         // DSP switched on/off while DSD plays: re-open it as PCM (DSP on) or native DSD / DoP (off).
+        // Song analysis: the playing song (for next time) and the next one, re-checked when the
+        // song, the queue, the settings (after they've settled) or ReplayGain change.
+        val scanner = SongScanner(this).also { this.scanner = it }
+        val scan = Runnable { scanner.request(songsToAnalyse(player)) }
+        scanRunnable = scan
+        fun scheduleScan(delayMs: Long) {
+            mainHandler.removeCallbacks(scan)
+            mainHandler.postDelayed(scan, delayMs)
+        }
+
         val dspListener: (DspParams, DspParams) -> Unit = { old, new ->
             if (old.processes != new.processes) mainHandler.post {
                 val uri = player.currentMediaItem?.localConfiguration?.uri
                 if (uri != null && (DecodeRegistry.isDsd(uri) || looksLikeDsd(uri))) reloadInPlace(player)
                 else DecodeRegistry.resetModes()
             }
+            if (old.unheld != new.unheld) mainHandler.post { scheduleScan(SETTLE_MS) }
         }
         DspSettings.addListener(dspListener)
         this.dspListener = dspListener
@@ -145,16 +163,32 @@ class PlaybackService : MediaSessionService() {
 
         // DSD only plays as DSD through the driver: turn it on when a DSD song starts.
         player.addListener(object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = maybeEnableDriverForDsd(player, driver)
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                maybeEnableDriverForDsd(player, driver)
+                scheduleScan(0)
+            }
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) = scheduleScan(0)
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = scheduleScan(0)
+            override fun onRepeatModeChanged(repeatMode: Int) = scheduleScan(0)
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = maybeEnableDriverForDsd(player, driver)
             // A new song's tracks (and tags) are known: update the ReplayGain label.
             override fun onTracksChanged(tracks: Tracks) = updateReplayGainLabel(player)
         })
         val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == ReplayGain.KEY) onReplayGainModeChanged(player, driver)
+            if (key == ReplayGain.KEY) {
+                onReplayGainModeChanged(player, driver)
+                scheduleScan(SETTLE_MS)
+            }
         }
         ReplayGain.prefs(this).registerOnSharedPreferenceChangeListener(prefListener)
         replayGainPrefListener = prefListener
+        // DSD as PCM: a new low-pass or gain re-opens a DSD song now (the decoder bakes both in).
+        val dsdListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            val uri = player.currentMediaItem?.localConfiguration?.uri
+            if (uri != null && (DecodeRegistry.isDsd(uri) || looksLikeDsd(uri))) reloadInPlace(player)
+        }
+        DsdPcm.prefs(this).registerOnSharedPreferenceChangeListener(dsdListener)
+        dsdPrefListener = dsdListener
     }
 
     // ---- ReplayGain -------------------------------------------------------------------------
@@ -163,6 +197,7 @@ class PlaybackService : MediaSessionService() {
     // re-opening a song whose decoded samples must change.
 
     private var replayGainPrefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private var dsdPrefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     private fun onReplayGainModeChanged(player: ExoPlayer, driver: UsbAudioDriver) {
         val uri = player.currentMediaItem?.localConfiguration?.uri
@@ -239,10 +274,22 @@ class PlaybackService : MediaSessionService() {
 
     private var dspListener: ((DspParams, DspParams) -> Unit)? = null
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var scanner: SongScanner? = null
+    private var scanRunnable: Runnable? = null
+
+    /** The playing song, then the next one in the queue (URIs). */
+    private fun songsToAnalyse(player: Player): List<String> = listOfNotNull(
+        player.currentMediaItem?.localConfiguration?.uri?.toString(),
+        player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let { player.getMediaItemAt(it).localConfiguration?.uri?.toString() },
+    )
 
     override fun onDestroy() {
+        scanRunnable?.let { mainHandler.removeCallbacks(it) }
+        scanner?.shutdown()
+        scanner = null
         dspListener?.let { DspSettings.removeListener(it) }
         replayGainPrefListener?.let { ReplayGain.prefs(this).unregisterOnSharedPreferenceChangeListener(it) }
+        dsdPrefListener?.let { DsdPcm.prefs(this).unregisterOnSharedPreferenceChangeListener(it) }
         val driver = (application as AllMeynApp).usbDriver
         driverListener?.let { driver.removeListener(it) }
         dacVolumePlayer?.detachFromDriver()
