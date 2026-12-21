@@ -296,6 +296,30 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
         if (on) app.usbDriver.enable(done) else app.usbDriver.disable(done)
     }
     val sourceLabel = decoderLabel ?: pluginFormat.takeIf { it != "—" }.orEmpty()
+    // Bluetooth: the headset and the codec Android uses (needs "Nearby devices" from Android 12,
+    // asked for once per launch, the first time music plays over Bluetooth).
+    val output by app.outputs.current.collectAsStateWithLifecycle()
+    val btCodec by app.bluetoothCodec.codec.collectAsStateWithLifecycle()
+    var btPermitted by remember { mutableStateOf(app.bluetoothCodec.permitted()) }
+    var btAsked by rememberSaveable { mutableStateOf(false) }
+    val askBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        btPermitted = granted
+        if (granted) app.bluetoothCodec.readNow()
+    }
+    val onBluetooth = output?.key?.startsWith("bt:") == true
+    LaunchedEffect(onBluetooth, player.isPlaying) {
+        if (onBluetooth && player.isPlaying && !btPermitted && !btAsked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            btAsked = true
+            askBluetooth.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+    }
+    val bluetoothLabel = output?.takeIf { onBluetooth }?.let { o ->
+        o.label + " · " + when {
+            btCodec != null -> btCodec!!.label
+            !btPermitted -> "allow Nearby devices to see the codec"
+            else -> "codec shows after the headset reconnects"
+        }
+    }
     // What the file really holds (song analysis; known a moment after the song is first analysed).
     var qualityLabel by remember(player.currentUri) { mutableStateOf<String?>(null) }
     LaunchedEffect(player.currentUri) {
@@ -327,7 +351,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
 
     // Now playing, full screen or (open Fold) on its own side of the split.
     val nowPlaying: @Composable () -> Unit = {
-        NowPlaying(player, sourceLabel, peak, driver, route, gainLabel, dspParams.processes, qualityLabel, app.usbDriver::setVolumeStep) {
+        NowPlaying(player, sourceLabel, peak, driver, route, gainLabel, dspParams.processes, bluetoothLabel, qualityLabel, app.usbDriver::setVolumeStep) {
             // Beside shuffle, as on the mini player: tap = on/off, hold 1 s = its settings.
             RestorationEngineButton(
                 ImageVector.vectorResource(R.drawable.ic_restoration_engine), dspParams.enabled,
