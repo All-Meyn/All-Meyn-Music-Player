@@ -7,6 +7,8 @@ import com.allmeyn.player.dsp.DSD_PCM_CUTOFFS
 import com.allmeyn.desktop.engine.DsdPcmSetting
 import com.allmeyn.player.ui.GlassFrostSetting
 import com.allmeyn.player.ui.AppGlass
+import com.allmeyn.player.ui.OpenSourceLicencesDialog
+import com.allmeyn.player.ui.OpenSourceNotices
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -229,6 +231,12 @@ fun SettingsScreen(
                 Text("All-Meyn Player $appVersion · Your library. Your hardware. All yours.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("ASIO is a trademark and software of Steinberg Media Technologies GmbH.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            var licences by remember { mutableStateOf(false) }
+            TextButton(onClick = { licences = true }) { Text("Open-source licences") }
+            if (licences) {
+                val text = remember { OpenSourceNotices::class.java.getResourceAsStream("/${OpenSourceNotices.LICENCE_FILE}")?.bufferedReader()?.use { it.readText() } }
+                OpenSourceLicencesDialog(text, OpenSourceNotices.windows) { licences = false }
+            }
         }
     }
 }
