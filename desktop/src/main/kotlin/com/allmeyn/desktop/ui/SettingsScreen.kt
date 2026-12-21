@@ -1,5 +1,10 @@
 package com.allmeyn.desktop.ui
 
+import java.io.File
+import java.awt.Frame
+import java.awt.FileDialog
+import com.allmeyn.player.dsp.DSD_PCM_CUTOFFS
+import com.allmeyn.desktop.engine.DsdPcmSetting
 import com.allmeyn.player.ui.GlassFrostSetting
 import com.allmeyn.player.ui.AppGlass
 import androidx.compose.foundation.layout.Arrangement
@@ -52,11 +57,78 @@ import com.allmeyn.desktop.engine.ReplayGainMode
 import com.allmeyn.desktop.library.DesktopLibrary
 
 /** Music folders, playback, appearance and the keyboard (the outputs are on the DAC screen). */
+/**
+ * Settings export / import (SettingsBackup, the same file as Android's): to move the sound settings,
+ * saved EQs, the EQ per output and the playlists between the apps, or keep as a backup.
+ */
+@Composable
+private fun BackupPanel(export: () -> String, import: (String) -> String) {
+    var note by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    Text(
+        "Export saves the Restoration Engine and EQ settings, your saved EQs, the EQ per output and your playlists in one file, " +
+            "to import in the Android app or on another PC. Playlists find their songs by title, artist and album. " +
+            "Impulse-response WAVs aren't included.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = {
+            val d = FileDialog(null as Frame?, "Export settings", FileDialog.SAVE).apply { file = "All-Meyn settings.txt"; isVisible = true }
+            val f = d.file?.let { File(d.directory, it) } ?: return@OutlinedButton
+            val text = export()
+            scope.launch {
+                note = withContext(Dispatchers.IO) {
+                    runCatching { f.writeText(text); "Saved ${f.name}. Import it in the Android app (Settings → Backup)." }.getOrElse { "Couldn't save: ${it.message}" }
+                }
+            }
+        }, glass = AppGlass.regular) { Text("Export settings") }
+        OutlinedButton(onClick = {
+            val d = FileDialog(null as Frame?, "Import settings", FileDialog.LOAD).apply { isVisible = true }
+            val f = d.file?.let { File(d.directory, it) } ?: return@OutlinedButton
+            scope.launch {
+                val text = withContext(Dispatchers.IO) { runCatching { f.takeIf { it.length() <= 8_000_000 }?.readText() }.getOrNull() }
+                note = if (text == null) "Couldn't read that file." else import(text)
+            }
+        }, glass = AppGlass.regular) { Text("Import settings") }
+    }
+    note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+}
+
+/** DSD played as PCM: its low-pass and the +6 dB to PCM's level (as on Android). */
+@Composable
+private fun DsdPcmSettingView(onChange: () -> Unit) {
+    var cutoff by remember { mutableStateOf(DsdPcmSetting.cutoffHz) }
+    var gain by remember { mutableStateOf(DsdPcmSetting.gain) }
+    Text("DSD as PCM", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
+    Text(
+        "When DSD can't go to the DAC as DSD (shared mode, a DAC without DSD, or the Restoration Engine or an EQ on), " +
+            "it's converted to PCM. The filter removes DSD's ultrasonic noise: 40 kHz keeps the most, 30 and 24 kHz remove " +
+            "more (all flat to 20 kHz). DSD is mastered about 6 dB quieter than PCM: +6 dB brings it level, less for a song " +
+            "whose peaks would clip (once it's analysed).",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        DSD_PCM_CUTOFFS.forEach { hz ->
+            Row(Modifier.clickable { cutoff = hz; DsdPcmSetting.setCutoffHz(hz); onChange() }, verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = cutoff == hz, onClick = { cutoff = hz; DsdPcmSetting.setCutoffHz(hz); onChange() })
+                Text("${hz / 1000} kHz")
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("+6 dB to PCM level", Modifier.weight(1f))
+        Switch(checked = gain, onCheckedChange = { v -> gain = v; DsdPcmSetting.setGain(v); onChange() })
+    }
+}
+
 @Composable
 fun SettingsScreen(
     library: DesktopLibrary,
     output: OutputSettings,
     replayGain: ReplayGainMode,
+    onDsdPcmChange: () -> Unit,
+    onExportSettings: () -> String,
+    onImportSettings: (String) -> String,
     backdrop: Int,
     onBackdropChange: (Int) -> Unit,
     glassFrost: Int,
@@ -108,6 +180,7 @@ fun SettingsScreen(
                 )
                 GlassFrostSetting(glassFrost, onGlassFrostChange)
             }
+            Panel("Backup") { BackupPanel(onExportSettings, onImportSettings) }
             Panel("Keyboard") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -149,6 +222,7 @@ fun SettingsScreen(
                     else "Bit-perfect output (exclusive mode or ASIO) plays files untouched, so ReplayGain is off there. It applies with exclusive mode off.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                DsdPcmSettingView(onDsdPcmChange)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(BrandMark.vector, contentDescription = null, tint = BrandCopper, modifier = Modifier.size(width = 46.dp, height = 24.dp))

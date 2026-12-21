@@ -1,5 +1,6 @@
 package com.allmeyn.player.audio
 
+import com.allmeyn.player.library.PreEmphasis
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -88,6 +89,7 @@ class CaptureAudioSink(
     private var seedPending = true
     /** De-clipper Auto: the song analysis found the current song clipped. */
     private var songClipped = false
+    private var songDeemph = false  // the current song is a pre-emphasised CD (PreEmphasis)
     /** The current song's analysis (null = none yet). */
     private var songAnalysis: SongAnalysis? = null
 
@@ -163,7 +165,10 @@ class CaptureAudioSink(
     /** Runs the DSP chain on a new buffer (in place for float, into [pendingOut] for int). */
     private fun applyDsp(buffer: ByteBuffer, presentationTimeUs: Long) {
         val params = DspSettings.live
-        val processing = realPcm && params.processes
+        // A pre-emphasised CD is de-emphasised whatever the settings (it's how it's meant to sound).
+        val deemph = song?.let { PreEmphasis.has(it) } == true
+        if (deemph != songDeemph) { songDeemph = deemph; paramsVersion = -1 }
+        val processing = realPcm && (params.processes || deemph)
         val src = sourceFormat ?: return
         // DSP switched on/off for integer audio: reconfigure the real sink at this buffer boundary.
         if (realPcm && encoding != C.ENCODING_PCM_FLOAT && processing != floatSink) {
@@ -187,7 +192,7 @@ class CaptureAudioSink(
         val effective = auto ?: params
         if (paramsVersion != DspSettings.version) {
             paramsVersion = DspSettings.version
-            NativeDsp.setParams(chain, effective.toNativeValues(songClipped), effective.toNativeOrder())
+            NativeDsp.setParams(chain, effective.toNativeValues(songClipped, songDeemph), effective.toNativeOrder())
             // Convolution EQ: build the filter for this chain when it changed (a few ms, between
             // buffers; the chain swaps it in without waiting).
             val key = if (params.convActive) params.conv to params.convGainDb else null

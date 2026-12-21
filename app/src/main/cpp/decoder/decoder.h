@@ -46,6 +46,9 @@ int dec_sample_bytes(int format);
  */
 Decoder *dsd_open(int fd, int dop, uint32_t native_max_rate, char *err, int err_len);
 
+/** As dsd_open, with the PCM low-pass's -6 dB point: 24000, 30000 (both at 88.2 / 96 kHz) or 40000 (0 = 40000). */
+Decoder *dsd_open_pcm(int fd, int dop, uint32_t native_max_rate, int pcm_cutoff_hz, char *err, int err_len);
+
 /** APE/WavPack through FFmpeg. NULL if not supported or FFmpeg isn't built in. */
 Decoder *ff_open(int fd, char *err, int err_len);
 

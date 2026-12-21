@@ -1,5 +1,6 @@
 package com.allmeyn.desktop.library
 
+import com.allmeyn.player.library.CueSheet
 import com.allmeyn.player.library.LibraryIndex
 import com.allmeyn.player.library.Track
 import java.io.File
@@ -14,16 +15,20 @@ data class FileTags(
     val title: String, val artist: String, val album: String, val albumArtist: String,
     val track: Int, val disc: Int, val year: Int, val durationMs: Long,
     val format: String, val sampleRate: Int, val bits: Int, val hasCover: Boolean,
+    /** Free-form tags by lower-case name (classical, pre-emphasis), as LibraryIndex.extras reads them. */
+    val extra: Map<String, String> = emptyMap(),
 ) {
     companion object {
-        /** The engine's 14 fields; null if the file couldn't be read. */
+        /** The engine's fields (14, or 19 with the classical / pre-emphasis ones); null if the file couldn't be read. */
         fun from(f: Array<String>): FileTags? {
-            if (f.size != 14 || f[0] != "1") return null
+            if ((f.size != 14 && f.size != 19) || f[0] != "1") return null
             return FileTags(
                 title = f[1], artist = f[2], album = f[3], albumArtist = f[4],
                 track = f[5].toIntOrNull() ?: 0, disc = f[6].toIntOrNull() ?: 0, year = f[7].toIntOrNull() ?: 0,
                 durationMs = f[8].toLongOrNull() ?: 0, format = f[9], sampleRate = f[10].toIntOrNull() ?: 0,
                 bits = f[11].toIntOrNull() ?: 0, hasCover = f[12] == "1",
+                extra = if (f.size == 19) mapOf("work" to f[14], "movementname" to f[15], "movement" to f[16], "movementnumber" to f[17], "pre_emphasis" to f[18])
+                    .filterValues { it.isNotBlank() } else emptyMap(),
             )
         }
     }
@@ -48,21 +53,37 @@ class LibraryScanner(
         var done = 0
         val gate = Semaphore(parallelism)
         val coverFrom = HashMap<String, File>()  // album key -> a song with an embedded cover (this scan)
+        val sheets = HashMap<File, CueSheet.Sheet?>()  // the CUE sheets read so far (this scan)
+        fun sheetFor(file: File): CueSheet.Sheet? {
+            val cues = file.parentFile?.listFiles { f -> f.isFile && f.extension.equals("cue", ignoreCase = true) }.orEmpty()
+            return cues.sortedBy { it.name }.firstNotNullOfOrNull { cue ->
+                synchronized(sheets) { sheets.getOrPut(cue) { readSheet(cue) } }
+                    ?.takeIf { s -> s.files.any { CueSheet.sameFile(it.name, file.name) && it.tracks.size >= 2 } }
+            }
+        }
         val results = coroutineScope {
             files.map { (root, file) ->
                 async {
                     gate.withPermit {
+                        // A CD image with a CUE sheet next to it: its tracks (read fresh: the sheet may have changed).
+                        val sheet = sheetFor(file)
                         val old = known[file.absolutePath]
-                        val track = if (old != null && old.size == file.length() && old.modified == file.lastModified()) {
-                            old
+                        val tracks = if (sheet == null && old != null && old.size == file.length() && old.modified == file.lastModified()) {
+                            listOf(old)
                         } else {
-                            readTags(file)?.let { tags -> toTrack(root, file, tags).also { t -> if (tags.hasCover) synchronized(coverFrom) { coverFrom.putIfAbsent(LibraryIndex.albumKey(t), file) } } }
+                            readTags(file)?.let { tags ->
+                                val t = toTrack(root, file, tags)
+                                if (tags.hasCover) synchronized(coverFrom) { coverFrom.putIfAbsent(LibraryIndex.albumKey(t), file) }
+                                val split = sheet?.let { CueSheet.tracksFor(t, it) }
+                                if (split != null && tags.hasCover) synchronized(coverFrom) { coverFrom.putIfAbsent(LibraryIndex.albumKey(split.first()), file) }
+                                split ?: listOf(t)
+                            }.orEmpty()
                         }
                         synchronized(this@LibraryScanner) { progress(++done, total) }
-                        track
+                        tracks
                     }
                 }
-            }.awaitAll().filterNotNull()
+            }.awaitAll().flatten()
         }
         return attachCovers(results, coverFrom)
     }
@@ -82,8 +103,15 @@ class LibraryScanner(
         return tracks.map { t -> art[LibraryIndex.albumKey(t)].orEmpty().let { a -> if (a == t.art) t else t.copy(art = a) } }
     }
 
+    private fun readSheet(cue: File): CueSheet.Sheet? = try {
+        cue.takeIf { it.length() <= 1 shl 20 }?.readBytes()?.let { CueSheet.parse(CueSheet.decode(it)) }
+    } catch (e: Exception) {
+        null
+    }
+
     private fun toTrack(root: File, file: File, tags: FileTags): Track {
         val ext = file.extension.lowercase()
+        val x = LibraryIndex.extras(tags.extra)
         return Track(
             uri = file.absolutePath, root = root.absolutePath, folder = folderOf(root, file), fileName = file.name,
             title = tags.title.ifBlank { file.nameWithoutExtension },
@@ -91,6 +119,7 @@ class LibraryScanner(
             trackNo = tags.track, discNo = tags.disc, year = tags.year, durationMs = tags.durationMs,
             format = tags.format.ifBlank { ext.uppercase() }, sampleRate = tags.sampleRate, bits = tags.bits,
             art = "", modified = file.lastModified(), size = file.length(),
+            work = x.work, movement = x.movement, movementNo = x.movementNo, preEmphasis = x.preEmphasis,
         )
     }
 

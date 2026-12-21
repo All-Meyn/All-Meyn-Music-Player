@@ -9,6 +9,8 @@
 //    it as native DSD. Bit-exact; nothing may alter the samples on the way.
 //  - PCM: 32-bit float at 176.4 kHz (192 kHz for 48k-family DSD), via a linear-phase FIR
 //    low-pass (Blackman-windowed sinc, -6 dB at 40 kHz) evaluated with per-byte lookup tables,
+//    or with the 30 / 24 kHz filter (dsd_open_pcm: steeper, longer; less of DSD's ultrasonic
+//    noise) at 88.2 kHz (96 kHz), where the longer filter costs about the same,
 //    window centred on each output frame, file edges mirrored (gapless joins stay clean).
 //    Used for the phone speaker / Android output, DSD512, and so plugins get real audio.
 // DST-compressed DFF is not supported.
@@ -46,6 +48,7 @@ typedef struct {
 
     // PCM conversion
     int step;  // DSD bytes per output frame
+    int cutoff_hz;  // the low-pass's -6 dB point: 40000 (default), 30000 or 24000
     int taps_bytes;  // filter length in bytes (taps / 8)
     float *tables;  // taps_bytes * 256
 
@@ -236,7 +239,10 @@ static int build_filter(Dsd *d) {
     int mult = (int) (d->dsd_rate / (d->dsd_rate % 44100 == 0 ? 2822400u : 3072000u));
     if (mult < 1) mult = 1;
     if (mult > 4) mult = 4;  // DSD512: wider transition band, still far above the audio band
-    d->taps_bytes = 48 * mult;
+    // Transition band ~ 6 x DSD rate / taps: 40 kHz wide for the 40 kHz filter (20-60 kHz), 20 kHz
+    // for 30 kHz (20-40 kHz), 8 kHz for 24 kHz (20-28 kHz): flat to 20 kHz each time.
+    const int base = d->cutoff_hz <= 24000 ? 272 : d->cutoff_hz <= 30000 ? 112 : 48;
+    d->taps_bytes = base * mult;
     int n = d->taps_bytes * 8;
     double *h = malloc(sizeof(double) * (size_t) n);
     d->tables = malloc(sizeof(float) * 256 * (size_t) d->taps_bytes);
@@ -244,7 +250,7 @@ static int build_filter(Dsd *d) {
         free(h);
         return -1;
     }
-    double fc = 40000.0 / d->dsd_rate, sum = 0, mid = (n - 1) / 2.0;
+    double fc = (double) d->cutoff_hz / d->dsd_rate, sum = 0, mid = (n - 1) / 2.0;
     for (int t = 0; t < n; t++) {
         double x = t - mid;
         double s = x == 0 ? 2 * fc : sin(2 * M_PI * fc * x) / (M_PI * x);
@@ -361,6 +367,10 @@ static int parse_dff(Dsd *d, char *err, int err_len) {
 }
 
 Decoder *dsd_open(int fd, int dop, uint32_t native_max_rate, char *err, int err_len) {
+    return dsd_open_pcm(fd, dop, native_max_rate, 0, err, err_len);
+}
+
+Decoder *dsd_open_pcm(int fd, int dop, uint32_t native_max_rate, int pcm_cutoff_hz, char *err, int err_len) {
     uint8_t magic[4];
     if (read_at(fd, magic, 4, 0)) return NULL;
     int is_dsf = !memcmp(magic, "DSD ", 4), is_dff = !memcmp(magic, "FRM8", 4);
@@ -393,6 +403,7 @@ Decoder *dsd_open(int fd, int dop, uint32_t native_max_rate, char *err, int err_
     DecInfo *in = &d->base.info;
     in->channels = d->channels;
     in->is_dsd = 1;
+    d->cutoff_hz = pcm_cutoff_hz == 24000 || pcm_cutoff_hz == 30000 ? pcm_cutoff_hz : 40000;
     d->native = native_max_rate > 0 && d->dsd_rate <= native_max_rate && d->channels == 2;
     d->dop = !d->native && dop && d->dsd_rate <= MAX_DOP_RATE;
     if (d->native) {
@@ -417,6 +428,7 @@ Decoder *dsd_open(int fd, int dop, uint32_t native_max_rate, char *err, int err_
                  d->is_dff ? "DFF" : "DSF", 64 * multiple, in->sample_rate / 1000.0);
     } else {
         int pcm_rate = d->dsd_rate % 44100 == 0 ? PCM_RATE_441 : PCM_RATE_48;
+        if (d->cutoff_hz <= 30000) pcm_rate /= 2;  // 88.2 / 96 kHz: room enough above a 30 kHz filter
         d->step = (int) (d->dsd_rate / pcm_rate / 8);
         if (build_filter(d)) {
             dsd_close(&d->base);
@@ -426,8 +438,8 @@ Decoder *dsd_open(int fd, int dop, uint32_t native_max_rate, char *err, int err_
         in->sample_rate = pcm_rate;
         in->total_frames = d->bytes_per_ch / d->step;
         d->base.read = pcm_read;
-        snprintf(in->desc, sizeof in->desc, "%s DSD%d → PCM %.1f kHz", d->is_dff ? "DFF" : "DSF",
-                 64 * multiple, pcm_rate / 1000.0);
+        snprintf(in->desc, sizeof in->desc, "%s DSD%d → PCM %.1f kHz (%d kHz filter)", d->is_dff ? "DFF" : "DSF",
+                 64 * multiple, pcm_rate / 1000.0, d->cutoff_hz / 1000);
     }
     d->base.seek = dsd_seek;
     d->base.close = dsd_close;

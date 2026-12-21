@@ -1171,6 +1171,28 @@ int main() {
               rmsDb(cmp, 10.0, 14.0) - rmsDb(eng, 10.0, 14.0));
     }
 
+    // De-emphasis (a pre-emphasised CD): the 50/15 us curve, -0.37 dB at 1 kHz, -7.6 at 10 kHz, at 44.1 and 48 kHz.
+    {
+        for (double rate : {44100.0, 48000.0}) {
+            auto level = [&](double hz) {
+                const int n = (int) rate * 2;
+                std::vector<float> v(2 * (size_t) n);
+                for (int i = 0; i < n; i++) v[2 * (size_t) i] = v[2 * (size_t) i + 1] = (float) (0.1 * std::sin(2 * PI * hz * i / rate));
+                Params p; p.deemphasis = true;
+                Chain c(rate, 2);
+                c.setParams(p);
+                for (int i = 0; i + 512 <= n; i += 512) c.process(v.data() + 2 * (size_t) i, 512);
+                double s = 0;
+                for (int i = n / 2; i < n; i++) s += (double) v[2 * (size_t) i] * v[2 * (size_t) i];
+                return 10 * std::log10(s / (n / 2)) - 10 * std::log10(0.005);
+            };
+            auto want = [](double hz) { return 10 * std::log10((1 + std::pow(hz / 10610.3, 2)) / (1 + std::pow(hz / 3183.1, 2))); };
+            double worst = 0;
+            for (double hz : {100.0, 1000.0, 5000.0, 10000.0, 16000.0}) worst = std::max(worst, std::fabs(level(hz) - want(hz)));
+            check(worst < 0.15, rate > 45000 ? "de-emphasis: the 50/15 us curve at 48 kHz (worst dB off)" : "de-emphasis: the 50/15 us curve at 44.1 kHz (worst dB off)", worst);
+        }
+    }
+
     // Crossfeed: a mono signal comes out unchanged in level; a left-only bass tone reaches the right
     // ear the chosen amount quieter (Low 9.5, Medium 6, High 4.5 dB), the treble barely at all.
     {
@@ -1236,6 +1258,60 @@ int main() {
         const double bass = matchFor(kEqLowShelf, 50.0f, 12.0f, rmsBass), treble = matchFor(kEqHighShelf, 3000.0f, 9.0f, rmsTreble);
         check(bass < rmsBass - 1.0, "compare: a sub-bass boost counts for less than its RMS (dB below)", rmsBass - bass);
         check(treble > rmsTreble + 0.5, "compare: a treble boost counts for more than its RMS (dB above)", treble - rmsTreble);
+    }
+
+    // True resolution (pass 1): bits used and where the treble stops dead.
+    {
+        struct Mem : SongReader {
+            std::vector<float> v; size_t pos = 0;
+            int read(float* out, int maxFrames) override {
+                const int n = (int) std::min<size_t>((size_t) maxFrames, (v.size() - pos) / 2);
+                std::copy(v.begin() + (long) pos, v.begin() + (long) (pos + 2 * (size_t) n), out);
+                pos += 2 * (size_t) n;
+                return n;
+            }
+            bool rewind() override { pos = 0; return true; }
+        };
+        // Sines every 100 Hz up to [topHz] (random phases), [rollOff] dB/octave above 10 kHz, on a [bits] grid (0: none).
+        auto tones = [](double sr, double topHz, double rollOff, int bits, double seconds) {
+            Mem m;
+            const int n = (int) (sr * seconds);
+            m.v.assign(2 * (size_t) n, 0.0f);
+            unsigned rng = 4242;
+            std::vector<double> freqs, amps, phases;
+            for (double f = 100; f <= topHz; f += 100) {
+                rng = rng * 1664525u + 1013904223u;
+                freqs.push_back(f);
+                amps.push_back(0.004 * (f > 10000 ? std::pow(10.0, -rollOff * std::log2(f / 10000) / 20) : 1.0));
+                phases.push_back(2 * PI * (rng >> 8) / 16777216.0);
+            }
+            for (size_t k = 0; k < freqs.size(); k++) {
+                const double w = 2 * PI * freqs[k] / sr;
+                for (int i = 0; i < n; i++) m.v[2 * (size_t) i] += (float) (amps[k] * std::sin(w * i + phases[k]));
+            }
+            for (int i = 0; i < n; i++) {
+                float x = m.v[2 * (size_t) i];
+                if (bits > 0) x = (float) (std::nearbyint((double) x * std::ldexp(1.0, bits - 1)) / std::ldexp(1.0, bits - 1));
+                m.v[2 * (size_t) i] = m.v[2 * (size_t) i + 1] = x;
+            }
+            return m;
+        };
+        auto up = tones(96000, 21900, 0, 24, 4.0);
+        const auto mu = measureSong(up, 96000, 2, 0.0f);
+        check(std::fabs(mu.cliffHz - 22000) <= 800, "resolution: a 96 kHz file with nothing above 22 kHz (upsampled) (Hz)", mu.cliffHz);
+        check(mu.bitsUsed == 24, "resolution: 24-bit samples use 24 bits", mu.bitsUsed);
+        auto hi = tones(96000, 47000, 0, 24, 4.0);
+        const auto mh = measureSong(hi, 96000, 2, 0.0f);
+        check(mh.cliffHz == 0, "resolution: real hi-res (content to the top): no cliff (Hz)", mh.cliffHz);
+        auto soft = tones(96000, 47000, 12, 24, 4.0);
+        const auto ms = measureSong(soft, 96000, 2, 0.0f);
+        check(ms.cliffHz == 0, "resolution: a gradual roll-off isn't a cliff (Hz)", ms.cliffHz);
+        auto lossy = tones(44100, 16000, 0, 16, 4.0);
+        const auto ml = measureSong(lossy, 44100, 2, 0.0f);
+        check(std::fabs(ml.cliffHz - 16000) <= 800, "resolution: a lossy-looking cliff at 16 kHz (Hz)", ml.cliffHz);
+        check(ml.bitsUsed == 16, "resolution: 16-bit samples use 16 bits", ml.bitsUsed);
+        auto f32 = tones(48000, 20000, 0, 0, 1.0);
+        check(measureSong(f32, 48000, 2, 0.0f).bitsUsed == 32, "resolution: float samples are finer than 24-bit", 0);
     }
 
     // Song analysis: a song in memory, read like a file.

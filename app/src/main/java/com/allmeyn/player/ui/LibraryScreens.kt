@@ -161,6 +161,13 @@ fun AlbumDetail(album: Album, playingUri: String, player: PlayerUi) {
             }
         }
         itemsIndexed(album.tracks, key = { _, t -> t.uri }) { i, t ->
+            // Classical: the work its movements belong to, above the first of them.
+            LibraryIndex.workHeading(album.tracks, i)?.let { w ->
+                Text(
+                    w, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                )
+            }
             TrackRow(
                 t, playing = t.uri == playingUri,
                 leading = { Text(if (t.trackNo > 0) "${t.trackNo}" else "${i + 1}", Modifier.width(32.dp), style = MaterialTheme.typography.bodySmall) },

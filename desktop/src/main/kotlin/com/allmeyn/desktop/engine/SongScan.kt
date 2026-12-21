@@ -1,5 +1,6 @@
 package com.allmeyn.desktop.engine
 
+import com.allmeyn.player.dsp.dsdGainDb
 import com.allmeyn.desktop.library.DesktopLibrary
 import com.allmeyn.player.dsp.AutoProfile
 import com.allmeyn.player.dsp.DspParams
@@ -82,8 +83,13 @@ object SongScan {
         val hold = a.holdFor(played.toNativeValues(a.clipped), played.toNativeOrder(), a.inputGain)
         val auto = AutoProfile.apply(base, a).takeIf { a.currentEffects != null }
             ?.let { floatArrayOf(it.expansionPercent, it.impactPercent, it.presencePercent, it.airPercent) }
-        NativeEngine.playerSetSongSeed(path, a.opening, if (hold != null) hold - HOLD_MARGIN_DB else 1f, a.clipped, a.inputGain, auto)
+        NativeEngine.playerSetSongSeed(
+            path, a.opening, if (hold != null) hold - HOLD_MARGIN_DB else 1f, a.clipped, a.inputGain, auto, dsdGainDb(DsdPcmSetting.gain, a),
+        )
     }
+
+    /** [path]'s analysis, if it has one (the Now playing "Quality" line). */
+    fun analysis(path: String): SongAnalysis? = synchronized(map) { map[path] }
 
     /** The settings [path] plays with under auto settings per song; null if off or not analysed yet. */
     fun playedWith(path: String): DspParams? {
@@ -141,8 +147,7 @@ object SongScan {
 
     /** True if something new was learned. */
     private fun analyse(path: String, wantHold: Boolean): Boolean {
-        val p = params
-        if (!p.processes) return false
+        val p = params  // (also with the engine off: pass 1's true resolution)
         val f = File(path)
         if (!f.isFile) return false
         val h = NativeEngine.analysisOpen(path)

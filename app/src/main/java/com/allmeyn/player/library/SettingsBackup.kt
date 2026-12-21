@@ -1,0 +1,154 @@
+package com.allmeyn.player.library
+
+import com.allmeyn.player.dsp.ConvKind
+import com.allmeyn.player.dsp.ConvolutionFilter
+import com.allmeyn.player.dsp.DspParams
+import com.allmeyn.player.dsp.EqLibrary
+import com.allmeyn.player.dsp.EqProfile
+import com.allmeyn.player.dsp.GraphicEqParser
+import java.util.Locale
+
+/**
+ * Settings export / import: one text file with the Restoration Engine and EQ settings, the saved
+ * EQs, the headphone EQ per output and the playlists, to move between the Android and Windows apps
+ * or keep as a backup (the user carries it: USB, email, their own cloud). Shared by both apps.
+ *
+ * Sections start with a line `@@name`. Playlists are kept as each song's title / artist / album
+ * (the two apps find the same file under different paths) and matched to the library on import.
+ * Not included: impulse-response WAVs (files of their own; a GraphicEQ convolution filter is
+ * included), the library itself and the song analyses (both rebuilt from the music).
+ */
+object SettingsBackup {
+    const val HEADER = "All-Meyn settings 1"
+
+    /** A playlist's song, as found in any library. */
+    data class SongRef(val title: String, val artist: String, val album: String)
+
+    data class Contents(
+        val dsp: DspParams?,
+        val eqProfiles: List<EqProfile>,
+        val outputEqs: String?,
+        val playlists: List<Pair<String, List<SongRef>>>,
+    )
+
+    fun encode(dsp: DspParams, eqProfiles: List<EqProfile>, outputEqs: String, playlists: List<Pair<String, List<SongRef>>>): String =
+        buildString {
+            append(HEADER).append('\n')
+            append("@@dsp\n")
+            for ((k, v) in dspFields(dsp)) append(k).append('=').append(escape(v)).append('\n')
+            append("@@eq-profiles\n")
+            append(escape(EqLibrary.encode(eqProfiles))).append('\n')
+            append("@@output-eqs\n")
+            append(escape(outputEqs)).append('\n')
+            append("@@playlists\n")
+            for ((name, songs) in playlists) {
+                append("P\t").append(clean(name)).append('\n')
+                for (s in songs) append("S\t").append(clean(s.title)).append('\t').append(clean(s.artist)).append('\t').append(clean(s.album)).append('\n')
+            }
+        }
+
+    /** Null if [text] isn't an All-Meyn settings file. */
+    fun decode(text: String): Contents? {
+        val lines = text.replace("\r", "").split('\n')
+        if (lines.firstOrNull()?.trim() != HEADER) return null
+        var section = ""
+        val dsp = HashMap<String, String>()
+        var eqText: String? = null
+        var outputText: String? = null
+        val playlists = ArrayList<Pair<String, MutableList<SongRef>>>()
+        for (line in lines.drop(1)) {
+            if (line.startsWith("@@")) { section = line.removePrefix("@@").trim(); continue }
+            if (line.isEmpty()) continue
+            when (section) {
+                "dsp" -> if ('=' in line) dsp[line.substringBefore('=')] = unescape(line.substringAfter('='))
+                "eq-profiles" -> eqText = unescape(line)
+                "output-eqs" -> outputText = unescape(line)
+                "playlists" -> {
+                    val f = line.split('\t')
+                    when {
+                        f[0] == "P" && f.size >= 2 -> playlists += f[1] to ArrayList()
+                        f[0] == "S" && f.size >= 4 && playlists.isNotEmpty() -> playlists.last().second += SongRef(f[1], f[2], f[3])
+                    }
+                }
+            }
+        }
+        return Contents(
+            dsp = if (dsp.isEmpty()) null else dspFrom(dsp),
+            eqProfiles = eqText?.let { runCatching { EqLibrary.decode(it) }.getOrNull() }.orEmpty(),
+            outputEqs = outputText,
+            playlists = playlists,
+        )
+    }
+
+    /** A playlist's songs as references (songs not in [tracks] are left out). */
+    fun refs(uris: List<String>, tracks: List<Track>): List<SongRef> {
+        val byUri = tracks.associateBy { it.uri }
+        return uris.mapNotNull { byUri[it]?.let { t -> SongRef(t.title, t.artist, t.album) } }
+    }
+
+    /**
+     * The library's songs for [refs]: same title, artist and album (case and spacing ignored); if
+     * none, same title and artist. Songs not found are left out.
+     */
+    fun match(refs: List<SongRef>, tracks: List<Track>): List<Track> {
+        fun n(s: String) = s.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+        val full = tracks.groupBy { Triple(n(it.title), n(it.artist), n(it.album)) }
+        val loose = tracks.groupBy { n(it.title) to n(it.artist) }
+        return refs.mapNotNull { r ->
+            full[Triple(n(r.title), n(r.artist), n(r.album))]?.firstOrNull() ?: loose[n(r.title) to n(r.artist)]?.firstOrNull()
+        }
+    }
+
+    // ---- the Restoration Engine and EQ settings: every saved field by name ----
+
+    private fun dspFields(p: DspParams): List<Pair<String, String>> {
+        fun f(v: Float) = String.format(Locale.ROOT, "%.3f", v)
+        return listOf(
+            "enabled" to p.enabled.toString(), "preGainDb" to f(p.preGainDb), "declipOn" to p.declipOn.toString(),
+            "declipAuto" to p.declipAuto.toString(), "autoPerSong" to p.autoPerSong.toString(), "gentleRating" to p.gentleRating.toString(),
+            "companderOn" to p.companderOn.toString(), "expansionPercent" to f(p.expansionPercent), "transitionDb" to f(p.transitionDb),
+            "hfTransitionDb" to f(p.hfTransitionDb), "bassOn" to p.bassOn.toString(), "bassPercent" to f(p.bassPercent),
+            "bassTransitionDb" to f(p.bassTransitionDb), "impactOn" to p.impactOn.toString(), "impactPercent" to f(p.impactPercent),
+            "impactReleaseMs" to f(p.impactReleaseMs), "vocalOn" to p.vocalOn.toString(), "presencePercent" to f(p.presencePercent),
+            "detailPercent" to f(p.detailPercent), "airPercent" to f(p.airPercent), "volumeDb" to f(p.volumeDb),
+            "limiterOn" to p.limiterOn.toString(), "crossfeed" to p.crossfeed.toString(),
+            "eqOn" to p.eqOn.toString(), "eq" to EqLibrary.encode(listOf(p.eq)),
+            // A GraphicEQ convolution filter travels; an impulse response is a WAV of its own and doesn't.
+            "convOn" to (p.convOn && p.conv.kind == ConvKind.GRAPHIC).toString(), "convGainDb" to f(p.convGainDb),
+            "convKind" to (if (p.conv.kind == ConvKind.GRAPHIC) ConvKind.GRAPHIC else ConvKind.NONE).name,
+            "convName" to (if (p.conv.kind == ConvKind.GRAPHIC) p.conv.name else ""),
+            "convGraphic" to (if (p.conv.kind == ConvKind.GRAPHIC) GraphicEqParser.toText(p.conv.graphic) else ""),
+        )
+    }
+
+    private fun dspFrom(m: Map<String, String>): DspParams {
+        val d = DspParams()
+        fun b(k: String, def: Boolean) = m[k]?.let { it == "true" } ?: def
+        fun f(k: String, def: Float) = m[k]?.toFloatOrNull() ?: def
+        val graphic = m["convGraphic"]?.takeIf { it.isNotBlank() }?.let { runCatching { GraphicEqParser.parse(it) }.getOrNull() }.orEmpty()
+        return DspParams(
+            enabled = b("enabled", d.enabled), preGainDb = f("preGainDb", d.preGainDb), declipOn = b("declipOn", d.declipOn),
+            declipAuto = b("declipAuto", d.declipAuto), autoPerSong = b("autoPerSong", d.autoPerSong), gentleRating = b("gentleRating", d.gentleRating),
+            companderOn = b("companderOn", d.companderOn), expansionPercent = f("expansionPercent", d.expansionPercent),
+            transitionDb = f("transitionDb", d.transitionDb), hfTransitionDb = f("hfTransitionDb", d.hfTransitionDb),
+            bassOn = b("bassOn", d.bassOn), bassPercent = f("bassPercent", d.bassPercent), bassTransitionDb = f("bassTransitionDb", d.bassTransitionDb),
+            impactOn = b("impactOn", d.impactOn), impactPercent = f("impactPercent", d.impactPercent), impactReleaseMs = f("impactReleaseMs", d.impactReleaseMs),
+            vocalOn = b("vocalOn", d.vocalOn), presencePercent = f("presencePercent", d.presencePercent), detailPercent = f("detailPercent", d.detailPercent),
+            airPercent = f("airPercent", d.airPercent), volumeDb = f("volumeDb", d.volumeDb), limiterOn = b("limiterOn", d.limiterOn),
+            crossfeed = m["crossfeed"]?.toIntOrNull() ?: d.crossfeed,
+            eqOn = b("eqOn", d.eqOn), eq = m["eq"]?.let { runCatching { EqLibrary.decode(it).firstOrNull() }.getOrNull() } ?: d.eq,
+            convOn = b("convOn", false) && graphic.isNotEmpty(), convGainDb = f("convGainDb", d.convGainDb),
+            conv = if (graphic.isNotEmpty()) ConvolutionFilter(ConvKind.GRAPHIC, m["convName"].orEmpty(), graphic = graphic) else ConvolutionFilter(),
+        ).sanitized()
+    }
+
+    private fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
+    private fun escape(s: String) = s.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "")
+    private fun unescape(s: String) = buildString {
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '\\' && i + 1 < s.length) { append(if (s[i + 1] == 'n') '\n' else s[i + 1]); i += 2 } else { append(c); i++ }
+        }
+    }
+}

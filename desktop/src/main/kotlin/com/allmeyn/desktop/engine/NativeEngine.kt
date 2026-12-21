@@ -101,7 +101,15 @@ object NativeEngine {
      * De-clipper Auto ([clipped]), the ReplayGain it was measured with ([inputGain], linear), and its
      * auto settings ([profile]: Dynamics, Impact, Presence, Air %; null = none yet).
      */
-    @JvmStatic external fun playerSetSongSeed(path: String, opening: FloatArray?, holdDb: Float, clipped: Boolean, inputGain: Float, profile: FloatArray?)
+    @JvmStatic external fun playerSetSongSeed(
+        path: String, opening: FloatArray?, holdDb: Float, clipped: Boolean, inputGain: Float, profile: FloatArray?, dsdGainDb: Float,
+    )
+
+    /** The library's pre-emphasised songs (paths; CUE tracks by their own uri): de-emphasised whatever the settings. */
+    @JvmStatic external fun playerSetPreEmphasis(paths: Array<String>)
+
+    /** DSD as PCM: the low-pass (40000, 30000 or 24000 Hz) for files opened from now on. */
+    @JvmStatic external fun setDsdPcmCutoff(hz: Int)
 
     // ---- song analysis (as on Android: cpp/dsp/song_analysis.h), on a background thread ----
     /** Opens a song for analysis; 0 if unreadable or not 1-2 channels. */

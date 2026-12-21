@@ -782,6 +782,7 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     cmpRing.assign((size_t) cmpLen * chans, 0.0f);
     loudC = 1.0 - std::exp(-1.0 / (kCompareLoudnessSeconds * sr));
     setupKWeighting();
+    setupDeemphasis();
     dynMeter.setup(sr);
     limiter.setup(sr, chans, kLimiterCeilingDb - 0.05f);  // margin for the short interpolator
     attFast = pole(kAttFastS, sr);
@@ -974,6 +975,10 @@ void Chain::setParams(const Params& p) {
     limiterMix.set(p.limiterOn ? 1.0f : 0.0f, snapNow);
     compareMix.set(p.compare ? 1.0f : 0.0f, snapNow);
     deltaMix.set(p.delta && !p.compare ? 1.0f : 0.0f, snapNow);
+    if (p.deemphasis != deemphasisOn) {  // (per song, at its start: switched, not crossfaded)
+        deemphasisOn = p.deemphasis;
+        for (int c = 0; c < kMaxChannels; c++) deX[c] = deY[c] = 0;
+    }
     crossfeedMix.set(p.crossfeed > 0 && chans == 2 ? 1.0f : 0.0f, snapNow);
     if (p.crossfeed > 0 && p.crossfeed != crossfeedLevel) setCrossfeedLevel(p.crossfeed);
     declip.setRepair(p.declipRepair);
@@ -1236,6 +1241,22 @@ void Chain::runVocal(float x[kMaxChannels], int n) {
     }
 }
 
+void Chain::setupDeemphasis() {
+    // H(s) = (1 + s t2) / (1 + s t1), t1 = 50 us (pole, 3183 Hz), t2 = 15 us (zero, 10610 Hz): -10.5
+    // dB at the top. A first-order bilinear can't follow it near 44.1 kHz's Nyquist (0.9 dB off at
+    // best), so CD (and DAT) rates use a pole and zero fitted to the curve over 20 Hz - 20 kHz
+    // (within 0.05 / 0.10 dB); higher rates (rips upsampled after pressing) a bilinear warped at
+    // 11.25 kHz (within 0.3 dB).
+    if (std::fabs(sr - 44100.0) < 1.0) { deA0 = 0.4614432779f; deA1 = -0.0918329429f; deB1 = -0.6303896650f; return; }
+    if (std::fabs(sr - 48000.0) < 1.0) { deA0 = 0.4471633633f; deA1 = -0.0964136609f; deB1 = -0.6492502976f; return; }
+    const double wm = 2.0 * kPi * 11250.0, c = wm / std::tan(wm / (2.0 * sr));
+    const double wp = 1.0 / 50e-6, wz = 1.0 / 15e-6;
+    const double b0 = 1.0 + c / wz, b1 = 1.0 - c / wz, a0 = 1.0 + c / wp, a1 = 1.0 - c / wp;
+    deA0 = (float) (b0 / a0);
+    deA1 = (float) (b1 / a0);
+    deB1 = (float) (a1 / a0);
+}
+
 void Chain::setupKWeighting() {
     // BS.1770's two stages for any sample rate (as libebur128 / pyloudnorm derive them).
     KWeight shelf, hp;
@@ -1330,6 +1351,15 @@ void Chain::process(float* data, int frames) {
     for (int i = 0; i < frames; i++) {
         float* f = data + (long) i * chans;
         float x[kMaxChannels] = {f[0], chans > 1 ? f[1] : 0.0f};
+        if (deemphasisOn) {  // a pre-emphasised CD: its treble boost undone, before anything hears it
+            for (int c = 0; c < chans; c++) {
+                const float y = deA0 * x[c] + deA1 * deX[c] - deB1 * deY[c];
+                deX[c] = x[c];
+                deY[c] = y;
+                snap(deY[c]);
+                x[c] = y;
+            }
+        }
         // The untouched input, delayed as much as the De-clipper delays the engine while it runs.
         float orig[kMaxChannels] = {};
         {

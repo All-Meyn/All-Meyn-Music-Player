@@ -143,8 +143,9 @@ data class DspParams(
      * De-clipper, its processors and Volume go as off while it is), so the engines need no master
      * switch. The limiter goes as set: it guards the EQs too (the chain only runs when [processes]).
      * [songClipped]: the song analysis found the current song clipped (De-clipper Auto rebuilds it).
+     * [deemphasis]: the current song is a pre-emphasised CD (de-emphasised first, engine on or off).
      */
-    fun toNativeValues(songClipped: Boolean = false) = floatArrayOf(
+    fun toNativeValues(songClipped: Boolean = false, deemphasis: Boolean = false) = floatArrayOf(
         if (enabled && companderOn) 1f else 0f, expansionPercent, transitionDb, hfTransitionDb,
         if (enabled && bassOn) 1f else 0f, bassPercent, bassTransitionDb,
         if (enabled && impactOn) 1f else 0f, impactPercent, impactReleaseMs,
@@ -164,6 +165,7 @@ data class DspParams(
         if (autoPerSong && gentleRating) 1f else 0f,
         crossfeed.coerceIn(0, 3).toFloat(),
         if (restorationActive && delta && !compare) 1f else 0f,
+        if (deemphasis) 1f else 0f,
     )
 
     fun toNativeOrder() = order.map { it.id }.toIntArray()

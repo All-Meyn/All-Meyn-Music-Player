@@ -21,6 +21,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.allmeyn.player.audio.AllMeynRenderersFactory
 import com.allmeyn.player.decode.DecodeRegistry
+import com.allmeyn.player.decode.DsdPcm
 import com.allmeyn.player.decode.DecodingDataSource
 import com.allmeyn.player.decode.DsdOutput
 import androidx.media3.common.Format
@@ -181,6 +182,13 @@ class PlaybackService : MediaSessionService() {
         }
         ReplayGain.prefs(this).registerOnSharedPreferenceChangeListener(prefListener)
         replayGainPrefListener = prefListener
+        // DSD as PCM: a new low-pass or gain re-opens a DSD song now (the decoder bakes both in).
+        val dsdListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            val uri = player.currentMediaItem?.localConfiguration?.uri
+            if (uri != null && (DecodeRegistry.isDsd(uri) || looksLikeDsd(uri))) reloadInPlace(player)
+        }
+        DsdPcm.prefs(this).registerOnSharedPreferenceChangeListener(dsdListener)
+        dsdPrefListener = dsdListener
     }
 
     // ---- ReplayGain -------------------------------------------------------------------------
@@ -189,6 +197,7 @@ class PlaybackService : MediaSessionService() {
     // re-opening a song whose decoded samples must change.
 
     private var replayGainPrefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private var dsdPrefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     private fun onReplayGainModeChanged(player: ExoPlayer, driver: UsbAudioDriver) {
         val uri = player.currentMediaItem?.localConfiguration?.uri
@@ -280,6 +289,7 @@ class PlaybackService : MediaSessionService() {
         scanner = null
         dspListener?.let { DspSettings.removeListener(it) }
         replayGainPrefListener?.let { ReplayGain.prefs(this).unregisterOnSharedPreferenceChangeListener(it) }
+        dsdPrefListener?.let { DsdPcm.prefs(this).unregisterOnSharedPreferenceChangeListener(it) }
         val driver = (application as AllMeynApp).usbDriver
         driverListener?.let { driver.removeListener(it) }
         dacVolumePlayer?.detachFromDriver()

@@ -1,5 +1,16 @@
 package com.allmeyn.player.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import com.allmeyn.player.library.SettingsTransfer
+import com.allmeyn.player.AllMeynApp
+import com.allmeyn.player.dsp.DSD_PCM_CUTOFFS
+import com.allmeyn.player.decode.DsdPcm
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.size
 import com.allmeyn.player.R
 import androidx.compose.ui.res.vectorResource
@@ -49,6 +60,83 @@ import com.allmeyn.player.usb.DacStatus
 import com.allmeyn.player.playback.ReplayGain
 import com.allmeyn.player.usb.UsbAudioDriver
 import kotlin.math.roundToInt
+
+/**
+ * Settings export / import: one text file (SettingsBackup) to move the sound settings, saved EQs,
+ * the EQ per output and the playlists to the Windows app or another phone, or keep as a backup.
+ */
+@UnstableApi
+@Composable
+private fun BackupSection() {
+    val context = LocalContext.current
+    val app = context.applicationContext as AllMeynApp
+    val scope = rememberCoroutineScope()
+    var note by remember { mutableStateOf<String?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            note = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(SettingsTransfer.export(app).toByteArray()) }
+                    "Saved. Import it in the Windows app or on another phone (Settings → Backup)."
+                }.getOrElse { "Couldn't save: ${it.message}" }
+            }
+        }
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes().takeIf { b -> b.size <= 8_000_000 }?.decodeToString() } }.getOrNull()
+            }
+            note = if (text == null) "Couldn't read that file." else withContext(Dispatchers.IO) { SettingsTransfer.import(app, text) }
+        }
+    }
+    Text(
+        "Export saves the Restoration Engine and EQ settings, your saved EQs, the EQ per output and your playlists in one file, " +
+            "to import in the Windows app or on another phone. Playlists find their songs by title, artist and album. " +
+            "Impulse-response WAVs aren't included.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { save.launch("All-Meyn settings.txt") }, glass = AppGlass.regular) { Text("Export settings") }
+        OutlinedButton(onClick = { open.launch(arrayOf("text/*", "application/octet-stream")) }, glass = AppGlass.regular) { Text("Import settings") }
+    }
+    note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+}
+
+/**
+ * DSD played as PCM: its low-pass (40 kHz at 176.4 kHz, or 30 / 24 kHz at 88.2 kHz) and the +6 dB
+ * to PCM's level (per song, as far as its peaks allow). Saved in DsdPcm; a DSD song re-opens.
+ */
+@Composable
+private fun DsdPcmSetting() {
+    val context = LocalContext.current
+    var cutoff by remember { mutableStateOf(DsdPcm.cutoffHz(context)) }
+    var gain by remember { mutableStateOf(DsdPcm.gain(context)) }
+    Text("DSD as PCM", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
+    Text(
+        "When DSD can't go to the DAC as DSD (no DSD DAC, the phone's own output, or the Restoration Engine or an EQ on), " +
+            "it's converted to PCM. The filter removes DSD's ultrasonic noise: 40 kHz keeps the most, 30 and 24 kHz remove " +
+            "more (all flat to 20 kHz). DSD is mastered about 6 dB quieter than PCM: +6 dB brings it level, less for a song " +
+            "whose peaks would clip (once it's analysed).",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DSD_PCM_CUTOFFS.forEach { hz ->
+            FilterChip(
+                selected = cutoff == hz,
+                onClick = { cutoff = hz; DsdPcm.setCutoffHz(context, hz) },
+                glass = if (cutoff == hz) AppGlass.prominent() else AppGlass.regular,
+                label = { Text("${hz / 1000} kHz") },
+            )
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("+6 dB to PCM level", Modifier.weight(1f))
+        Switch(checked = gain, onCheckedChange = { v -> gain = v; DsdPcm.setGain(context, v) })
+    }
+}
 
 /** Music folders, links to the sound screens, playback, appearance and the plugin tap. */
 @UnstableApi
@@ -125,7 +213,9 @@ fun SettingsScreen(
                     )
                 }
             }
+            DsdPcmSetting()
         }
+        Section("Backup") { BackupSection() }
         Section("Appearance") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Background art", Modifier.weight(1f), fontWeight = FontWeight.Medium)

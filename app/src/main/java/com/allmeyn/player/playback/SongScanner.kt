@@ -130,8 +130,7 @@ class SongScanner(private val context: Context) {
 
     /** True if something new was learned. */
     private fun analyse(uri: String, wantHold: Boolean, stillWanted: () -> Boolean): Boolean {
-        val params = DspSettings.live
-        if (!params.processes) return false
+        val params = DspSettings.live  // (also with the engine off: pass 1's true resolution)
         val pfd = context.contentResolver.openFileDescriptor(Uri.parse(uri), "r") ?: return false
         pfd.use {
             val st = Os.fstat(pfd.fileDescriptor)

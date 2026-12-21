@@ -68,12 +68,12 @@ jobjectArray toJava(JNIEnv* env, const std::vector<std::string>& items) {
 /**
  * [values] as the Android NativeDsp.setParams: [companderOn, expansion%, transitionDb, hfTransitionDb,
  * bassOn, bass%, bassTransitionDb, impactOn, impact%, impactReleaseMs, volumeDb, limiterOn, vocalOn,
- * presence%, detail%, air%, then the EQ, convOn, declipOn, preGainDb, compare, declipRepair, gentleRating, crossfeed and delta as on
+ * presence%, detail%, air%, then the EQ, convOn, declipOn, preGainDb, compare, declipRepair, gentleRating, crossfeed, delta and deemphasis as on
  * Android]; [order]: the processor ids (Vocal is always put first). False if too short.
  */
 bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, allmeyn::dsp::Params& p) {
     using allmeyn::dsp::kMaxEqBands;
-    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 8;
+    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 9;
     if (!values || !order || env->GetArrayLength(values) < kValues || env->GetArrayLength(order) < allmeyn::dsp::kNumProcessors) return false;
     const jsize length = std::min<jsize>(env->GetArrayLength(values), kMaxValues);
     jfloat v[kMaxValues] = {};
@@ -104,6 +104,7 @@ bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, allmeyn::dsp::
         p.gentleRating = length > convAt + 5 && v[convAt + 5] != 0;  // then the Gentle dynamics rating
         if (length > convAt + 6) p.crossfeed = std::clamp((int) v[convAt + 6], 0, 3);  // then crossfeed (0 off .. 3 High)
         p.delta = length > convAt + 7 && v[convAt + 7] != 0;  // then hold to hear the changes
+        p.deemphasis = length > convAt + 8 && v[convAt + 8] != 0;  // then this song's de-emphasis
     }
     for (int i = 0; i < allmeyn::dsp::kNumProcessors; i++) p.order[i] = o[i];
     return true;
@@ -354,7 +355,7 @@ JNIEXPORT jobjectArray JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_read
     return toJava(env, std::vector<std::string>{
         t.ok ? "1" : "0", t.title, t.artist, t.album, t.albumArtist, std::to_string(t.track), std::to_string(t.disc),
         std::to_string(t.year), std::to_string(t.durationMs), t.format, std::to_string(t.sampleRate), std::to_string(t.bits),
-        t.hasCover ? "1" : "0", t.error});
+        t.hasCover ? "1" : "0", t.error, t.work, t.movementName, t.movement, t.movementNumber, t.emphasis});
 }
 
 /** The embedded cover's bytes, or null. */
@@ -398,10 +399,13 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analy
     const auto& i = a->source->info();
     const auto m = allmeyn::dsp::measureSong(*a, i.sampleRate, i.channels, gainDb, &a->stop);
     if (!m.ok) return nullptr;
-    const jfloat v[8] = {(float) m.seconds, m.clipsPerSecond, m.hasOpening ? 1.0f : 0.0f, m.opening.psrDb,
-                         m.opening.meanDb, m.opening.varDb, m.opening.micro, m.opening.macro};
-    jfloatArray out = env->NewFloatArray(8);
-    if (out) env->SetFloatArrayRegion(out, 0, 8, v);
+    // The file's own bits: 16 / 24 / 32, 0 for a lossy or float codec, -1 for DSD.
+    const int fileBits = i.codec.find("DSD") != std::string::npos ? -1 : (i.bitsPerSample == 16 || i.bitsPerSample == 24 || i.bitsPerSample == 32 ? i.bitsPerSample : 0);
+    const jfloat v[13] = {(float) m.seconds, m.clipsPerSecond, m.hasOpening ? 1.0f : 0.0f, m.opening.psrDb,
+                          m.opening.meanDb, m.opening.varDb, m.opening.micro, m.opening.macro,
+                          (float) m.bitsUsed, m.cliffHz, (float) fileBits, (float) i.sampleRate, m.peakDb};
+    jfloatArray out = env->NewFloatArray(13);
+    if (out) env->SetFloatArrayRegion(out, 0, 13, v);
     return out;
 }
 
@@ -431,7 +435,8 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analysisClos
  * [profile]: [expansion%, impact%, presence%, air%] for auto settings per song, or null.
  */
 JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetSongSeed(JNIEnv* env, jclass, jstring path, jfloatArray opening,
-                                                                                    jfloat holdDb, jboolean clipped, jfloat inputGain, jfloatArray profile) {
+                                                                                    jfloat holdDb, jboolean clipped, jfloat inputGain, jfloatArray profile,
+                                                                                    jfloat dsdGainDb) {
     allmeyn::SongSeed seed;
     seed.hasOpening = openingFrom(env, opening, seed.opening);
     if (profile && env->GetArrayLength(profile) >= 4) {
@@ -445,8 +450,23 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetSon
     }
     seed.holdDb = holdDb;
     seed.clipped = clipped == JNI_TRUE;
+    seed.dsdGainDb = dsdGainDb;
     player().setSongSeed(fromJava(env, path), seed, inputGain);
 }
+
+/** The library's pre-emphasised songs (paths, CUE tracks as their virtual paths). */
+JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetPreEmphasis(JNIEnv* env, jclass, jobjectArray paths) {
+    std::vector<std::string> list;
+    const jsize n = paths ? env->GetArrayLength(paths) : 0;
+    for (jsize i = 0; i < n; i++) {
+        auto s = (jstring) env->GetObjectArrayElement(paths, i);
+        if (s) { list.push_back(fromJava(env, s)); env->DeleteLocalRef(s); }
+    }
+    player().setPreEmphasis(std::move(list));
+}
+
+/** DSD as PCM: the low-pass for files opened from now on (40000, 30000 or 24000 Hz). */
+JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_setDsdPcmCutoff(JNIEnv*, jclass, jint hz) { allmeyn::setDsdPcmCutoff(hz); }
 
 JNIEXPORT jint JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_startMediaKeys(JNIEnv*, jclass) { return allmeyn::startMediaKeys(); }
 JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_stopMediaKeys(JNIEnv*, jclass) { allmeyn::stopMediaKeys(); }

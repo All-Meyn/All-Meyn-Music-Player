@@ -1,4 +1,5 @@
 #include "song_analysis.h"
+#include "convolver.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,6 +8,7 @@
 namespace allmeyn::dsp {
 
 namespace {
+constexpr double kMinCliffHz = 11000.0, kMaxCliffHz = 24500.0;  // where a cliff means something
 constexpr int kBlock = 4096;
 
 /** 2nd-order Butterworth section (RBJ); two in a row = 4th order. */
@@ -126,6 +128,38 @@ struct Side {
 };
 }  // namespace
 
+float spectralCliffHz(const std::vector<double>& power, double sampleRate) {
+    const int bins = (int) power.size();  // 0 .. Nyquist
+    if (bins < 64 || sampleRate <= 0) return 0;
+    const double hzPerBin = sampleRate / 2.0 / (bins - 1);
+    auto dbAt = [&](double lo, double hi) {  // mean power (dB) over [lo, hi) Hz
+        const int a = std::max(1, (int) (lo / hzPerBin)), b = std::min(bins - 1, (int) (hi / hzPerBin));
+        if (b <= a) return -300.0;
+        double s = 0;
+        for (int i = a; i < b; i++) s += power[i];
+        return 10.0 * std::log10(s / (b - a) + 1e-30);
+    };
+    if (dbAt(2000, 8000) < -250) return 0;  // silence
+    const double top = sampleRate / 2.0 * 0.98, step = 250.0;
+    // The highest point where the spectrum drops 30 dB within ~1 kHz and never comes back (a
+    // filter's brickwall; whatever is left above is a flat floor: dither, noise). Only where
+    // upsampling (20-24 kHz) and lossy encoders (11-20 kHz) put one.
+    for (double f = std::min(top - 1000.0, kMaxCliffHz); f >= kMinCliffHz; f -= step) {
+        const double below = dbAt(f - 1000.0, f - 250.0);
+        const double above = dbAt(f, f + 1000.0);
+        if (below - above < 30.0) continue;
+        double highest = -300.0;
+        for (double g = f; g < top; g += step) highest = std::max(highest, dbAt(g, g + step));
+        if (highest <= below - 25.0) {
+            // The cliff itself: the top of the last 250 Hz band still near the level below it.
+            for (double g = f - step; g >= f - 1500.0; g -= step)
+                if (dbAt(g, g + step) > below - 15.0) return (float) (g + step);
+            return (float) f;
+        }
+    }
+    return 0;
+}
+
 SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, float gainDb,
                         const volatile bool* stop) {
     SongMeasure m;
@@ -138,6 +172,20 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
     declip.setRepair(false);  // only counted: rebuilding each clip (a sparse solve) is the slow part
     std::vector<float> buf((size_t) kBlock * channels);
     long frames = 0, clips = 0;
+    // True resolution: which of the 24 bits the samples use, and the long-term spectrum (one 4096-point
+    // FFT of the mid signal every ~0.25 s).
+    constexpr int kFft = 4096;
+    Fft fft(kFft);
+    std::vector<cfloat> spec(kFft);
+    std::vector<float> win(kFft), mid(kFft);
+    for (int i = 0; i < kFft; i++) win[i] = 0.5f - 0.5f * std::cos(2.0f * 3.14159265f * i / kFft);
+    std::vector<double> power(kFft / 2 + 1, 0.0);
+    const long fftEvery = std::max<long>(kFft, std::lround(sampleRate * 0.25));
+    long sinceFft = 0;
+    int midFill = 0;
+    uint32_t lowBits = 0;  // OR of the low 8 bits of every 24-bit sample
+    bool finer = false;    // a sample between the 24-bit steps (32-bit or float source)
+    float peak = 0;
     for (;;) {
         if (stop && *stop) return m;
         const int n = reader.read(buf.data(), kBlock);
@@ -146,11 +194,28 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
         for (int i = 0; i < n; i++) {
             float x[kMaxChannels] = {};
             const float* f = buf.data() + (size_t) i * channels;
+            float sum = 0;
             for (int c = 0; c < channels; c++) {
+                const double s24 = (double) f[c] * 8388608.0;
+                const double r = std::nearbyint(s24);
+                if (r != s24) finer = true;
+                else lowBits |= (uint32_t) ((int64_t) r) & 0xFFu;
+                sum += f[c];
+                peak = std::max(peak, std::fabs(f[c]));
                 x[c] = f[c] * gain;
                 declip.process(c, x[c]);
             }
             declip.endFrame();
+            if (midFill < kFft && sinceFft >= fftEvery - kFft) mid[midFill++] = sum / (float) channels;
+            if (++sinceFft >= fftEvery) {
+                sinceFft = 0;
+                if (midFill == kFft) {
+                    for (int k = 0; k < kFft; k++) spec[k] = cfloat(mid[k] * win[k], 0.0f);
+                    fft.transform(spec.data(), false);
+                    for (int k = 0; k <= kFft / 2; k++) power[k] += (double) std::norm(spec[k]);
+                }
+                midFill = 0;
+            }
             if (!m.hasOpening) {
                 meter.frame(x, channels);
                 if (meter.readings() >= kOpeningReadings) {
@@ -167,6 +232,9 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
         m.opening = meter.learned();
         m.hasOpening = true;
     }
+    m.bitsUsed = finer ? 32 : (lowBits == 0 ? 16 : 24);
+    m.cliffHz = spectralCliffHz(power, sampleRate);
+    m.peakDb = peak > 0 ? 20.0f * std::log10(peak) : -200.0f;
     m.seconds = (double) frames / sampleRate;
     m.clipsPerSecond = m.seconds > 0 ? (float) ((double) clips / channels / m.seconds) : 0.0f;
     m.ok = true;

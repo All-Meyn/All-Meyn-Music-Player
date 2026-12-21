@@ -18,10 +18,10 @@ static jstring g_last_error_str(JNIEnv *env, const char *s) { return (*env)->New
 static char g_last_error[160];
 
 /** Returns a handle, 0 if the file isn't a format we decode, or -1 on error (see lastError). */
-JNIEXPORT jlong JNICALL JNI_FN(open)(JNIEnv *env, jclass clazz, jint fd, jboolean dop, jint native_max_rate) {
+JNIEXPORT jlong JNICALL JNI_FN(open)(JNIEnv *env, jclass clazz, jint fd, jboolean dop, jint native_max_rate, jint dsd_cutoff_hz) {
     (void) env; (void) clazz;
     char err[160] = "";
-    Decoder *d = dsd_open(fd, dop, native_max_rate > 0 ? (uint32_t) native_max_rate : 0, err, sizeof err);
+    Decoder *d = dsd_open_pcm(fd, dop, native_max_rate > 0 ? (uint32_t) native_max_rate : 0, dsd_cutoff_hz, err, sizeof err);
     if (!d && !err[0]) d = ff_open(fd, err, sizeof err);
     if (!d) {
         strncpy(g_last_error, err, sizeof g_last_error - 1);

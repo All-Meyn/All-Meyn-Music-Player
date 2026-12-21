@@ -10,7 +10,8 @@ import java.io.File
  */
 object LibraryCache {
     const val HEADER = "allmeyn-library\t1"
-    private const val FIELDS = 18
+    private const val FIELDS = 22
+    private const val OLD_FIELDS = 18
 
     fun write(file: File, tracks: List<Track>) {
         file.parentFile?.mkdirs()
@@ -43,17 +44,20 @@ object LibraryCache {
         t.uri, t.root, t.folder, t.fileName, t.title, t.artist, t.album, t.albumArtist,
         t.trackNo.toString(), t.discNo.toString(), t.year.toString(), t.durationMs.toString(),
         t.format, t.sampleRate.toString(), t.bits.toString(), t.art, t.modified.toString(), t.size.toString(),
+        t.work, t.movement, t.movementNo.toString(), if (t.preEmphasis) "1" else "0",
     ).joinToString("\t") { escape(it) }
 
     fun decode(line: String): Track? {
         val f = line.split('\t').map(::unescape)
-        if (f.size != FIELDS) return null
+        if (f.size != FIELDS && f.size != OLD_FIELDS) return null  // (18: from before the classical fields)
         return try {
             Track(
                 uri = f[0], root = f[1], folder = f[2], fileName = f[3], title = f[4], artist = f[5], album = f[6],
                 albumArtist = f[7], trackNo = f[8].toInt(), discNo = f[9].toInt(), year = f[10].toInt(),
                 durationMs = f[11].toLong(), format = f[12], sampleRate = f[13].toInt(), bits = f[14].toInt(),
                 art = f[15], modified = f[16].toLong(), size = f[17].toLong(),
+                work = f.getOrElse(18) { "" }, movement = f.getOrElse(19) { "" }, movementNo = f.getOrNull(20)?.toIntOrNull() ?: 0,
+                preEmphasis = f.getOrNull(21) == "1",
             )
         } catch (e: NumberFormatException) {
             null

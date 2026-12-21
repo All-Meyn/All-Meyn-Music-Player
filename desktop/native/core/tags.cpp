@@ -81,6 +81,11 @@ TagInfo readTags(const std::string& path) {
     t.disc = parseLeadingNumber(tag(f, st, {"disc", "discnumber"}));
     const std::string date = tag(f, st, {"date", "year", "originaldate"});
     t.year = date.size() >= 4 ? parseLeadingNumber(date.substr(0, 4)) : 0;
+    t.work = tag(f, st, {"work", "\xC2\xA9wrk"});
+    t.movementName = tag(f, st, {"movementname", "movement name", "MVNM", "\xC2\xA9mvn"});
+    t.movement = tag(f, st, {"movement", "MVIN", "\xC2\xA9mvi"});
+    t.movementNumber = tag(f, st, {"movementnumber"});
+    t.emphasis = tag(f, st, {"pre_emphasis", "preemphasis", "emphasis"});
 
     if (st->duration != AV_NOPTS_VALUE && st->duration > 0) {
         t.durationMs = av_rescale_q(st->duration, st->time_base, AVRational{1, 1000});

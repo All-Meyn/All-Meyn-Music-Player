@@ -30,11 +30,11 @@ Chain* chainOf(jlong h) { return reinterpret_cast<Chain*>(h); }
  * values: [companderOn, expansion%, transitionDb, hfTransitionDb, bassOn, bass%, bassTransitionDb,
  *          impactOn, impact%, impactReleaseMs, volumeDb, limiterOn, vocalOn, presence%, detail%,
  *          air%, eqOn, eqPreampDb, eqBandCount, (eqType, Hz, dB, Q) x eqBandCount, convOn, declipOn,
- *          preGainDb, compare, declipRepair, gentleRating, crossfeed, delta];
+ *          preGainDb, compare, declipRepair, gentleRating, crossfeed, delta, deemphasis];
  * order: kNumProcessors processor ids. False if too short.
  */
 bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, Params& p) {
-    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 8;
+    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 9;
     const jsize length = env->GetArrayLength(values);
     if (length < kValues || env->GetArrayLength(order) < kNumProcessors) return false;
     jfloat v[kMaxValues] = {};
@@ -78,6 +78,7 @@ bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, Params& p) {
         p.gentleRating = have > convAt + 5 && v[convAt + 5] != 0;  // then the Gentle dynamics rating
         if (have > convAt + 6) p.crossfeed = std::clamp((int) v[convAt + 6], 0, 3);  // then crossfeed (0 off .. 3 High)
         p.delta = have > convAt + 7 && v[convAt + 7] != 0;  // then hold to hear the changes
+        p.deemphasis = have > convAt + 8 && v[convAt + 8] != 0;  // then this song's de-emphasis
     }
     for (int i = 0; i < kNumProcessors; i++) p.order[i] = o[i];
     return true;
@@ -254,10 +255,21 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisMeas
     Analysis* a = analysisOf(h);
     const auto m = allmeyn::dsp::measureSong(*a, a->d->info.sample_rate, a->d->info.channels, gainDb, &a->stop);
     if (!m.ok) return nullptr;
-    const jfloat v[8] = {(float) m.seconds, m.clipsPerSecond, m.hasOpening ? 1.0f : 0.0f, m.opening.psrDb,
-                         m.opening.meanDb, m.opening.varDb, m.opening.micro, m.opening.macro};
-    jfloatArray out = env->NewFloatArray(8);
-    if (out) env->SetFloatArrayRegion(out, 0, 8, v);
+    // The file's own bits: 16 / 24 / 32, 0 for a lossy or float codec, -1 for DSD.
+    int fileBits = -1;
+    if (!a->d->info.is_dsd) {
+        switch (a->d->info.format) {
+            case DEC_S16: fileBits = 16; break;
+            case DEC_S24: fileBits = 24; break;
+            case DEC_S32: fileBits = 32; break;
+            default: fileBits = 0; break;
+        }
+    }
+    const jfloat v[13] = {(float) m.seconds, m.clipsPerSecond, m.hasOpening ? 1.0f : 0.0f, m.opening.psrDb,
+                          m.opening.meanDb, m.opening.varDb, m.opening.micro, m.opening.macro,
+                          (float) m.bitsUsed, m.cliffHz, (float) fileBits, (float) a->d->info.sample_rate, m.peakDb};
+    jfloatArray out = env->NewFloatArray(13);
+    if (out) env->SetFloatArrayRegion(out, 0, 13, v);
     return out;
 }
 

@@ -73,6 +73,10 @@ object TagReader {
                     nativeInfo(pfd, t)
                     apeTags(pfd, t)
                 }
+                "flac" -> {
+                    retriever(pfd, t, extension)
+                    flacComments(pfd, t)  // (the retriever has no WORK, MOVEMENT, PRE_EMPHASIS)
+                }
                 else -> retriever(pfd, t, extension)
             }
         } catch (e: Exception) {
@@ -83,7 +87,7 @@ object TagReader {
 
     private fun nativeInfo(pfd: ParcelFileDescriptor, t: Tags) {
         // dop=true: cheapest open for DSD (no filter tables); format is only used for the label.
-        val h = NativeDecoder.open(pfd.fd, true, 0)
+        val h = NativeDecoder.open(pfd.fd, true, 0, 0)
         if (h == NativeDecoder.NOT_OURS || h == NativeDecoder.OPEN_ERROR) return
         try {
             val info = NativeDecoder.info(h)
@@ -168,10 +172,47 @@ object TagReader {
                         "TPOS", "TPA" -> t.discNo = LibraryIndex.parseNumber(v)
                         "TDRC", "TYER", "TYE", "TDRL" -> if (t.year == 0) t.year = LibraryIndex.parseYear(v)
                         "TXXX" -> e.description?.let { d -> t.extra[d.lowercase()] = v }
+                        "MVNM" -> t.extra["movementname"] = v  // ID3v2.4 (iTunes) movement name / number
+                        "MVIN" -> t.extra["movement"] = v
                     }
                 }
                 is ApicFrame -> if (t.cover == null || e.pictureType == 3) t.cover = e.pictureData
             }
+        }
+    }
+
+    /** FLAC's Vorbis comments into [Tags.extra] (lower-case names): the free-form ones the retriever skips. */
+    private fun flacComments(pfd: ParcelFileDescriptor, t: Tags) {
+        if (String(readAt(pfd, 0, 4), Charsets.ISO_8859_1) != "fLaC") return
+        var pos = 4L
+        val size = fileSize(pfd)
+        while (pos + 4 <= size) {
+            val h = readAt(pfd, pos, 4)
+            val last = h[0].toInt() and 0x80 != 0
+            val type = h[0].toInt() and 0x7F
+            val len = ((h[1].toInt() and 0xFF) shl 16) or ((h[2].toInt() and 0xFF) shl 8) or (h[3].toInt() and 0xFF)
+            if (type == 4 && len in 8..MAX_TAG_BYTES) {
+                val b = readAt(pfd, pos + 4, len)
+                fun le32(at: Int) = (b[at].toInt() and 0xFF) or ((b[at + 1].toInt() and 0xFF) shl 8) or
+                    ((b[at + 2].toInt() and 0xFF) shl 16) or ((b[at + 3].toInt() and 0xFF) shl 24)
+                var p = 4 + le32(0)
+                if (p + 4 > b.size) return
+                val count = le32(p)
+                p += 4
+                repeat(count) {
+                    if (p + 4 > b.size) return
+                    val n = le32(p)
+                    p += 4
+                    if (n < 0 || p + n > b.size) return
+                    val c = String(b, p, n, Charsets.UTF_8)
+                    p += n
+                    val eq = c.indexOf('=')
+                    if (eq > 0) t.extra.putIfAbsent(c.substring(0, eq).lowercase(), c.substring(eq + 1))
+                }
+                return
+            }
+            if (last) return
+            pos += 4 + len
         }
     }
 
