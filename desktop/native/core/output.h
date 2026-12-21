@@ -31,6 +31,8 @@ public:
     virtual int64_t bufferedFrames() const = 0;
     /** What the output does to the audio, e.g. "Windows mixer (shared): 48 kHz". */
     virtual std::string description() const = 0;
+    /** True once the device has gone (unplugged, or its driver asked to be reset): open again to recover. */
+    virtual bool lost() const { return false; }
 };
 
 using OutputFactory = std::function<std::unique_ptr<Output>()>;

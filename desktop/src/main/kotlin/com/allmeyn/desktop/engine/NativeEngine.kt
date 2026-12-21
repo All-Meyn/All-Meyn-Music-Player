@@ -95,6 +95,8 @@ object NativeEngine {
     /** 0 idle, 1 playing, 2 paused, 3 ended, 4 error. */
     @JvmStatic external fun playerState(): Int
     @JvmStatic external fun playerError(): String
+    /** True if the output device has gone (unplugged, or its ASIO driver asked for a reset): playback is paused. */
+    @JvmStatic external fun playerOutputLost(): Boolean
     /**
      * [path]'s analysis (SongAnalysis), used when that song opens or joins gaplessly: the meter's
      * [opening] (null = unknown), the limiter level for the current settings ([holdDb] > 0 = none),

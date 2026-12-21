@@ -235,6 +235,12 @@ std::string Player::error() const {
     return error_;
 }
 
+bool Player::outputLost() {
+    if (!output_ || !output_->lost()) return false;
+    if (state() == PlayerState::Playing) pause();
+    return true;
+}
+
 std::string Player::outputDescription() const {
     if (!output_) return {};
     std::string d = output_->description();

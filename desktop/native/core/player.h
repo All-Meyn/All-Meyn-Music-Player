@@ -77,6 +77,8 @@ public:
     int trackSerial() const;
     std::string error() const;
     std::string outputDescription() const;
+    /** True if the output device has gone; pauses playback the first time (open again to recover). */
+    bool outputLost();
 
     /** The output's pull (public for tests that drive a fake output). */
     int pull(float* out, int frames);

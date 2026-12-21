@@ -292,12 +292,18 @@ class UsbAudioDriver(private val context: Context) {
         streamToken.incrementAndGet()
 
         // Hardware volume: the DAC resets it when powered up (the KA17 comes back at 0 dB), so
-        // restore the level the user last chose. With nothing saved, keep the DAC's own level.
+        // restore the level the user last chose. With nothing saved (first use), start no louder
+        // than FIRST_VOLUME_DB: many DACs power up at full volume.
+        var capped = false
         volume = UsbDacVolume.open(conn, desc)?.also { v ->
             if (prefs.contains(KEY_VOLUME_RAW)) {
                 val step = v.scale.stepForRaw(prefs.getInt(KEY_VOLUME_RAW, v.scale.floorRaw))
                 v.setStep(step)
                 if (v.hasMute) v.setMuted(prefs.getBoolean(KEY_VOLUME_MUTED, false) || step <= 0)
+            } else {
+                val safe = v.scale.stepForRaw(FIRST_VOLUME_DB * 256)
+                val now = v.readStep()
+                if (now == null || now > safe) capped = v.setStep(safe)
             }
         }
         val vs = readVolumeState()
@@ -307,7 +313,11 @@ class UsbAudioDriver(private val context: Context) {
             listeners.forEach { it.onVolumeChanged(vs) }
         }
         return "Driver on · $name belongs to All-Meyn" +
-            if (vs == null) " · no hardware volume, use the DAC's buttons" else ""
+            when {
+                vs == null -> " · no hardware volume, use the DAC's buttons"
+                capped -> " · volume set to −${-FIRST_VOLUME_DB} dB to start"
+                else -> ""
+            }
     }
 
     private fun closeSession() {
@@ -504,6 +514,8 @@ class UsbAudioDriver(private val context: Context) {
         private const val TAG = "UsbAudioDriver"
         private const val KEY_ENABLED = "enabled"
         private const val KEY_VOLUME_RAW = "dac_volume_raw" // 1/256 dB
+        /** First use (no level saved yet): the DAC starts no louder than this. */
+        private const val FIRST_VOLUME_DB = -20
         private const val KEY_VOLUME_MUTED = "dac_volume_muted"
         private const val KEY_NATIVE_DSD = "native_dsd"
         private const val KEY_AUTO_FOR_DSD = "auto_for_dsd"
