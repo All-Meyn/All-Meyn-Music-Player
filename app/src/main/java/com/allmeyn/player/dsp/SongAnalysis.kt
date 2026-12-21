@@ -18,6 +18,9 @@ import kotlin.math.roundToInt
  *   on a 40 s section; see [EFFECTS_SIZE]); [AutoProfile] corrects the sliders for them. Measured
  *   once per song: they don't depend on the sliders, the EQs, Volume or the output.
  *   [effectsKey] = [EFFECTS_VERSION] they were measured with.
+ * - true resolution (pass 1; the Now playing "Quality" line, [resolutionLabel]): [bitsUsed] (16 / 24
+ *   from the samples, 32 = finer), [cliffHz] (where the treble stops dead, 0 = nowhere), [fileBits]
+ *   (16 / 24 / 32, 0 = lossy codec, -1 = DSD) and [rate]; [rate] 0 = not measured yet.
  * [size] / [modified] tell when the file changed. Pure: shared with the Windows app, unit-tested.
  */
 data class SongAnalysis(
@@ -32,7 +35,14 @@ data class SongAnalysis(
     val holdDb: Float = 1f,
     val effectsKey: Int = 0,
     val effects: FloatArray? = null,
+    val bitsUsed: Int = 0,
+    val cliffHz: Float = 0f,
+    val fileBits: Int = 0,
+    val rate: Int = 0,
 ) {
+    /** Pass 1 measured the true resolution (analyses from before it are measured again once). */
+    val hasResolution: Boolean get() = rate > 0
+
     val clipped: Boolean get() = clipsPerSecond >= AUTO_DECLIP_PER_SECOND
     val hasHold: Boolean get() = holdDb <= 0f
 
@@ -46,12 +56,14 @@ data class SongAnalysis(
     fun toLine(key: String): String = listOf(
         key, size, modified, seconds, clipsPerSecond,
         opening?.joinToString(",") ?: "-", inputGain, holdKey, holdDb, effectsKey, effects?.joinToString(",") ?: "-",
+        bitsUsed, cliffHz, fileBits, rate,
     ).joinToString("\t")
 
     // FloatArray: compare by contents (data class equality is by reference for arrays).
     override fun equals(other: Any?): Boolean = other is SongAnalysis && size == other.size && modified == other.modified &&
         seconds == other.seconds && clipsPerSecond == other.clipsPerSecond && inputGain == other.inputGain &&
         holdKey == other.holdKey && holdDb == other.holdDb && effectsKey == other.effectsKey &&
+        bitsUsed == other.bitsUsed && cliffHz == other.cliffHz && fileBits == other.fileBits && rate == other.rate &&
         (opening?.contentEquals(other.opening) ?: (other.opening == null)) && (effects?.contentEquals(other.effects) ?: (other.effects == null))
     override fun hashCode(): Int = listOf(size, modified, seconds, clipsPerSecond, inputGain, holdKey, holdDb, effectsKey).hashCode() * 31 +
         (opening?.contentHashCode() ?: 0) * 17 + (effects?.contentHashCode() ?: 0)
@@ -84,7 +96,7 @@ data class SongAnalysis(
         /** A remembered line back ([key] to the analysis); null if it doesn't parse (an older line: measured again). */
         fun fromLine(line: String): Pair<String, SongAnalysis>? {
             val f = line.split('\t')
-            if (f.size != 11) return null
+            if (f.size != 11 && f.size != 15) return null  // (11: from before the true resolution)
             return try {
                 val opening = if (f[5] == "-") null else f[5].split(',').map { it.toFloat() }.toFloatArray()
                 if (opening != null && opening.size != OPENING_SIZE) return null
@@ -93,6 +105,8 @@ data class SongAnalysis(
                 f[0] to SongAnalysis(
                     f[1].toLong(), f[2].toLong(), f[3].toFloat(), f[4].toFloat(), opening, f[6].toFloat(), f[7].toInt(), f[8].toFloat(),
                     f[9].toInt(), effects,
+                    if (f.size == 15) f[11].toInt() else 0, if (f.size == 15) f[12].toFloat() else 0f,
+                    if (f.size == 15) f[13].toInt() else 0, if (f.size == 15) f[14].toInt() else 0,
                 )
             } catch (e: NumberFormatException) {
                 null
@@ -104,9 +118,42 @@ data class SongAnalysis(
             size, modified, seconds = m[0], clipsPerSecond = m[1],
             opening = if (m[2] != 0f) m.copyOfRange(3, 3 + OPENING_SIZE) else null,
             inputGain = inputGain,
+            bitsUsed = m.getOrElse(8) { 0f }.toInt(), cliffHz = m.getOrElse(9) { 0f },
+            fileBits = m.getOrElse(10) { 0f }.toInt(), rate = m.getOrElse(11) { 0f }.toInt(),
         )
     }
 }
+
+/**
+ * The Now playing "Quality" line: what the file really holds, from pass 1. Null when unknown, for
+ * DSD and for lossy codecs (their Source line says what they are).
+ * - A lossless file whose treble stops dead below 20.2 kHz: most likely made from an MP3 / AAC.
+ * - Above 48 kHz with a cliff at 20-24.5 kHz: upsampled from a 44.1 / 48 kHz master.
+ * - A 24 / 32-bit file whose samples never use the low 8 of 24 bits: 16-bit audio, padded.
+ * - Otherwise: true, at its own bits and rate.
+ */
+fun resolutionLabel(a: SongAnalysis?): String? {
+    if (a == null || !a.hasResolution || a.fileBits <= 0) return null
+    val rate = if (a.rate % 1000 == 0) "${a.rate / 1000} kHz" else "%.1f kHz".format(a.rate / 1000f)
+    val cliff = "%.1f kHz".format(a.cliffHz / 1000f)
+    val lossy = a.cliffHz > 0f && a.cliffHz < LOSSY_CLIFF_HZ
+    val upsampled = !lossy && a.rate > 48000 && a.cliffHz in LOSSY_CLIFF_HZ..UPSAMPLED_CLIFF_HZ
+    val padded = a.fileBits >= 24 && a.bitsUsed <= 16
+    val bits = if (padded) 16 else minOf(a.fileBits, a.bitsUsed.takeIf { it > 0 } ?: a.fileBits)
+    return when {
+        lossy -> "Likely from a lossy file (MP3 / AAC): treble stops at $cliff" + if (padded) ", 16-bit padded" else ""
+        upsampled && padded -> "Upsampled CD audio: 16-bit, nothing above $cliff"
+        upsampled -> "Upsampled from 44.1 / 48 kHz: nothing above $cliff ($bits-bit)"
+        padded -> "16-bit audio padded to ${a.fileBits} bits ($rate)"
+        else -> "True $bits-bit / $rate"
+    }
+}
+
+/** Below this, a cliff in a lossless file points to a lossy source (encoders low-pass at 11-20 kHz). */
+const val LOSSY_CLIFF_HZ = 20200f
+
+/** Up to this, a cliff in a >48 kHz file is a 44.1 / 48 kHz master's anti-alias filter. */
+const val UPSAMPLED_CLIFF_HZ = 24500f
 
 /**
  * Auto settings per song: the sliders' Dynamics, Impact, Presence and Air corrected for what the
@@ -196,14 +243,16 @@ fun analyseSong(
     play: (values: FloatArray, order: IntArray, opening: FloatArray?, fromSeconds: Float, seconds: Float) -> FloatArray?,
 ): SongAnalysis? {
     val base = params.unheld
-    if (!base.processes) return null
     var a = old?.takeIf { it.size == size && it.modified == modified && it.inputGain == gain }
     var learned = false
-    if (a == null) {
+    if (a == null || !a.hasResolution) {
         val m = measure(20f * log10(gain) + (if (base.enabled) base.preGainDb else 0f)) ?: return null
-        a = SongAnalysis.fromMeasure(size, modified, m, gain)
+        val fresh = SongAnalysis.fromMeasure(size, modified, m, gain)
+        // (an analysis from before the true resolution keeps its effects and limiter level)
+        a = a?.copy(bitsUsed = fresh.bitsUsed, cliffHz = fresh.cliffHz, fileBits = fresh.fileBits, rate = fresh.rate) ?: fresh
         learned = true
     }
+    if (!base.processes) return a.takeIf { learned }  // (the true resolution is shown with the engine off too)
     if (base.autoPerSong && a.currentEffects == null) {
         val ref = AutoProfile.REFERENCE
         val section = a.seconds >= 60f

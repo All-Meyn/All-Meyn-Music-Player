@@ -35,7 +35,18 @@ struct SongMeasure {
     bool hasOpening = false;          // false: too little music to learn from
     DynamicsMeter::Start opening {};  // the meter after the first 15 s of music
     float clipsPerSecond = 0;         // clips the De-clipper would rebuild, per second per channel
+    // True resolution (the Now playing "Quality" line):
+    int bitsUsed = 0;                 // 16 / 24 (from the samples: 16 = the low 8 of 24 bits never used), 32 = finer
+    float cliffHz = 0;                // where the treble stops dead (brickwall: upsampled or lossy source), 0 = none
 };
+
+/**
+ * Where a song's long-term spectrum (Hann-windowed 4096-point FFTs, power-averaged) stops dead: the
+ * highest point between 11 and 24.5 kHz where it falls 30 dB within ~1 kHz and stays down (a
+ * filter's brickwall: an upsampled 44.1 / 48 kHz master, a lossy encoder's low-pass, or a CD's own
+ * anti-alias filter near 21-22 kHz). 0 = none (content above it, or a gradual roll-off).
+ */
+float spectralCliffHz(const std::vector<double>& power, double sampleRate);
 
 /** Music heard before the opening is taken: 15 s (the meter's loudness-range window). */
 constexpr long kOpeningReadings = 150;

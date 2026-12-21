@@ -14,7 +14,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import com.allmeyn.player.AllMeynApp
-import com.allmeyn.player.dsp.DspSettings
 
 /**
  * Analyses the whole library for auto settings per song (see [SongScanner], [SongAnalysis]) while the
@@ -66,7 +65,7 @@ class LibraryAnalysisJob : JobService() {
         while (!app.library.state.value.loaded && !stopped && SystemClock.elapsedRealtime() - start < 30_000) Thread.sleep(200)
         val tracks = app.library.state.value.tracks
         SongAnalyses.load(this)
-        if (!DspSettings.live.processes || tracks.isEmpty()) return false
+        if (tracks.isEmpty()) return false  // (the true resolution is measured with the engine off too)
         // Two songs at a time on normal cores (the phone is charging): Process.THREAD_PRIORITY_BACKGROUND
         // would keep it on the slow cores.
         val next = AtomicInteger(0)

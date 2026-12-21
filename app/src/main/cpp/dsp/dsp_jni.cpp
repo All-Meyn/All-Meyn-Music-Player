@@ -254,10 +254,21 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisMeas
     Analysis* a = analysisOf(h);
     const auto m = allmeyn::dsp::measureSong(*a, a->d->info.sample_rate, a->d->info.channels, gainDb, &a->stop);
     if (!m.ok) return nullptr;
-    const jfloat v[8] = {(float) m.seconds, m.clipsPerSecond, m.hasOpening ? 1.0f : 0.0f, m.opening.psrDb,
-                         m.opening.meanDb, m.opening.varDb, m.opening.micro, m.opening.macro};
-    jfloatArray out = env->NewFloatArray(8);
-    if (out) env->SetFloatArrayRegion(out, 0, 8, v);
+    // The file's own bits: 16 / 24 / 32, 0 for a lossy or float codec, -1 for DSD.
+    int fileBits = -1;
+    if (!a->d->info.is_dsd) {
+        switch (a->d->info.format) {
+            case DEC_S16: fileBits = 16; break;
+            case DEC_S24: fileBits = 24; break;
+            case DEC_S32: fileBits = 32; break;
+            default: fileBits = 0; break;
+        }
+    }
+    const jfloat v[12] = {(float) m.seconds, m.clipsPerSecond, m.hasOpening ? 1.0f : 0.0f, m.opening.psrDb,
+                          m.opening.meanDb, m.opening.varDb, m.opening.micro, m.opening.macro,
+                          (float) m.bitsUsed, m.cliffHz, (float) fileBits, (float) a->d->info.sample_rate};
+    jfloatArray out = env->NewFloatArray(12);
+    if (out) env->SetFloatArrayRegion(out, 0, 12, v);
     return out;
 }
 

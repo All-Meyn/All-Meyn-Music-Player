@@ -274,7 +274,7 @@ class DspParamsTest {
     @Test fun analyseSongPasses() {
         val base = DspParams(enabled = true, limiterOn = true)
         val calls = mutableListOf<String>()
-        val measure = { _: Float -> calls += "measure"; floatArrayOf(200f, 0f, 1f, 13f, -20f, 4f, 1f, 1f) }
+        val measure = { _: Float -> calls += "measure"; floatArrayOf(200f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f) }
         val play = { v: FloatArray, _: IntArray, _: FloatArray?, from: Float, seconds: Float ->
             calls += "play ${v[1].toInt()} from ${from.toInt()} for ${seconds.toInt()}"
             floatArrayOf(-0.3f * (v[1] / 50f), 1.6f, 0f, 0f, -0.2f, 1f, 1f)  // limiter level; cymbals +1.6
@@ -298,13 +298,34 @@ class DspParamsTest {
         assertTrue(analyseSong(next, 10, 21, 1f, base, false, measure, play) != null)  // the file changed
         // A short song: the whole of it. Auto off: no effects.
         calls.clear()
-        analyseSong(null, 10, 20, 1f, base, false, { _: Float -> floatArrayOf(45f, 0f, 1f, 13f, -20f, 4f, 1f, 1f) }, play)
+        analyseSong(null, 10, 20, 1f, base, false, { _: Float -> floatArrayOf(45f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f) }, play)
         assertEquals(listOf("play 50 from 0 for 0"), calls)
         calls.clear()
         val manual = analyseSong(null, 10, 20, 1f, base.copy(autoPerSong = false), false, measure, play)!!
         assertEquals(listOf("measure"), calls)
         assertEquals(null, manual.effects)
         assertEquals(null, analyseSong(null, 10, 20, 1f, base, false, { null }, play))  // cancelled
+    }
+
+    // The Now playing "Quality" line, from pass 1's true resolution.
+    @Test fun resolution() {
+        fun r(bitsUsed: Int, cliff: Float, fileBits: Int, rate: Int) =
+            resolutionLabel(SongAnalysis(1, 1, 60f, 0f, null, 1f, bitsUsed = bitsUsed, cliffHz = cliff, fileBits = fileBits, rate = rate))
+        assertEquals("True 24-bit / 96 kHz", r(24, 0f, 24, 96000))
+        assertEquals("True 16-bit / 44.1 kHz", r(16, 21800f, 16, 44100))  // a CD's own filter near 22 kHz
+        assertEquals("Upsampled from 44.1 / 48 kHz: nothing above 21.8 kHz (24-bit)", r(24, 21750f, 24, 96000))
+        assertEquals("Upsampled CD audio: 16-bit, nothing above 22.0 kHz", r(16, 22000f, 24, 192000))
+        assertEquals("16-bit audio padded to 24 bits (88.2 kHz)", r(16, 0f, 24, 88200))
+        assertEquals("Likely from a lossy file (MP3 / AAC): treble stops at 18.9 kHz", r(16, 18859f, 16, 44100))
+        assertEquals("True 24-bit / 48 kHz", r(32, 0f, 24, 48000))  // (a float decode of a 24-bit file)
+        assertEquals(null, r(32, 16000f, 0, 44100))   // a lossy codec: its Source line says so
+        assertEquals(null, r(0, 0f, -1, 176400))      // DSD
+        assertEquals(null, r(0, 0f, 0, 0))            // not measured yet
+        // Saved and read back; an older line (11 fields) reads as not measured.
+        val a = SongAnalysis(5, 6, 60f, 0f, null, 1f, bitsUsed = 16, cliffHz = 22000f, fileBits = 24, rate = 96000)
+        assertEquals(a, SongAnalysis.fromLine(a.toLine("k"))!!.second)
+        val old = a.toLine("k").split('\t').take(11).joinToString("\t")
+        assertFalse(SongAnalysis.fromLine(old)!!.second.hasResolution)
     }
 
     @Test fun restoreLabel() {
