@@ -32,6 +32,11 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- "Play <song / album / artist> on All-Meyn" (Assistant, Android Auto voice). -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- Lets Android offer "Always open All-Meyn" for USB DACs, which grants USB
                  permission permanently so the driver can turn itself on when plugged in. -->
             <intent-filter>

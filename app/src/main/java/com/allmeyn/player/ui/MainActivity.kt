@@ -73,6 +73,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
+import androidx.media3.common.MediaItem
+import android.provider.MediaStore
+import android.app.SearchManager
 import androidx.media3.session.SessionToken
 import com.allmeyn.player.AllMeynApp
 import com.allmeyn.player.R
@@ -99,6 +102,9 @@ class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller by mutableStateOf<MediaController?>(null)
 
+    /** "Play <query>" from the Assistant (MEDIA_PLAY_FROM_SEARCH), played once the player is connected. */
+    private var pendingSearch: String? = null
+
     /** Bumped by each tap on the media notification (ACTION_OPEN_NOW_PLAYING): opens Now playing. */
     private var openNowPlaying by mutableIntStateOf(0)
 
@@ -113,6 +119,7 @@ class MainActivity : ComponentActivity() {
         }
         // Opened from the media notification (not a recreation, nor from Recents, which replays the intent).
         if (savedInstanceState == null && intent.opensNowPlaying()) openNowPlaying++
+        if (savedInstanceState == null) takeSearch(intent)
         val app = application as AllMeynApp
         // Launched by plugging in the DAC ("Always open All-Meyn"): permission is granted now.
         app.usbDriver.maybeAutoEnable(UsbAudioDriver.ATTACH_SETTLE_MS)
@@ -129,6 +136,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.opensNowPlaying()) openNowPlaying++
+        takeSearch(intent)
         (application as AllMeynApp).usbDriver.maybeAutoEnable(UsbAudioDriver.ATTACH_SETTLE_MS)
     }
 
@@ -139,8 +147,29 @@ class MainActivity : ComponentActivity() {
         controllerFuture = future
         future.addListener({
             // Ignore a connection that onStop() already released.
-            if (controllerFuture === future) controller = future.get()
+            if (controllerFuture === future) {
+                controller = future.get()
+                playPendingSearch()
+            }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    /** The Assistant's "play <query>" (blank: "play music"): the library session finds what to play. */
+    private fun takeSearch(intent: Intent?) {
+        if (intent?.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        pendingSearch = intent.getStringExtra(SearchManager.QUERY).orEmpty()
+        playPendingSearch()
+    }
+
+    private fun playPendingSearch() {
+        val query = pendingSearch ?: return
+        val c = controller ?: return
+        pendingSearch = null
+        c.setMediaItem(MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(query).build()).build())
+        c.prepare()
+        c.play()
+        openNowPlaying++
     }
 
     override fun onStop() {
