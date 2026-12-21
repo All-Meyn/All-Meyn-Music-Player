@@ -392,7 +392,10 @@ JNIEXPORT jlong JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analysisOpe
 JNIEXPORT jfloat JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analysisGain(JNIEnv*, jclass, jlong h) {
     const auto mode = player().replayGain();
     if (mode == allmeyn::ReplayGainMode::Off) return 1.0f;
-    return allmeyn::gainFactor(allmeyn::pickGainDb(allmeyn::readReplayGains(analysisOf(h)->source->info().path), mode));
+    const std::string& path = analysisOf(h)->source->info().path;
+    const auto g = allmeyn::readReplayGains(path.substr(0, path.find("|cue|")));  // (a CUE track: the image's tags)
+    if (std::isnan(g.trackDb) && std::isnan(g.albumDb)) return NAN;  // no tags: the app uses the measured loudness
+    return allmeyn::gainFactor(allmeyn::pickGainDb(g, mode));
 }
 
 JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analysisCancel(JNIEnv*, jclass, jlong h) {
@@ -407,11 +410,11 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analy
     if (!m.ok) return nullptr;
     // The file's own bits: 16 / 24 / 32, 0 for a lossy or float codec, -1 for DSD.
     const int fileBits = i.codec.find("DSD") != std::string::npos ? -1 : (i.bitsPerSample == 16 || i.bitsPerSample == 24 || i.bitsPerSample == 32 ? i.bitsPerSample : 0);
-    const jfloat v[13] = {(float) m.seconds, m.clipsPerSecond, m.hasOpening ? 1.0f : 0.0f, m.opening.psrDb,
+    const jfloat v[14] = {(float) m.seconds, m.clipsPerSecond, m.hasOpening ? 1.0f : 0.0f, m.opening.psrDb,
                           m.opening.meanDb, m.opening.varDb, m.opening.micro, m.opening.macro,
-                          (float) m.bitsUsed, m.cliffHz, (float) fileBits, (float) i.sampleRate, m.peakDb};
-    jfloatArray out = env->NewFloatArray(13);
-    if (out) env->SetFloatArrayRegion(out, 0, 13, v);
+                          (float) m.bitsUsed, m.cliffHz, (float) fileBits, (float) i.sampleRate, m.peakDb, m.loudnessLufs};
+    jfloatArray out = env->NewFloatArray(14);
+    if (out) env->SetFloatArrayRegion(out, 0, 14, v);
     return out;
 }
 
@@ -442,7 +445,7 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analysisClos
  */
 JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetSongSeed(JNIEnv* env, jclass, jstring path, jfloatArray opening,
                                                                                     jfloat holdDb, jboolean clipped, jfloat inputGain, jfloatArray profile,
-                                                                                    jfloat dsdGainDb) {
+                                                                                    jfloat dsdGainDb, jfloat measuredGainDb) {
     allmeyn::SongSeed seed;
     seed.hasOpening = openingFrom(env, opening, seed.opening);
     if (profile && env->GetArrayLength(profile) >= 4) {
@@ -457,6 +460,7 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetSon
     seed.holdDb = holdDb;
     seed.clipped = clipped == JNI_TRUE;
     seed.dsdGainDb = dsdGainDb;
+    seed.measuredGainDb = measuredGainDb;
     player().setSongSeed(fromJava(env, path), seed, inputGain);
 }
 

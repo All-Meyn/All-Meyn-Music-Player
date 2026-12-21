@@ -218,9 +218,11 @@ class PlaybackService : MediaSessionService() {
             .firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
             ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
         val gains = ReplayGain.decodedGains[uri.toString()] ?: ReplayGain.fromMetadata(format?.metadata)
-        val db = ReplayGain.pick(gains, mode)
-        ReplayGain.applied = if (db == null) "no ReplayGain tag" else
-            "%+.1f dB (%s)".format(db, mode.name.lowercase()) + if (db > 0) " · capped at 0 dB" else ""
+        // No tags: from the song's measured loudness, once it's analysed.
+        val measured = gains.isEmpty
+        val db = if (measured) ReplayGain.measuredDb(uri.toString(), mode) else ReplayGain.pick(gains, mode)
+        ReplayGain.applied = if (db == null) "no ReplayGain tag · measured once the song is analysed" else
+            "%+.1f dB (%s%s)".format(db, mode.name.lowercase(), if (measured) ", measured" else "") + if (db > 0) " · capped at 0 dB" else ""
     }
 
     /** APE / WavPack / DSF / DFF: decoded by us, so their PCM (and ReplayGain) comes from DecodingDataSource. */

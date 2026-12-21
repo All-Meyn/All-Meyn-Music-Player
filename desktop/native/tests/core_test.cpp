@@ -811,8 +811,16 @@ static void testReplayGain() {
     double before = 0;
     for (size_t k = join - 200; k < join; k++) before = std::max(before, (double) std::fabs(rest[k] - all[88200 * 2 - (join - k)] * 0.5f));
     check(exactJoin && before < 1e-4, "replaygain: switches exactly at the gapless join", before);
+    // An untagged song with a measured loudness (the app's analysis, in the seed): that gain; tags win.
+    SongSeed measured;
+    measured.measuredGainDb = -4.5f;
+    player.setSongSeed(asset("clip16.flac"), measured, 1.0f);
+    check(player.open(asset("clip16.flac"), err) && std::fabs(player.info().replayGainDb + 4.5f) < 1e-4f, "replaygain: an untagged song gets its measured gain");
+    player.setSongSeed(flac, measured, 1.0f);
+    check(player.open(flac, err) && std::fabs(player.info().replayGainDb + 6.0206f) < 1e-4f, "replaygain: tags win over the measured gain");
     player.setReplayGain(ReplayGainMode::Off);
     check(player.open(flac, err) && std::isnan(player.info().replayGainDb), "replaygain: off = no gain");
+    check(player.open(asset("clip16.flac"), err) && std::isnan(player.info().replayGainDb), "replaygain: off = no measured gain either");
     player.close();
 }
 

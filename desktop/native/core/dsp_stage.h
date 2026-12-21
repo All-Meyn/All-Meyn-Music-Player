@@ -8,6 +8,8 @@
 // lock just means the change lands one buffer later).
 #pragma once
 
+#include <cmath>
+
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -61,6 +63,8 @@ struct SongSeed {
     float expansionPercent = 0, impactPercent = 0, presencePercent = 0, airPercent = 0;
     // DSD as PCM: the gain to PCM's level, as far as the song's peaks allow (0 = none).
     float dsdGainDb = 0;
+    // ReplayGain for a file without tags, from its measured loudness, in the current mode (NAN = none).
+    float measuredGainDb = NAN;
     // A pre-emphasised CD (CUE FLAGS PRE / PRE_EMPHASIS tag): de-emphasised, whatever the settings.
     bool deemphasis = false;
 };
