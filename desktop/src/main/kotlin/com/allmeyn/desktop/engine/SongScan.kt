@@ -77,7 +77,7 @@ object SongScan {
         if (!NativeEngine.isReady) return
         load()
         val a = synchronized(map) { map[path] } ?: return
-        val base = params.copy(compare = false)
+        val base = params.unheld
         val played = if (base.autoPerSong) AutoProfile.apply(base, a) else base  // as the song will play
         val hold = a.holdFor(played.toNativeValues(a.clipped), played.toNativeOrder(), a.inputGain)
         val auto = AutoProfile.apply(base, a).takeIf { a.currentEffects != null }
@@ -87,7 +87,7 @@ object SongScan {
 
     /** The settings [path] plays with under auto settings per song; null if off or not analysed yet. */
     fun playedWith(path: String): DspParams? {
-        val base = params.copy(compare = false)
+        val base = params.unheld
         if (!base.autoPerSong) return null
         val a = synchronized(map) { map[path] } ?: return null
         return if (a.currentEffects != null) AutoProfile.apply(base, a) else null

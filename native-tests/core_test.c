@@ -73,6 +73,43 @@ int main(void) {
     underrun_restart(&u);                          // next playback
     assert(underrun_note(&u, 1) == 0);
     assert(underrun_note(&u, 0) == 1);
+    // 6. TPDF dither (processed float into a 16/24-bit slot): values on the grid untouched,
+    //    others within +-1 step and unbiased on average (no quantisation distortion).
+    {
+        uint32_t rng = 1;
+        for (int v = -32768; v <= 32767; v += 3) {
+            int32_t s = (int32_t) ((uint32_t) v << 16);
+            assert(dither_s32(s, 2, &rng) == s);
+            assert(dither_s32(s, 3, &rng) == s);
+        }
+        assert(dither_s32(12345, 4, &rng) == 12345);  // 32-bit slot: as is
+        const double target = 0.3;                   // 0.3 of a 16-bit step
+        const int32_t in = (int32_t) (target * 65536.0);
+        double sum = 0; int lo = 0, hi = 0;
+        for (int i = 0; i < 200000; i++) {
+            int32_t o = dither_s32(in, 2, &rng);
+            assert((o & 0xFFFF) == 0);
+            int step = o >> 16;
+            assert(step >= -1 && step <= 2);
+            if (step < lo) lo = step;
+            if (step > hi) hi = step;
+            sum += step;
+        }
+        assert(fabs(sum / 200000 - target) < 0.01);  // unbiased
+        assert(lo < 0 || hi > 1 || lo != hi);        // really noisy, not plain rounding
+        // near full scale: no wrap-around
+        assert(dither_s32(INT32_MAX - 5, 2, &rng) <= INT32_MAX && dither_s32(INT32_MAX - 5, 2, &rng) > 0);
+        assert(dither_s32(INT32_MIN + 5, 2, &rng) < 0);
+        // through the ring: float in, 16-bit slot out; an exact sample stays exact
+        Ring d; assert(ring_init(&d, 4, 4) == 0);
+        float fin[4] = {0.25f, -0.5f, 0.25f + 0.3f / 32768.0f, 0.0f};
+        ring_write_converted(&d, (uint8_t *) fin, sizeof fin, IN_FLOAT, 2, 2, 2);
+        int16_t o16[4]; assert(ring_read(&d, (uint8_t *) o16, 2) == 2);
+        assert(o16[0] == 8192 && o16[1] == -16384 && o16[3] == 0);
+        assert(o16[2] >= 8191 && o16[2] <= 8194);
+        ring_free(&d);
+        puts("dither: grid values untouched, others unbiased within one step");
+    }
     puts("core tests passed");
     return 0;
 }

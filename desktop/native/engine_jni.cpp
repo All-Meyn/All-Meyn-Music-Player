@@ -68,12 +68,12 @@ jobjectArray toJava(JNIEnv* env, const std::vector<std::string>& items) {
 /**
  * [values] as the Android NativeDsp.setParams: [companderOn, expansion%, transitionDb, hfTransitionDb,
  * bassOn, bass%, bassTransitionDb, impactOn, impact%, impactReleaseMs, volumeDb, limiterOn, vocalOn,
- * presence%, detail%, air%, then the EQ, convOn, declipOn, preGainDb, compare, declipRepair and gentleRating as on
+ * presence%, detail%, air%, then the EQ, convOn, declipOn, preGainDb, compare, declipRepair, gentleRating, crossfeed and delta as on
  * Android]; [order]: the processor ids (Vocal is always put first). False if too short.
  */
 bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, allmeyn::dsp::Params& p) {
     using allmeyn::dsp::kMaxEqBands;
-    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 6;
+    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 8;
     if (!values || !order || env->GetArrayLength(values) < kValues || env->GetArrayLength(order) < allmeyn::dsp::kNumProcessors) return false;
     const jsize length = std::min<jsize>(env->GetArrayLength(values), kMaxValues);
     jfloat v[kMaxValues] = {};
@@ -102,6 +102,8 @@ bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, allmeyn::dsp::
         p.compare = length > convAt + 3 && v[convAt + 3] != 0;  // then hold-to-compare
         p.declipRepair = length <= convAt + 4 || v[convAt + 4] != 0;  // then De-clipper Auto's repair
         p.gentleRating = length > convAt + 5 && v[convAt + 5] != 0;  // then the Gentle dynamics rating
+        if (length > convAt + 6) p.crossfeed = std::clamp((int) v[convAt + 6], 0, 3);  // then crossfeed (0 off .. 3 High)
+        p.delta = length > convAt + 7 && v[convAt + 7] != 0;  // then hold to hear the changes
     }
     for (int i = 0; i < allmeyn::dsp::kNumProcessors; i++) p.order[i] = o[i];
     return true;

@@ -22,6 +22,7 @@ int ring_init(Ring *r, uint32_t capacity_frames, uint32_t frame_bytes) {
     r->frame_bytes = frame_bytes;
     atomic_store(&r->write_pos, 0);
     atomic_store(&r->read_pos, 0);
+    r->dither_rng = 0x9E3779B9u;
     return 0;
 }
 
@@ -82,6 +83,26 @@ void s32_to_slot(uint8_t *p, int subslot, int32_t v) {
     }
 }
 
+static inline uint32_t xorshift32(uint32_t *s) {
+    uint32_t x = *s;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    return *s = x;
+}
+
+int32_t dither_s32(int32_t v, int subslot, uint32_t *rng) {
+    if (subslot < 2 || subslot > 3) return v;
+    const int shift = 32 - 8 * subslot;  // bits below the slot's step: 16 (16-bit), 8 (24-bit)
+    const uint32_t step = 1u << shift;
+    if (((uint32_t) v & (step - 1)) == 0) return v;  // on the grid already: untouched
+    // Two uniform values in [0, step): their difference is triangular over +-1 step.
+    const int64_t noise = (int64_t) (xorshift32(rng) >> (32 - shift)) - (int64_t) (xorshift32(rng) >> (32 - shift));
+    int64_t t = (int64_t) v + noise + (int64_t) (step >> 1);  // + half a step: s32_to_slot truncates
+    t &= ~(int64_t) (step - 1);
+    if (t > (int64_t) INT32_MAX) t = (int64_t) INT32_MAX & ~(int64_t) (step - 1);
+    if (t < (int64_t) INT32_MIN) t = INT32_MIN;
+    return (int32_t) t;
+}
+
 size_t ring_write_converted(Ring *r, const uint8_t *in, size_t in_bytes, int in_format,
                             int in_channels, int out_subslot, int out_channels) {
     int sb = input_sample_bytes(in_format);
@@ -112,6 +133,7 @@ size_t ring_write_converted(Ring *r, const uint8_t *in, size_t in_bytes, int in_
         for (int c = 0; c < out_channels; c++) {
             int ic = c < in_channels ? c : in_channels - 1;  // mono -> both channels
             int32_t v = sample_to_s32(src + (size_t) ic * sb, in_format);
+            if (in_format == IN_FLOAT) v = dither_s32(v, out_subslot, &r->dither_rng);
             s32_to_slot(dst + (size_t) c * out_subslot, out_subslot, v);
         }
     }

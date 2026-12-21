@@ -389,6 +389,17 @@ static void testConversion() {
     int16_t c[2];
     convertFromFloat(hot, reinterpret_cast<uint8_t*>(c), 2, SampleFormat::Int16);
     check(c[0] == 32767 && c[1] == -32768, "convert: out-of-range floats clip instead of wrapping");
+    // Processed audio (between the 16-bit steps): TPDF-dithered, unbiased, within one step.
+    {
+        const float f = 0.3f / 32768.0f;
+        double sum = 0; int lo = 0, hi = 0;
+        for (int i = 0; i < 200000; i++) {
+            int16_t o; convertFromFloat(&f, reinterpret_cast<uint8_t*>(&o), 1, SampleFormat::Int16);
+            sum += o; lo = std::min(lo, (int) o); hi = std::max(hi, (int) o);
+        }
+        check(std::fabs(sum / 200000 - 0.3) < 0.01 && lo >= -1 && hi <= 2 && hi > lo,
+              "convert: in-between values dithered (unbiased, within one step)");
+    }
 }
 
 static void testDop() {

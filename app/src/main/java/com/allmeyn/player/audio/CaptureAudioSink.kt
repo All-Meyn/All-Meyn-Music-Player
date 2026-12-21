@@ -248,7 +248,7 @@ class CaptureAudioSink(
             bitPerfectOutput() -> 1f
             else -> ReplayGain.volumeFor(ReplayGain.pick(gains, ReplayGain.liveMode))
         }
-        val p = params.copy(compare = false)
+        val p = params.unheld
         val hold = a.holdFor(p.toNativeValues(songClipped), p.toNativeOrder(), gain)
         NativeDsp.seedSong(chain, a.opening, if (hold != null) hold - HOLD_MARGIN_DB else 1f)
     }

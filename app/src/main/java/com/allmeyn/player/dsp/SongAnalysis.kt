@@ -195,7 +195,7 @@ fun analyseSong(
     measure: (gainDb: Float) -> FloatArray?,
     play: (values: FloatArray, order: IntArray, opening: FloatArray?, fromSeconds: Float, seconds: Float) -> FloatArray?,
 ): SongAnalysis? {
-    val base = params.copy(compare = false)
+    val base = params.unheld
     if (!base.processes) return null
     var a = old?.takeIf { it.size == size && it.modified == modified && it.inputGain == gain }
     var learned = false
