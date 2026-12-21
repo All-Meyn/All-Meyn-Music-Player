@@ -46,7 +46,7 @@ JNIEXPORT void JNICALL Java_com_allmeyn_player_dsp_NativeDsp_newSong(JNIEnv*, jc
  * order: kNumProcessors processor ids.
  */
 JNIEXPORT void JNICALL Java_com_allmeyn_player_dsp_NativeDsp_setParams(JNIEnv* env, jclass, jlong h, jfloatArray values, jintArray order) {
-    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 3;
+    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 4;
     const jsize length = h == 0 ? 0 : env->GetArrayLength(values);
     if (h == 0 || length < kValues || env->GetArrayLength(order) < kNumProcessors) return;
     jfloat v[kMaxValues] = {};
@@ -85,6 +85,7 @@ JNIEXPORT void JNICALL Java_com_allmeyn_player_dsp_NativeDsp_setParams(JNIEnv* e
         p.convOn = std::min<jsize>(length, kMaxValues) > convAt && v[convAt] != 0;
         p.declipOn = std::min<jsize>(length, kMaxValues) > convAt + 1 && v[convAt + 1] != 0;  // then the De-clipper
         if (std::min<jsize>(length, kMaxValues) > convAt + 2) p.preGainDb = v[convAt + 2];   // then Pre-gain
+        p.compare = std::min<jsize>(length, kMaxValues) > convAt + 3 && v[convAt + 3] != 0;  // then hold-to-compare
     }
     for (int i = 0; i < kNumProcessors; i++) p.order[i] = o[i];
     chainOf(h)->setParams(p);

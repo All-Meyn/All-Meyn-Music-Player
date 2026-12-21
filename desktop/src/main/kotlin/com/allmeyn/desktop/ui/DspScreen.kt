@@ -29,6 +29,11 @@ import com.wexpa.liquidglass.material3.Slider
 import com.wexpa.liquidglass.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.allmeyn.player.dsp.compareLabel
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.border
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -113,9 +118,12 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         "and DSD plays as PCM. Off = untouched audio again. The Headphone EQ has its own switch.",
                 )
                 val amount = meters?.restoreAmount
-                if (p.enabled && amount != null) {
+                if (p.compare) {
+                    Text(compareLabel(meters?.compareDb ?: 0f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                } else if (p.enabled && amount != null) {
                     Text(restoreLabel(amount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
+                if (p.restorationActive) CompareButton(p.compare) { held -> onChange { it.copy(compare = held) } }
             }
 
             Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -467,3 +475,30 @@ private fun GainMeter(name: String, db: Float, minDb: Float, maxDb: Float) {
 
 private val MeterUp = Color(0xFFE53935)    // boost (red), the Android colours
 private val MeterDown = Color(0xFFFDD835)  // cut (yellow)
+
+/**
+ * Hold-to-compare: while pressed, the untouched music plays at the engine's loudness (the chain
+ * crossfades in ~20 ms); let go to hear the engine again. Leaving the screen lets go too.
+ */
+@Composable
+private fun CompareButton(held: Boolean, onHold: (Boolean) -> Unit) {
+    val hold by rememberUpdatedState(onHold)
+    val shape = RoundedCornerShape(20.dp)
+    val color = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier
+            .padding(top = 10.dp)
+            .clip(shape)
+            .border(1.dp, color, shape)
+            .background(if (held) color.copy(alpha = 0.22f) else Color.Transparent)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    hold(true)
+                    try { tryAwaitRelease() } finally { hold(false) }
+                })
+            }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text(if (held) "Release to hear the engine" else "Hold to hear the original", color = color, style = MaterialTheme.typography.labelLarge)
+    }
+}
