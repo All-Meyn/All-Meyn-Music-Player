@@ -1,5 +1,7 @@
 #include "source.h"
 
+#include <atomic>
+
 #include <algorithm>
 #include <cstring>
 #include <vector>
@@ -241,6 +243,12 @@ bool looksLikeDsd(const std::string& path) {
 
 bool isDsdFile(const std::string& path) { return looksLikeDsd(path); }
 
+namespace {
+std::atomic<int> gDsdCutoffHz{40000};
+}  // namespace
+
+void setDsdPcmCutoff(int hz) { gDsdCutoffHz = hz == 24000 || hz == 30000 ? hz : 40000; }
+
 std::unique_ptr<Source> openSource(const std::string& path, std::string& error, DsdMode dsd) {
     av_log_set_level(AV_LOG_ERROR);  // FFmpeg's notes on odd files aren't errors; keep stderr quiet
     if (looksLikeDsd(path)) {
@@ -249,7 +257,7 @@ std::unique_ptr<Source> openSource(const std::string& path, std::string& error, 
         char err[160] = {};
         // DoP / native only when the output takes them bit-exact (the player decides). Native needs
         // stereo; the decoder falls back to PCM otherwise.
-        Decoder* d = dsd_open(fd, dsd == DsdMode::Dop ? 1 : 0, dsd == DsdMode::Native ? 0xFFFFFFFFu : 0, err, sizeof err);
+        Decoder* d = dsd_open_pcm(fd, dsd == DsdMode::Dop ? 1 : 0, dsd == DsdMode::Native ? 0xFFFFFFFFu : 0, gDsdCutoffHz.load(), err, sizeof err);
         if (!d) { error = err[0] ? err : "Not a playable DSD file"; return nullptr; }
         const int expect = d->info.is_native ? DEC_S16 : d->info.is_dop ? DEC_S24 : DEC_F32;
         if (d->info.format != expect || d->info.channels < 1 || d->info.channels > 2 * kMaxChannels) {

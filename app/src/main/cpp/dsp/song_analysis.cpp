@@ -185,6 +185,7 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
     int midFill = 0;
     uint32_t lowBits = 0;  // OR of the low 8 bits of every 24-bit sample
     bool finer = false;    // a sample between the 24-bit steps (32-bit or float source)
+    float peak = 0;
     for (;;) {
         if (stop && *stop) return m;
         const int n = reader.read(buf.data(), kBlock);
@@ -200,6 +201,7 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
                 if (r != s24) finer = true;
                 else lowBits |= (uint32_t) ((int64_t) r) & 0xFFu;
                 sum += f[c];
+                peak = std::max(peak, std::fabs(f[c]));
                 x[c] = f[c] * gain;
                 declip.process(c, x[c]);
             }
@@ -232,6 +234,7 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
     }
     m.bitsUsed = finer ? 32 : (lowBits == 0 ? 16 : 24);
     m.cliffHz = spectralCliffHz(power, sampleRate);
+    m.peakDb = peak > 0 ? 20.0f * std::log10(peak) : -200.0f;
     m.seconds = (double) frames / sampleRate;
     m.clipsPerSecond = m.seconds > 0 ? (float) ((double) clips / channels / m.seconds) : 0.0f;
     m.ok = true;

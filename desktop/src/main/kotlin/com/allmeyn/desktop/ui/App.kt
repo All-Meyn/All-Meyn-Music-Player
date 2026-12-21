@@ -1,5 +1,6 @@
 package com.allmeyn.desktop.ui
 
+import com.allmeyn.desktop.engine.DsdPcmSetting
 import com.allmeyn.player.ui.GlassFrost
 import com.allmeyn.player.ui.AppGlass
 import com.allmeyn.player.ui.RestorationEngineButton
@@ -78,6 +79,7 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
     val scope = rememberCoroutineScope()
     var output by remember { mutableStateOf(OutputSettings.load().also { it.apply() }) }
     var replayGain by remember { mutableStateOf(ReplayGainMode.load().also { it.apply(output) }) }
+    remember { DsdPcmSetting.apply() }  // DSD as PCM: the chosen low-pass
     var backdrop by remember { mutableStateOf(BackdropSettings.strength()) }
     var dsp by remember { mutableStateOf(DspStore.load().also(DspStore::apply)) }
     // The headphone EQ follows the output (each output keeps its own; output_eqs.txt).
@@ -267,6 +269,7 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
                         Route.Settings -> SettingsScreen(
                             library, output,
                             replayGain = replayGain,
+                            onDsdPcmChange = { player.reopen() },  // a DSD song plays with the new filter / gain now
                             backdrop = backdrop,
                             glassFrost = GlassFrost.level,
                             onGlassFrostChange = { GlassFrost.level = it; BackdropSettings.setFrost(it) },

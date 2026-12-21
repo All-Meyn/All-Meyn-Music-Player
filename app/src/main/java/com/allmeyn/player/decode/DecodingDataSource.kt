@@ -1,5 +1,8 @@
 package com.allmeyn.player.decode
 
+import kotlin.math.pow
+import com.allmeyn.player.playback.SongAnalyses
+import com.allmeyn.player.dsp.dsdGainDb
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -89,6 +92,14 @@ class DecodingDataSource(
         )
 
         setUpReplayGain(dataSpec.uri, output.replayGain, isDopOrNative = info[5] != 0L || info[6] != 0L, format)
+        // DSD as PCM: up to +6 dB to PCM's level, as far as the song's peaks allow (song analysis).
+        if (info[4] != 0L && info[5] == 0L && info[6] == 0L) {
+            val db = dsdGainDb(DsdPcm.gain(context), SongAnalyses.get(dataSpec.uri.toString()))
+            if (db > 0f) {
+                gain *= 10f.pow(db / 20f)
+                gainEncoding = C.ENCODING_PCM_FLOAT
+            }
+        }
 
         header = Rf64.header(rate, channels, format, frames)
         val frameBytes = channels * DecodedFormat.sampleBytes(format)
@@ -141,7 +152,7 @@ class DecodingDataSource(
         } catch (e: Exception) {
             null
         } ?: return 0
-        return pfd.use { NativeDecoder.open(it.fd, output.dop, output.nativeMaxRate) } // native keeps its own dup of the fd
+        return pfd.use { NativeDecoder.open(it.fd, output.dop, output.nativeMaxRate, DsdPcm.cutoffHz(context)) } // native keeps its own dup of the fd
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -164,7 +175,7 @@ class DecodingDataSource(
                 throw IOException("Decode error in ${uri?.lastPathSegment}")
             }
             if (n == 0) return C.RESULT_END_OF_INPUT // decoder ended a little early: fine
-            if (gain < 1f) ReplayGain.scale(ByteBuffer.wrap(scratch, 0, n), gainEncoding, gain)
+            if (gain != 1f) ReplayGain.scale(ByteBuffer.wrap(scratch, 0, n), gainEncoding, gain)
             scratchLen = n
             scratchPos = min(skipInFrame, n)
             skipInFrame = 0

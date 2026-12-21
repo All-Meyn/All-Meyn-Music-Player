@@ -274,7 +274,7 @@ class DspParamsTest {
     @Test fun analyseSongPasses() {
         val base = DspParams(enabled = true, limiterOn = true)
         val calls = mutableListOf<String>()
-        val measure = { _: Float -> calls += "measure"; floatArrayOf(200f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f) }
+        val measure = { _: Float -> calls += "measure"; floatArrayOf(200f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f, -1f) }
         val play = { v: FloatArray, _: IntArray, _: FloatArray?, from: Float, seconds: Float ->
             calls += "play ${v[1].toInt()} from ${from.toInt()} for ${seconds.toInt()}"
             floatArrayOf(-0.3f * (v[1] / 50f), 1.6f, 0f, 0f, -0.2f, 1f, 1f)  // limiter level; cymbals +1.6
@@ -298,7 +298,7 @@ class DspParamsTest {
         assertTrue(analyseSong(next, 10, 21, 1f, base, false, measure, play) != null)  // the file changed
         // A short song: the whole of it. Auto off: no effects.
         calls.clear()
-        analyseSong(null, 10, 20, 1f, base, false, { _: Float -> floatArrayOf(45f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f) }, play)
+        analyseSong(null, 10, 20, 1f, base, false, { _: Float -> floatArrayOf(45f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f, -1f) }, play)
         assertEquals(listOf("play 50 from 0 for 0"), calls)
         calls.clear()
         val manual = analyseSong(null, 10, 20, 1f, base.copy(autoPerSong = false), false, measure, play)!!
@@ -322,10 +322,21 @@ class DspParamsTest {
         assertEquals(null, r(0, 0f, -1, 176400))      // DSD
         assertEquals(null, r(0, 0f, 0, 0))            // not measured yet
         // Saved and read back; an older line (11 fields) reads as not measured.
-        val a = SongAnalysis(5, 6, 60f, 0f, null, 1f, bitsUsed = 16, cliffHz = 22000f, fileBits = 24, rate = 96000)
+        val a = SongAnalysis(5, 6, 60f, 0f, null, 1f, bitsUsed = 16, cliffHz = 22000f, fileBits = 24, rate = 96000, peakDb = -0.3f)
         assertEquals(a, SongAnalysis.fromLine(a.toLine("k"))!!.second)
         val old = a.toLine("k").split('\t').take(11).joinToString("\t")
         assertFalse(SongAnalysis.fromLine(old)!!.second.hasResolution)
+    }
+
+    // DSD as PCM: +6 dB, less where the song's peaks would clip; nothing until analysed or for PCM.
+    @Test fun dsdGain() {
+        fun dsd(peak: Float) = SongAnalysis(1, 1, 60f, 0f, null, 1f, bitsUsed = 32, fileBits = -1, rate = 176400, peakDb = peak)
+        assertEquals(6f, dsdGainDb(true, dsd(-9f)), 0.001f)
+        assertEquals(3.5f, dsdGainDb(true, dsd(-4.5f)), 0.001f)   // peaks at -4.5: +3.5 leaves 1 dB
+        assertEquals(0f, dsdGainDb(true, dsd(0.5f)), 0.001f)      // already over full scale: nothing
+        assertEquals(0f, dsdGainDb(false, dsd(-9f)), 0.001f)      // switched off
+        assertEquals(0f, dsdGainDb(true, null), 0.001f)           // not analysed yet
+        assertEquals(0f, dsdGainDb(true, dsd(-9f).copy(fileBits = 24)), 0.001f)  // not DSD
     }
 
     @Test fun restoreLabel() {

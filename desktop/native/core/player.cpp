@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <vector>
 
 namespace allmeyn {
@@ -90,9 +91,14 @@ void Player::clearNext() {
 }
 
 void Player::prepareGain(Source& s) const {
+    if (s.info().dop || s.info().nativeDsd) return;
     const auto mode = (ReplayGainMode) rgMode_.load();
-    if (mode == ReplayGainMode::Off || s.info().dop || s.info().nativeDsd) return;
-    s.setReplayGainDb(pickGainDb(readReplayGains(s.info().path), mode));
+    if (mode != ReplayGainMode::Off) s.setReplayGainDb(pickGainDb(readReplayGains(s.info().path), mode));
+    if (isDsdFile(s.info().path)) {  // DSD as PCM: up to +6 dB, from its analysis (0 until analysed)
+        std::lock_guard<std::mutex> g(seedLock_);
+        const auto it = seeds_.find(s.info().path);
+        s.setDsdGainDb(it == seeds_.end() ? 0.0f : it->second.first.dsdGainDb);
+    }
 }
 
 void Player::setSongSeed(const std::string& path, const SongSeed& seed, float inputGain) {
@@ -257,6 +263,7 @@ void Player::decodeLoop() {
                 auto again = openSource(heard.path, err, heard.nativeDsd ? DsdMode::Native : heard.dop ? DsdMode::Dop : DsdMode::Pcm);
                 if (again) {
                     again->setReplayGainDb(heard.replayGainDb);
+                    again->setDsdGainDb(heard.dsdGainDb);
                     source_->seek(0);
                     std::lock_guard<std::mutex> n(nextLock_);
                     if (!next_) next_ = std::move(source_);
@@ -323,9 +330,9 @@ void Player::decodeLoop() {
         } else if (n == 0) {
             sourceEnded_ = true;
         } else {
-            // ReplayGain from the song's first sample (PCM only; set by prepareGain).
-            const float g = gainFactor(source_->info().replayGainDb);
-            if (g < 1.0f) for (size_t k = 0, e = (size_t) n * streamChannels_.load(); k < e; k++) chunk[k] *= g;
+            // ReplayGain (and DSD's gain to PCM level) from the song's first sample (PCM only; set by prepareGain).
+            const float g = gainFactor(source_->info().replayGainDb) * std::pow(10.0f, source_->info().dsdGainDb / 20.0f);
+            if (g != 1.0f) for (size_t k = 0, e = (size_t) n * streamChannels_.load(); k < e; k++) chunk[k] *= g;
             have = n;
             sent = 0;
         }

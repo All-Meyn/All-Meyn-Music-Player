@@ -1,5 +1,6 @@
 package com.allmeyn.desktop.engine
 
+import com.allmeyn.player.dsp.dsdGainDb
 import com.allmeyn.desktop.library.DesktopLibrary
 import com.allmeyn.player.dsp.AutoProfile
 import com.allmeyn.player.dsp.DspParams
@@ -82,7 +83,9 @@ object SongScan {
         val hold = a.holdFor(played.toNativeValues(a.clipped), played.toNativeOrder(), a.inputGain)
         val auto = AutoProfile.apply(base, a).takeIf { a.currentEffects != null }
             ?.let { floatArrayOf(it.expansionPercent, it.impactPercent, it.presencePercent, it.airPercent) }
-        NativeEngine.playerSetSongSeed(path, a.opening, if (hold != null) hold - HOLD_MARGIN_DB else 1f, a.clipped, a.inputGain, auto)
+        NativeEngine.playerSetSongSeed(
+            path, a.opening, if (hold != null) hold - HOLD_MARGIN_DB else 1f, a.clipped, a.inputGain, auto, dsdGainDb(DsdPcmSetting.gain, a),
+        )
     }
 
     /** [path]'s analysis, if it has one (the Now playing "Quality" line). */

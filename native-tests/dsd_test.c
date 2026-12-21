@@ -316,6 +316,40 @@ static void check_hostile_headers(void) {
     puts("hostile headers: refused or opened safely");
 }
 
+/**
+ * The PCM low-pass choices: 40 kHz at 176.4 kHz, 30 and 24 kHz at 88.2 kHz. The 1 kHz tone comes
+ * out at its level each time; the modulator's ultrasonic noise (what's left after removing the
+ * tone) drops as the filter gets lower.
+ */
+static void check_pcm_filters(void) {
+    const int cut[3] = {40000, 30000, 24000}, want_rate[3] = {176400, 88200, 88200};
+    double noise[3];
+    for (int i = 0; i < 3; i++) {
+        char err[128] = "";
+        int fd = open("/tmp/allmeyn-native-tests/t.dsf", O_RDONLY);
+        Decoder *d = dsd_open_pcm(fd, 0, 0, cut[i], err, sizeof err);
+        assert(d && d->info.sample_rate == want_rate[i] && d->info.format == DEC_F32);
+        const int n = (int) d->info.total_frames;
+        float *p = malloc(sizeof(float) * 2 * (size_t) n);
+        int got = 0, r;
+        while ((r = d->read(d, (uint8_t *) (p + 2 * got), 1000)) > 0) got += r;
+        assert(got == n);
+        const int sr = d->info.sample_rate, a = n / 4, b = 3 * n / 4;
+        double re = 0, im = 0;
+        for (int j = a; j < b; j++) { re += p[2 * j] * cos(2 * M_PI * 1000.0 * j / sr); im += p[2 * j] * sin(2 * M_PI * 1000.0 * j / sr); }
+        const double amp = 2.0 * sqrt(re * re + im * im) / (b - a), ph = atan2(-im, re);
+        double res = 0;
+        for (int j = a; j < b; j++) { double e = p[2 * j] - amp * cos(2 * M_PI * 1000.0 * j / sr + ph); res += e * e; }
+        noise[i] = 10 * log10(res / (b - a) + 1e-30);
+        assert(fabs(amp - 0.5) < 0.01);
+        printf("DSD->PCM %d kHz filter: %s · 1 kHz at %.4f · leftover noise %.1f dB\n", cut[i] / 1000, d->info.desc, amp, noise[i]);
+        free(p);
+        d->close(d);
+        close(fd);
+    }
+    assert(noise[1] < noise[0] - 3 && noise[2] < noise[1] - 1);
+}
+
 int main(void) {
     modulate();
     write_dsf("/tmp/allmeyn-native-tests/t.dsf");
@@ -324,6 +358,7 @@ int main(void) {
     check_file("/tmp/allmeyn-native-tests/t.dff", "DFF");
     check_dop_padding();
     check_pcm_join();
+    check_pcm_filters();
     check_hostile_headers();
     // Higher rates: native frame rate = DSD rate / 32; DoP stops at DSD256; DSD512 without native -> PCM
     struct { uint32_t rate; int native_fr; int dop_rate; } hr[] = {

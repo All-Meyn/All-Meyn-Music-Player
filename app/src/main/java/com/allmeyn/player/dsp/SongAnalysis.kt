@@ -39,6 +39,8 @@ data class SongAnalysis(
     val cliffHz: Float = 0f,
     val fileBits: Int = 0,
     val rate: Int = 0,
+    /** The song's highest sample, dBFS (DSD as PCM can go over 0); for the DSD gain's clip guard. */
+    val peakDb: Float = -200f,
 ) {
     /** Pass 1 measured the true resolution (analyses from before it are measured again once). */
     val hasResolution: Boolean get() = rate > 0
@@ -56,14 +58,14 @@ data class SongAnalysis(
     fun toLine(key: String): String = listOf(
         key, size, modified, seconds, clipsPerSecond,
         opening?.joinToString(",") ?: "-", inputGain, holdKey, holdDb, effectsKey, effects?.joinToString(",") ?: "-",
-        bitsUsed, cliffHz, fileBits, rate,
+        bitsUsed, cliffHz, fileBits, rate, peakDb,
     ).joinToString("\t")
 
     // FloatArray: compare by contents (data class equality is by reference for arrays).
     override fun equals(other: Any?): Boolean = other is SongAnalysis && size == other.size && modified == other.modified &&
         seconds == other.seconds && clipsPerSecond == other.clipsPerSecond && inputGain == other.inputGain &&
         holdKey == other.holdKey && holdDb == other.holdDb && effectsKey == other.effectsKey &&
-        bitsUsed == other.bitsUsed && cliffHz == other.cliffHz && fileBits == other.fileBits && rate == other.rate &&
+        bitsUsed == other.bitsUsed && cliffHz == other.cliffHz && fileBits == other.fileBits && rate == other.rate && peakDb == other.peakDb &&
         (opening?.contentEquals(other.opening) ?: (other.opening == null)) && (effects?.contentEquals(other.effects) ?: (other.effects == null))
     override fun hashCode(): Int = listOf(size, modified, seconds, clipsPerSecond, inputGain, holdKey, holdDb, effectsKey).hashCode() * 31 +
         (opening?.contentHashCode() ?: 0) * 17 + (effects?.contentHashCode() ?: 0)
@@ -96,7 +98,7 @@ data class SongAnalysis(
         /** A remembered line back ([key] to the analysis); null if it doesn't parse (an older line: measured again). */
         fun fromLine(line: String): Pair<String, SongAnalysis>? {
             val f = line.split('\t')
-            if (f.size != 11 && f.size != 15) return null  // (11: from before the true resolution)
+            if (f.size != 11 && f.size != 16) return null  // (11: from before the true resolution)
             return try {
                 val opening = if (f[5] == "-") null else f[5].split(',').map { it.toFloat() }.toFloatArray()
                 if (opening != null && opening.size != OPENING_SIZE) return null
@@ -105,8 +107,9 @@ data class SongAnalysis(
                 f[0] to SongAnalysis(
                     f[1].toLong(), f[2].toLong(), f[3].toFloat(), f[4].toFloat(), opening, f[6].toFloat(), f[7].toInt(), f[8].toFloat(),
                     f[9].toInt(), effects,
-                    if (f.size == 15) f[11].toInt() else 0, if (f.size == 15) f[12].toFloat() else 0f,
-                    if (f.size == 15) f[13].toInt() else 0, if (f.size == 15) f[14].toInt() else 0,
+                    if (f.size == 16) f[11].toInt() else 0, if (f.size == 16) f[12].toFloat() else 0f,
+                    if (f.size == 16) f[13].toInt() else 0, if (f.size == 16) f[14].toInt() else 0,
+                    if (f.size == 16) f[15].toFloat() else -200f,
                 )
             } catch (e: NumberFormatException) {
                 null
@@ -120,6 +123,7 @@ data class SongAnalysis(
             inputGain = inputGain,
             bitsUsed = m.getOrElse(8) { 0f }.toInt(), cliffHz = m.getOrElse(9) { 0f },
             fileBits = m.getOrElse(10) { 0f }.toInt(), rate = m.getOrElse(11) { 0f }.toInt(),
+            peakDb = m.getOrElse(12) { -200f },
         )
     }
 }
@@ -148,6 +152,23 @@ fun resolutionLabel(a: SongAnalysis?): String? {
         else -> "True $bits-bit / $rate"
     }
 }
+
+/**
+ * DSD played as PCM (no DAC DSD, or the engine on): DSD is mastered ~6 dB below PCM (SACD's 0 dB
+ * is half the modulation), so it gets [DSD_GAIN_DB] when [wanted], less where the song's own peaks
+ * (pass 1, before any gain) would then come within [DSD_PEAK_MARGIN_DB] of full scale: no limiter,
+ * no clipping, the samples just scaled. 0 until the song is analysed, and for anything not DSD.
+ */
+fun dsdGainDb(wanted: Boolean, a: SongAnalysis?): Float {
+    if (!wanted || a == null || !a.hasResolution || a.fileBits != -1) return 0f
+    return minOf(DSD_GAIN_DB, -a.peakDb - DSD_PEAK_MARGIN_DB).coerceAtLeast(0f)
+}
+
+const val DSD_GAIN_DB = 6f
+const val DSD_PEAK_MARGIN_DB = 1f
+
+/** The DSD-to-PCM low-pass choices (Hz): 40 kHz at 176.4 kHz (default), 30 and 24 kHz at 88.2 kHz. */
+val DSD_PCM_CUTOFFS = listOf(40000, 30000, 24000)
 
 /** Below this, a cliff in a lossless file points to a lossy source (encoders low-pass at 11-20 kHz). */
 const val LOSSY_CLIFF_HZ = 20200f
@@ -249,7 +270,7 @@ fun analyseSong(
         val m = measure(20f * log10(gain) + (if (base.enabled) base.preGainDb else 0f)) ?: return null
         val fresh = SongAnalysis.fromMeasure(size, modified, m, gain)
         // (an analysis from before the true resolution keeps its effects and limiter level)
-        a = a?.copy(bitsUsed = fresh.bitsUsed, cliffHz = fresh.cliffHz, fileBits = fresh.fileBits, rate = fresh.rate) ?: fresh
+        a = a?.copy(bitsUsed = fresh.bitsUsed, cliffHz = fresh.cliffHz, fileBits = fresh.fileBits, rate = fresh.rate, peakDb = fresh.peakDb) ?: fresh
         learned = true
     }
     if (!base.processes) return a.takeIf { learned }  // (the true resolution is shown with the engine off too)

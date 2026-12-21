@@ -59,6 +59,8 @@ struct SongSeed {
     // settings' autoProfile is on).
     bool hasProfile = false;
     float expansionPercent = 0, impactPercent = 0, presencePercent = 0, airPercent = 0;
+    // DSD as PCM: the gain to PCM's level, as far as the song's peaks allow (0 = none).
+    float dsdGainDb = 0;
 };
 
 class DspStage {

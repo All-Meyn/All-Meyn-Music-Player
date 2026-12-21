@@ -400,11 +400,11 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analy
     if (!m.ok) return nullptr;
     // The file's own bits: 16 / 24 / 32, 0 for a lossy or float codec, -1 for DSD.
     const int fileBits = i.codec.find("DSD") != std::string::npos ? -1 : (i.bitsPerSample == 16 || i.bitsPerSample == 24 || i.bitsPerSample == 32 ? i.bitsPerSample : 0);
-    const jfloat v[12] = {(float) m.seconds, m.clipsPerSecond, m.hasOpening ? 1.0f : 0.0f, m.opening.psrDb,
+    const jfloat v[13] = {(float) m.seconds, m.clipsPerSecond, m.hasOpening ? 1.0f : 0.0f, m.opening.psrDb,
                           m.opening.meanDb, m.opening.varDb, m.opening.micro, m.opening.macro,
-                          (float) m.bitsUsed, m.cliffHz, (float) fileBits, (float) i.sampleRate};
-    jfloatArray out = env->NewFloatArray(12);
-    if (out) env->SetFloatArrayRegion(out, 0, 12, v);
+                          (float) m.bitsUsed, m.cliffHz, (float) fileBits, (float) i.sampleRate, m.peakDb};
+    jfloatArray out = env->NewFloatArray(13);
+    if (out) env->SetFloatArrayRegion(out, 0, 13, v);
     return out;
 }
 
@@ -434,7 +434,8 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analysisClos
  * [profile]: [expansion%, impact%, presence%, air%] for auto settings per song, or null.
  */
 JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetSongSeed(JNIEnv* env, jclass, jstring path, jfloatArray opening,
-                                                                                    jfloat holdDb, jboolean clipped, jfloat inputGain, jfloatArray profile) {
+                                                                                    jfloat holdDb, jboolean clipped, jfloat inputGain, jfloatArray profile,
+                                                                                    jfloat dsdGainDb) {
     allmeyn::SongSeed seed;
     seed.hasOpening = openingFrom(env, opening, seed.opening);
     if (profile && env->GetArrayLength(profile) >= 4) {
@@ -448,8 +449,12 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetSon
     }
     seed.holdDb = holdDb;
     seed.clipped = clipped == JNI_TRUE;
+    seed.dsdGainDb = dsdGainDb;
     player().setSongSeed(fromJava(env, path), seed, inputGain);
 }
+
+/** DSD as PCM: the low-pass for files opened from now on (40000, 30000 or 24000 Hz). */
+JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_setDsdPcmCutoff(JNIEnv*, jclass, jint hz) { allmeyn::setDsdPcmCutoff(hz); }
 
 JNIEXPORT jint JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_startMediaKeys(JNIEnv*, jclass) { return allmeyn::startMediaKeys(); }
 JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_stopMediaKeys(JNIEnv*, jclass) { allmeyn::stopMediaKeys(); }

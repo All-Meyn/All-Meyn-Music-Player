@@ -264,11 +264,11 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisMeas
             default: fileBits = 0; break;
         }
     }
-    const jfloat v[12] = {(float) m.seconds, m.clipsPerSecond, m.hasOpening ? 1.0f : 0.0f, m.opening.psrDb,
+    const jfloat v[13] = {(float) m.seconds, m.clipsPerSecond, m.hasOpening ? 1.0f : 0.0f, m.opening.psrDb,
                           m.opening.meanDb, m.opening.varDb, m.opening.micro, m.opening.macro,
-                          (float) m.bitsUsed, m.cliffHz, (float) fileBits, (float) a->d->info.sample_rate};
-    jfloatArray out = env->NewFloatArray(12);
-    if (out) env->SetFloatArrayRegion(out, 0, 12, v);
+                          (float) m.bitsUsed, m.cliffHz, (float) fileBits, (float) a->d->info.sample_rate, m.peakDb};
+    jfloatArray out = env->NewFloatArray(13);
+    if (out) env->SetFloatArrayRegion(out, 0, 13, v);
     return out;
 }
 

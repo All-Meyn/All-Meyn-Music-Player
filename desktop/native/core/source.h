@@ -25,6 +25,7 @@ struct SourceInfo {
     bool nativeDsd = false;
     int dsdRate = 0;          // DSD bit rate (2822400 for DSD64) when nativeDsd
     float replayGainDb = NAN; // ReplayGain the player applies to this song (NAN = none)
+    float dsdGainDb = 0;      // DSD as PCM: the gain to PCM's level the player adds (0..6, per song)
 };
 
 /** How a DSF/DFF reaches the output. */
@@ -41,6 +42,7 @@ public:
 
     void setPath(const std::string& p) { info_.path = p; }
     void setReplayGainDb(float db) { info_.replayGainDb = db; }
+    void setDsdGainDb(float db) { info_.dsdGainDb = db; }
 
 protected:
     SourceInfo info_;
@@ -51,6 +53,9 @@ std::unique_ptr<Source> openSource(const std::string& utf8Path, std::string& err
 
 /** DSF/DFF (by its first bytes). */
 bool isDsdFile(const std::string& utf8Path);
+
+/** DSD as PCM: the low-pass's -6 dB point for files opened from now on (40000, 30000 or 24000). Any thread. */
+void setDsdPcmCutoff(int hz);
 
 /** Most channels the engine plays (more is refused rather than silently downmixed). */
 constexpr int kMaxChannels = 8;

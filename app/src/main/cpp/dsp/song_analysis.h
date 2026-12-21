@@ -38,6 +38,7 @@ struct SongMeasure {
     // True resolution (the Now playing "Quality" line):
     int bitsUsed = 0;                 // 16 / 24 (from the samples: 16 = the low 8 of 24 bits never used), 32 = finer
     float cliffHz = 0;                // where the treble stops dead (brickwall: upsampled or lossy source), 0 = none
+    float peakDb = -200;              // the song's highest sample (dBFS, before [gainDb]; DSD as PCM can go over 0)
 };
 
 /**
