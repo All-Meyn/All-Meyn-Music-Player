@@ -1,5 +1,6 @@
 package com.allmeyn.desktop.library
 
+import com.allmeyn.player.dsp.MeasuredGain
 import com.allmeyn.desktop.engine.SongScan
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,9 +48,15 @@ class DesktopLibrary(private val dataDir: File = defaultDataDir()) {
 
     /** Shows the cached library at once, then rescans for changes. */
     suspend fun start() {
-        view = LibraryView(withContext(Dispatchers.IO) { LibraryCache.read(cacheFile) })
+        view = measured(LibraryView(withContext(Dispatchers.IO) { LibraryCache.read(cacheFile) }))
         loaded = true
         rescan()
+    }
+
+    /** Album gain for files without ReplayGain tags needs each song's album (analyses are by path, per CUE track). */
+    private fun measured(v: LibraryView): LibraryView {
+        MeasuredGain.setLibrary(v.albums.map { a -> a.tracks.map { it.uri } })
+        return v
     }
 
     suspend fun rescan() {
@@ -67,7 +74,7 @@ class DesktopLibrary(private val dataDir: File = defaultDataDir()) {
                 scanner.scan(roots, previous) { done, total -> if (done % 25 == 0 || done == total) scanProgress = done to total }
                     .also { LibraryCache.write(cacheFile, it) }
             }
-            view = LibraryView(tracks)
+            view = measured(LibraryView(tracks))
             SongScan.analyseLibrary(tracks.map { it.uri })  // auto settings per song: in the background
         } finally {
             scanProgress = null

@@ -280,8 +280,8 @@ class DspParamsTest {
     @Test fun analyseSongPasses() {
         val base = DspParams(enabled = true, limiterOn = true)
         val calls = mutableListOf<String>()
-        val measure = { _: Float -> calls += "measure"; floatArrayOf(200f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f, -1f) }
-        val play = { v: FloatArray, _: IntArray, _: FloatArray?, from: Float, seconds: Float ->
+        val measure = { _: Float -> calls += "measure"; floatArrayOf(200f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f, -1f, -12f) }
+        val play = { v: FloatArray, _: IntArray, _: Float, _: FloatArray?, from: Float, seconds: Float ->
             calls += "play ${v[1].toInt()} from ${from.toInt()} for ${seconds.toInt()}"
             floatArrayOf(-0.3f * (v[1] / 50f), 1.6f, 0f, 0f, -0.2f, 1f, 1f)  // limiter level; cymbals +1.6
         }
@@ -304,13 +304,59 @@ class DspParamsTest {
         assertTrue(analyseSong(next, 10, 21, 1f, base, false, measure, play) != null)  // the file changed
         // A short song: the whole of it. Auto off: no effects.
         calls.clear()
-        analyseSong(null, 10, 20, 1f, base, false, { _: Float -> floatArrayOf(45f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f, -1f) }, play)
+        analyseSong(null, 10, 20, 1f, base, false, { _: Float -> floatArrayOf(45f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f, -1f, -12f) }, play)
         assertEquals(listOf("play 50 from 0 for 0"), calls)
         calls.clear()
         val manual = analyseSong(null, 10, 20, 1f, base.copy(autoPerSong = false), false, measure, play)!!
         assertEquals(listOf("measure"), calls)
         assertEquals(null, manual.effects)
         assertEquals(null, analyseSong(null, 10, 20, 1f, base, false, { null }, play))  // cancelled
+    }
+
+    // ReplayGain from the measured loudness (files without tags): -18 LUFS reference, album = power mean.
+    @Test fun measuredGain() {
+        fun an(lufs: Float, seconds: Float = 200f) = SongAnalysis(1, 1, seconds, 0f, null, 1f, rate = 44100, loudnessLufs = lufs)
+        assertEquals(-6f, MeasuredGain.trackDb(an(-12f))!!, 0.001f)
+        assertEquals(null, MeasuredGain.trackDb(an(SongAnalysis.NOT_MEASURED)))   // not measured yet
+        assertEquals(null, MeasuredGain.trackDb(an(-200f)))                       // silent
+        // Two equally long songs at -10 and -20 LUFS: 10*log10((10^-1 + 10^-2) / 2) = -12.6 LUFS.
+        assertEquals(-18f + 12.596f, MeasuredGain.albumDb(listOf(an(-10f), an(-20f)))!!, 0.01f)
+        assertEquals(null, MeasuredGain.albumDb(listOf(an(-10f), null)))          // until the whole album is measured
+        MeasuredGain.setLibrary(listOf(listOf("a", "b"), listOf("c")))
+        val others = mapOf("b" to an(-20f))
+        assertEquals(-18f + 12.596f, MeasuredGain.db("a", an(-10f), album = true) { others[it] }!!, 0.01f)
+        assertEquals(-8f, MeasuredGain.db("a", an(-10f), album = false) { others[it] }!!, 0.001f)
+        assertEquals(-8f, MeasuredGain.db("a", an(-10f), album = true) { null }!!, 0.001f)  // b not analysed: track gain
+        assertEquals(0.5012f, MeasuredGain.linear(-6f), 0.001f)
+        assertEquals(1f, MeasuredGain.linear(+3f), 0.001f)  // never boosts
+        MeasuredGain.setLibrary(emptyList())
+        // Saved and read back; a line from before the loudness reads as not measured.
+        val a = an(-9.2f)
+        assertEquals(a, SongAnalysis.fromLine(a.toLine("k"))!!.second)
+        val old = a.toLine("k").split('\t').take(16).joinToString("\t")
+        assertFalse(SongAnalysis.fromLine(old)!!.second.hasLoudness)
+    }
+
+    // A song without tags: pass 1 learns its loudness, then measures again at the gain it will play with.
+    @Test fun analyseSongWithMeasuredGain() {
+        val base = DspParams(enabled = true, limiterOn = true, autoPerSong = false, preGainDb = 0f)
+        val gains = mutableListOf<Float>()
+        val measure = { db: Float -> gains += db; floatArrayOf(200f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f, -1f, -12f) }
+        val play = { _: FloatArray, _: IntArray, g: Float, _: FloatArray?, _: Float, _: Float -> floatArrayOf(-0.5f + 0f * g) }
+        val measured = { x: SongAnalysis -> MeasuredGain.linear(MeasuredGain.trackDb(x)) }
+        val a = analyseSong(null, 10, 20, 1f, base, true, measure, play, measured)!!
+        assertEquals(listOf(0f, -6f), gains.map { Math.round(it).toFloat() })  // at 0 dB, then at -6 dB
+        assertEquals(0.501f, a.inputGain, 0.001f)
+        // Next time it starts at the measured gain: nothing to measure again.
+        gains.clear()
+        assertEquals(null, analyseSong(a, 10, 20, 1f, base, true, measure, play, measured))
+        assertEquals(emptyList<Float>(), gains)
+        // An analysis from before the loudness: pass 1 once more, keeping what still holds.
+        gains.clear()
+        val old = a.copy(loudnessLufs = SongAnalysis.NOT_MEASURED, inputGain = 1f)
+        val again = analyseSong(old, 10, 20, 1f, base, false, measure, play, measured)!!
+        assertTrue(again.hasLoudness)
+        assertEquals(0.501f, again.inputGain, 0.001f)
     }
 
     // The Now playing "Quality" line, from pass 1's true resolution.

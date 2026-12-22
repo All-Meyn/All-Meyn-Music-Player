@@ -105,6 +105,7 @@ object NativeEngine {
      */
     @JvmStatic external fun playerSetSongSeed(
         path: String, opening: FloatArray?, holdDb: Float, clipped: Boolean, inputGain: Float, profile: FloatArray?, dsdGainDb: Float,
+        measuredGainDb: Float,
     )
 
     /** The library's pre-emphasised songs (paths; CUE tracks by their own uri): de-emphasised whatever the settings. */
@@ -116,11 +117,11 @@ object NativeEngine {
     // ---- song analysis (as on Android: cpp/dsp/song_analysis.h), on a background thread ----
     /** Opens a song for analysis; 0 if unreadable or not 1-2 channels. */
     @JvmStatic external fun analysisOpen(path: String): Long
-    /** The linear ReplayGain the player applies to this song now. */
+    /** The linear ReplayGain the player applies to this song from its tags now; NaN if it's on but the file has none. */
     @JvmStatic external fun analysisGain(handle: Long): Float
     /** Makes a running [analysisMeasure] / [analysisHold] on another thread give up. */
     @JvmStatic external fun analysisCancel(handle: Long)
-    /** Pass 1: [seconds, clipsPerSecond, hasOpening, psrDb, meanDb, varDb, micro, macro], or null. */
+    /** Pass 1: [seconds, clipsPerSecond, hasOpening, psrDb, meanDb, varDb, micro, macro, bitsUsed, cliffHz, fileBits, rate, peakDb, loudnessLufs], or null. */
     @JvmStatic external fun analysisMeasure(handle: Long, gainDb: Float): FloatArray?
     /**
      * Pass 2, played through the chain from [fromSeconds] for [seconds] (0: the whole song):

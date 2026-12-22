@@ -3,6 +3,7 @@ package com.allmeyn.player.dsp
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -21,6 +22,8 @@ import kotlin.math.roundToInt
  * - true resolution (pass 1; the Now playing "Quality" line, [resolutionLabel]): [bitsUsed] (16 / 24
  *   from the samples, 32 = finer), [cliffHz] (where the treble stops dead, 0 = nowhere), [fileBits]
  *   (16 / 24 / 32, 0 = lossy codec, -1 = DSD) and [rate]; [rate] 0 = not measured yet.
+ * - [loudnessLufs]: integrated loudness (BS.1770, gated, of the file itself): ReplayGain for files
+ *   without tags ([MeasuredGain]); [NOT_MEASURED] in analyses from before it (pass 1 runs again once).
  * [size] / [modified] tell when the file changed. Pure: shared with the Windows app, unit-tested.
  */
 data class SongAnalysis(
@@ -41,7 +44,11 @@ data class SongAnalysis(
     val rate: Int = 0,
     /** The song's highest sample, dBFS (DSD as PCM can go over 0); for the DSD gain's clip guard. */
     val peakDb: Float = -200f,
+    val loudnessLufs: Float = NOT_MEASURED,
 ) {
+    /** Pass 1 measured the loudness (-200 = silent). */
+    val hasLoudness: Boolean get() = loudnessLufs != NOT_MEASURED
+
     /** Pass 1 measured the true resolution (analyses from before it are measured again once). */
     val hasResolution: Boolean get() = rate > 0
 
@@ -58,14 +65,14 @@ data class SongAnalysis(
     fun toLine(key: String): String = listOf(
         key, size, modified, seconds, clipsPerSecond,
         opening?.joinToString(",") ?: "-", inputGain, holdKey, holdDb, effectsKey, effects?.joinToString(",") ?: "-",
-        bitsUsed, cliffHz, fileBits, rate, peakDb,
+        bitsUsed, cliffHz, fileBits, rate, peakDb, loudnessLufs,
     ).joinToString("\t")
 
     // FloatArray: compare by contents (data class equality is by reference for arrays).
     override fun equals(other: Any?): Boolean = other is SongAnalysis && size == other.size && modified == other.modified &&
         seconds == other.seconds && clipsPerSecond == other.clipsPerSecond && inputGain == other.inputGain &&
         holdKey == other.holdKey && holdDb == other.holdDb && effectsKey == other.effectsKey &&
-        bitsUsed == other.bitsUsed && cliffHz == other.cliffHz && fileBits == other.fileBits && rate == other.rate && peakDb == other.peakDb &&
+        bitsUsed == other.bitsUsed && cliffHz == other.cliffHz && fileBits == other.fileBits && rate == other.rate && peakDb == other.peakDb && loudnessLufs == other.loudnessLufs &&
         (opening?.contentEquals(other.opening) ?: (other.opening == null)) && (effects?.contentEquals(other.effects) ?: (other.effects == null))
     override fun hashCode(): Int = listOf(size, modified, seconds, clipsPerSecond, inputGain, holdKey, holdDb, effectsKey).hashCode() * 31 +
         (opening?.contentHashCode() ?: 0) * 17 + (effects?.contentHashCode() ?: 0)
@@ -73,6 +80,8 @@ data class SongAnalysis(
     companion object {
         /** Clipped peaks per second (per channel) from which De-clipper Auto rebuilds a song (native kAutoDeclipPerSecond). */
         const val AUTO_DECLIP_PER_SECOND = 1.0f
+        /** [loudnessLufs] of an analysis from before it was measured. */
+        const val NOT_MEASURED = 99f
         /** Opening values: psrDb, meanDb, varDb, micro, macro. */
         const val OPENING_SIZE = 5
         /**
@@ -98,7 +107,7 @@ data class SongAnalysis(
         /** A remembered line back ([key] to the analysis); null if it doesn't parse (an older line: measured again). */
         fun fromLine(line: String): Pair<String, SongAnalysis>? {
             val f = line.split('\t')
-            if (f.size != 11 && f.size != 16) return null  // (11: from before the true resolution)
+            if (f.size != 11 && f.size != 16 && f.size != 17) return null  // (11: before the true resolution; 16: before loudness)
             return try {
                 val opening = if (f[5] == "-") null else f[5].split(',').map { it.toFloat() }.toFloatArray()
                 if (opening != null && opening.size != OPENING_SIZE) return null
@@ -107,9 +116,10 @@ data class SongAnalysis(
                 f[0] to SongAnalysis(
                     f[1].toLong(), f[2].toLong(), f[3].toFloat(), f[4].toFloat(), opening, f[6].toFloat(), f[7].toInt(), f[8].toFloat(),
                     f[9].toInt(), effects,
-                    if (f.size == 16) f[11].toInt() else 0, if (f.size == 16) f[12].toFloat() else 0f,
-                    if (f.size == 16) f[13].toInt() else 0, if (f.size == 16) f[14].toInt() else 0,
-                    if (f.size == 16) f[15].toFloat() else -200f,
+                    if (f.size >= 16) f[11].toInt() else 0, if (f.size >= 16) f[12].toFloat() else 0f,
+                    if (f.size >= 16) f[13].toInt() else 0, if (f.size >= 16) f[14].toInt() else 0,
+                    if (f.size >= 16) f[15].toFloat() else -200f,
+                    if (f.size == 17) f[16].toFloat() else NOT_MEASURED,
                 )
             } catch (e: NumberFormatException) {
                 null
@@ -124,6 +134,7 @@ data class SongAnalysis(
             bitsUsed = m.getOrElse(8) { 0f }.toInt(), cliffHz = m.getOrElse(9) { 0f },
             fileBits = m.getOrElse(10) { 0f }.toInt(), rate = m.getOrElse(11) { 0f }.toInt(),
             peakDb = m.getOrElse(12) { -200f },
+            loudnessLufs = m.getOrElse(13) { NOT_MEASURED },
         )
     }
 }
@@ -261,16 +272,31 @@ fun analyseSong(
     params: DspParams,
     wantHold: Boolean,
     measure: (gainDb: Float) -> FloatArray?,
-    play: (values: FloatArray, order: IntArray, opening: FloatArray?, fromSeconds: Float, seconds: Float) -> FloatArray?,
+    play: (values: FloatArray, order: IntArray, gain: Float, opening: FloatArray?, fromSeconds: Float, seconds: Float) -> FloatArray?,
+    measuredGain: ((SongAnalysis) -> Float?)? = null,
 ): SongAnalysis? {
     val base = params.unheld
-    var a = old?.takeIf { it.size == size && it.modified == modified && it.inputGain == gain }
+    val sameFile = old?.takeIf { it.size == size && it.modified == modified }
+    // A file without ReplayGain tags gets the gain from its measured loudness ([measuredGain]): from
+    // an earlier analysis if there is one, else from pass 1 below.
+    var g = sameFile?.takeIf { it.hasLoudness }?.let { measuredGain?.invoke(it) } ?: gain
+    var a = sameFile?.takeIf { it.inputGain == g }
     var learned = false
-    if (a == null || !a.hasResolution) {
-        val m = measure(20f * log10(gain) + (if (base.enabled) base.preGainDb else 0f)) ?: return null
-        val fresh = SongAnalysis.fromMeasure(size, modified, m, gain)
-        // (an analysis from before the true resolution keeps its effects and limiter level)
-        a = a?.copy(bitsUsed = fresh.bitsUsed, cliffHz = fresh.cliffHz, fileBits = fresh.fileBits, rate = fresh.rate, peakDb = fresh.peakDb) ?: fresh
+    if (a == null || !a.hasResolution || !a.hasLoudness) {
+        val preGainDb = if (base.enabled) base.preGainDb else 0f
+        var fresh = SongAnalysis.fromMeasure(size, modified, measure(20f * log10(g) + preGainDb) ?: return null, g)
+        val measured = measuredGain?.invoke(fresh)
+        if (measured != null && measured != g) {
+            // Its loudness is known only now: measured again at the gain it will play with.
+            g = measured
+            fresh = SongAnalysis.fromMeasure(size, modified, measure(20f * log10(g) + preGainDb) ?: return null, g)
+            a = sameFile?.takeIf { it.inputGain == g }
+        }
+        // (an analysis from before the true resolution / loudness keeps its effects and limiter level)
+        a = a?.copy(
+            bitsUsed = fresh.bitsUsed, cliffHz = fresh.cliffHz, fileBits = fresh.fileBits, rate = fresh.rate, peakDb = fresh.peakDb,
+            loudnessLufs = fresh.loudnessLufs,
+        ) ?: fresh
         learned = true
     }
     if (!base.processes) return a.takeIf { learned }  // (the true resolution is shown with the engine off too)
@@ -279,7 +305,7 @@ fun analyseSong(
         val section = a.seconds >= 60f
         // Started fresh (as tuned): the section's own dynamics, not the song's intro.
         val r = play(
-            ref.toNativeValues(a.clipped), ref.toNativeOrder(), null,
+            ref.toNativeValues(a.clipped), ref.toNativeOrder(), g, null,
             if (section) a.seconds * SongAnalysis.SECTION_FROM else 0f, if (section) SongAnalysis.SECTION_SECONDS else 0f,
         ) ?: return if (learned) a else null
         a = a.copy(effectsKey = SongAnalysis.EFFECTS_VERSION, effects = r.copyOfRange(1, 1 + SongAnalysis.EFFECTS_SIZE))
@@ -289,13 +315,73 @@ fun analyseSong(
         val played = if (base.autoPerSong) AutoProfile.apply(base, a) else base
         val values = played.toNativeValues(a.clipped)
         val order = played.toNativeOrder()
-        if (a.holdFor(values, order, gain) == null) {
-            val hold = play(values, order, a.opening, 0f, 0f)?.get(0)
+        if (a.holdFor(values, order, g) == null) {
+            val hold = play(values, order, g, a.opening, 0f, 0f)?.get(0)
             if (hold != null && hold <= 0f) {
-                a = a.copy(holdKey = SongAnalysis.holdKey(values, order, gain), holdDb = hold)
+                a = a.copy(holdKey = SongAnalysis.holdKey(values, order, g), holdDb = hold)
                 learned = true
             }
         }
     }
     return if (learned) a else null
+}
+
+/**
+ * ReplayGain for files without ReplayGain tags, from the analysis' integrated loudness (ReplayGain
+ * 2.0's reference, -18 LUFS). Tags always win: a file with any ReplayGain tag uses its tags only.
+ * As with tags, the players only ever lower the volume. Shared with the Windows app.
+ */
+object MeasuredGain {
+    const val REFERENCE_LUFS = -18f
+    /** Quieter than this (near silence, a test tone's tail): no gain from it. */
+    private const val MIN_LUFS = -70f
+
+    /** Each song's album (its songs' files, in order; a CUE image is one file), by file. Set from the library. */
+    @Volatile var albums: Map<String, List<String>> = emptyMap()
+        private set
+
+    fun setLibrary(albumFiles: List<List<String>>) {
+        val m = HashMap<String, List<String>>()
+        for (files in albumFiles) {
+            val distinct = files.distinct()
+            for (f in distinct) m[f] = distinct
+        }
+        albums = m
+    }
+
+    /** The track gain in dB, or null if not measured (or silent). */
+    fun trackDb(a: SongAnalysis?): Float? =
+        a?.takeIf { it.hasLoudness && it.loudnessLufs > MIN_LUFS }?.let { REFERENCE_LUFS - it.loudnessLufs }
+
+    /**
+     * The album gain in dB: the album's loudness as the length-weighted power mean of its songs'
+     * (close to measuring the album as one: they differ only in how the gates fall). Null until
+     * every song of the album is measured, so it doesn't drift while the album is analysed.
+     */
+    fun albumDb(songs: List<SongAnalysis?>): Float? {
+        if (songs.isEmpty() || songs.any { it == null || !it.hasLoudness }) return null
+        var energy = 0.0
+        var seconds = 0.0
+        for (s in songs) {
+            if (s!!.loudnessLufs <= MIN_LUFS || s.seconds <= 0f) continue
+            energy += s.seconds * 10.0.pow(s.loudnessLufs / 10.0)
+            seconds += s.seconds
+        }
+        if (seconds <= 0.0) return null
+        return REFERENCE_LUFS - (10.0 * log10(energy / seconds)).toFloat()
+    }
+
+    /**
+     * The gain in dB for [file] ([analysis] is its own; [analysisOf] the others'): album gain in album
+     * mode (track gain until the whole album is measured), track gain otherwise. Null = none.
+     */
+    fun db(file: String, analysis: SongAnalysis?, album: Boolean, analysisOf: (String) -> SongAnalysis?): Float? {
+        val track = trackDb(analysis) ?: return null
+        if (!album) return track
+        val songs = albums[file] ?: return track
+        return albumDb(songs.map { if (it == file) analysis else analysisOf(it) }) ?: track
+    }
+
+    /** Linear: 10^(dB/20), at most 1 (never boosts); 1 for none. */
+    fun linear(db: Float?): Float = if (db == null) 1f else 10.0.pow(db / 20.0).toFloat().coerceIn(0f, 1f)
 }

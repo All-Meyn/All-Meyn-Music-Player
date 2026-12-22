@@ -9,6 +9,7 @@ import androidx.media3.common.util.UnstableApi
 import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.dsp.NativeDsp
 import com.allmeyn.player.dsp.SongAnalysis
+import com.allmeyn.player.dsp.MeasuredGain
 import com.allmeyn.player.dsp.analyseSong
 import com.allmeyn.player.library.TagReader
 import java.io.File
@@ -142,11 +143,16 @@ class SongScanner(private val context: Context) {
             synchronized(lock) { handle = h; running = uri }
             try {
                 if (!stillWanted()) return false
-                val gain = replayGain(h, pfd, uri, dsd)
+                val tags = replayGainTags(h, pfd, uri, dsd)
+                val mode = ReplayGain.liveMode
                 val a = analyseSong(
-                    SongAnalyses.get(uri), st.st_size, st.st_mtime, gain, params, wantHold,
+                    SongAnalyses.get(uri), st.st_size, st.st_mtime, ReplayGain.volumeFor(ReplayGain.pick(tags, mode)), params, wantHold,
                     measure = { NativeDsp.analysisMeasure(h, it) },
-                    play = { values, order, opening, from, seconds -> NativeDsp.analysisPlay(h, values, order, gain, opening, from, seconds) },
+                    play = { values, order, gain, opening, from, seconds -> NativeDsp.analysisPlay(h, values, order, gain, opening, from, seconds) },
+                    // No tags: the gain from its measured loudness, as the players apply it.
+                    measuredGain = if (mode == ReplayGain.Mode.OFF || !tags.isEmpty) null else { an ->
+                        MeasuredGain.linear(MeasuredGain.db(uri, an, mode == ReplayGain.Mode.ALBUM, SongAnalyses::get))
+                    },
                 ) ?: return false
                 SongAnalyses.put(uri, a)
                 return true
@@ -160,15 +166,15 @@ class SongScanner(private val context: Context) {
         }
     }
 
-    /** The linear ReplayGain the players apply to this song (CaptureAudioSink / DecodingDataSource). */
-    private fun replayGain(h: Long, pfd: android.os.ParcelFileDescriptor, uri: String, dsd: Boolean): Float {
+    /** The song's ReplayGain tags, as the players read them (CaptureAudioSink / DecodingDataSource). */
+    private fun replayGainTags(h: Long, pfd: android.os.ParcelFileDescriptor, uri: String, dsd: Boolean): ReplayGain.Gains {
         val ext = uri.substringAfterLast('.', "").lowercase()
         val tags = if (dsd || ext == "ape" || ext == "wv") {
             TagReader.extraTags(pfd, ext)
         } else {
             TAG_KEYS.mapNotNull { k -> NativeDsp.analysisTag(h, k)?.let { k to it } }.toMap()
         }
-        return ReplayGain.volumeFor(ReplayGain.pick(ReplayGain.fromTags(tags), ReplayGain.liveMode))
+        return ReplayGain.fromTags(tags)
     }
 
     private companion object {

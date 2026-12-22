@@ -94,7 +94,16 @@ void Player::prepareGain(Source& s) const {
     if (s.info().dop || s.info().nativeDsd) return;
     const auto mode = (ReplayGainMode) rgMode_.load();
     // (a CUE track: the CD image's tags)
-    if (mode != ReplayGainMode::Off) s.setReplayGainDb(pickGainDb(readReplayGains(s.info().path.substr(0, s.info().path.find("|cue|"))), mode));
+    if (mode != ReplayGainMode::Off) {
+        const auto tags = readReplayGains(s.info().path.substr(0, s.info().path.find("|cue|")));
+        float db = pickGainDb(tags, mode);
+        if (std::isnan(tags.trackDb) && std::isnan(tags.albumDb)) {  // no tags: from the measured loudness (the app's analysis)
+            std::lock_guard<std::mutex> g(seedLock_);
+            const auto it = seeds_.find(s.info().path);
+            if (it != seeds_.end()) db = it->second.first.measuredGainDb;
+        }
+        s.setReplayGainDb(db);
+    }
     if (isDsdFile(s.info().path)) {  // DSD as PCM: up to +6 dB, from its analysis (0 until analysed)
         std::lock_guard<std::mutex> g(seedLock_);
         const auto it = seeds_.find(s.info().path);
