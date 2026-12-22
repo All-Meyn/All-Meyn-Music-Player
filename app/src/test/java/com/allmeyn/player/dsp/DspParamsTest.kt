@@ -405,7 +405,7 @@ class DspParamsTest {
         val base = DspParams(enabled = true, limiterOn = true, autoPerSong = false, preGainDb = 0f)
         val gains = mutableListOf<Float>()
         val measure = { db: Float -> gains += db; floatArrayOf(200f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f, -1f, -12f) }
-        val play = { _: FloatArray, _: IntArray, g: Float, _: FloatArray?, _: Float, _: Float -> floatArrayOf(-0.5f + 0f * g) }
+        val play = { _: FloatArray, _: IntArray, g: Float, _: FloatArray?, _: Float, _: Float, _: Boolean -> floatArrayOf(-0.5f + 0f * g) }
         val measured = { x: SongAnalysis -> MeasuredGain.linear(MeasuredGain.trackDb(x)) }
         val a = analyseSong(null, 10, 20, 1f, base, true, measure, play, measured)!!
         assertEquals(listOf(0f, -6f), gains.map { Math.round(it).toFloat() })  // at 0 dB, then at -6 dB
