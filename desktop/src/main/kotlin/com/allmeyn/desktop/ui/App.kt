@@ -77,7 +77,7 @@ private val SECTIONS = listOf(
 
 /** The whole window: sidebar (search, sections), the current screen, and the player bar. */
 @Composable
-fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> String?, shortcuts: ShortcutTarget) {
+fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> String?, shortcuts: ShortcutTarget, onMiniPlayer: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var output by remember { mutableStateOf(OutputSettings.load().also { it.apply() }) }
     var replayGain by remember { mutableStateOf(ReplayGainMode.load().also { it.apply(output) }) }
@@ -332,6 +332,7 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
             onToggleRestoration = { setDsp(dsp.copy(enabled = !dsp.enabled)) },
             onOpenRestoration = { if (query.isNotBlank() || stack.last() != Route.Dsp) go(Route.Dsp) },
             onOpenQueue = { go(Route.Queue) },
+            onMiniPlayer = onMiniPlayer,
             // The song in the bar opens it in full; again = back to where you were.
             onOpenNowPlaying = {
                 if (query.isBlank() && stack.last() == Route.NowPlaying) back()
@@ -360,6 +361,7 @@ fun PlayerBar(
     onOpenRestoration: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenNowPlaying: () -> Unit,
+    onMiniPlayer: () -> Unit = {},
 ) {
     val track = player.current
     // A floating glass bar, as the Android mini player; its own controls are plain Material (they
@@ -429,6 +431,8 @@ fun PlayerBar(
             // Click: Restoration Engine on/off; hold 1 s: its settings.
             RestorationEngineButton(RestorationMark.vector, restorationOn, onToggle = onToggleRestoration, onOpen = onOpenRestoration)
             IconButton(onClick = onOpenQueue) { ControlGlyph(ControlIcon.QUEUE, MaterialTheme.colorScheme.onSurfaceVariant, 18.dp) }
+            // The mini player: a small window on top of the others instead of this one.
+            IconButton(onClick = onMiniPlayer) { ControlGlyph(ControlIcon.MINI, MaterialTheme.colorScheme.onSurfaceVariant, 18.dp) }
         }
     }
     }

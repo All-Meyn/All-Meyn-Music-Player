@@ -31,6 +31,7 @@ import com.allmeyn.player.dsp.AirSource
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.usb.UsbAudioDriver
+import com.allmeyn.player.widget.NowPlayingWidget
 
 /**
  * Owns the player so music keeps playing in the background with a media notification, and
@@ -166,6 +167,18 @@ class PlaybackService : MediaLibraryService() {
             ) = AirSource.set(format)
         })
 
+        // The home-screen widget follows the song and play state.
+        player.addListener(object : Player.Listener {
+            override fun onEvents(p: Player, events: Player.Events) {
+                if (events.containsAny(
+                        Player.EVENT_MEDIA_METADATA_CHANGED, Player.EVENT_IS_PLAYING_CHANGED,
+                        Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED,
+                    )
+                ) showOnWidget(p)
+            }
+        })
+        showOnWidget(player)
+
         // DSD only plays as DSD through the driver: turn it on when a DSD song starts.
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -270,6 +283,18 @@ class PlaybackService : MediaLibraryService() {
         player.prepare()
     }
 
+    private fun showOnWidget(p: Player, active: Boolean = p.mediaItemCount > 0) {
+        val m = p.mediaMetadata
+        NowPlayingWidget.show(
+            this,
+            NowPlayingWidget.State(
+                title = m.title?.toString().orEmpty(), artist = (m.artist ?: m.albumArtist)?.toString().orEmpty(),
+                art = m.artworkUri?.takeIf { it.scheme == "file" }?.path.orEmpty(),
+                playing = active && p.isPlaying, active = active,
+            ),
+        )
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -300,6 +325,8 @@ class PlaybackService : MediaLibraryService() {
         val driver = (application as AllMeynApp).usbDriver
         driverListener?.let { driver.removeListener(it) }
         dacVolumePlayer?.detachFromDriver()
+        // The player is going: the widget keeps the song, and its play button opens the app.
+        session?.player?.let { showOnWidget(it, active = false) }
         session?.run {
             player.release()
             release()

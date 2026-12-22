@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** The player's control icons, drawn directly (no icon font or library needed). */
-enum class ControlIcon { PLAY, PAUSE, PREVIOUS, NEXT, QUEUE, SHUFFLE, REPEAT, REPEAT_ONE, DRAG }
+enum class ControlIcon { PLAY, PAUSE, PREVIOUS, NEXT, QUEUE, SHUFFLE, REPEAT, REPEAT_ONE, DRAG, MINI, EXPAND }
 
 @Composable
 fun ControlGlyph(icon: ControlIcon, color: Color, size: Dp = 18.dp) {
@@ -47,6 +47,25 @@ fun ControlGlyph(icon: ControlIcon, color: Color, size: Dp = 18.dp) {
                 }
                 // a small "play" mark beside the shorter last line
                 drawPath(Path().apply { moveTo(w * 0.7f, h * 0.62f); lineTo(w, h * 0.8f); lineTo(w * 0.7f, h * 0.98f); close() }, color)
+            }
+            ControlIcon.MINI -> {
+                // a window with a small window in its corner (the mini player)
+                val stroke = w * 0.1f
+                drawRoundRect(color, Offset(stroke / 2, h * 0.12f), Size(w - stroke, h * 0.76f), androidx.compose.ui.geometry.CornerRadius(w * 0.1f), style = Stroke(stroke))
+                drawRect(color, Offset(w * 0.48f, h * 0.48f), Size(w * 0.36f, h * 0.28f))
+            }
+            ControlIcon.EXPAND -> {
+                // four corners pointing out (back to the full window)
+                val stroke = w * 0.12f
+                val l = w * 0.34f
+                for ((x, y) in listOf(0f to 0f, w to 0f, 0f to h, w to h)) {
+                    val dx = if (x == 0f) 1f else -1f
+                    val dy = if (y == 0f) 1f else -1f
+                    val cx = x + dx * stroke / 2
+                    val cy = y + dy * stroke / 2
+                    drawLine(color, Offset(cx, cy), Offset(cx + dx * l, cy), stroke, StrokeCap.Round)
+                    drawLine(color, Offset(cx, cy), Offset(cx, cy + dy * l), stroke, StrokeCap.Round)
+                }
             }
             ControlIcon.DRAG -> {
                 // ≡ (the drag handle)
