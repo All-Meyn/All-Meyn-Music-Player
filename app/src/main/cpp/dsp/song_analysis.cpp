@@ -160,6 +160,54 @@ float spectralCliffHz(const std::vector<double>& power, double sampleRate) {
     return 0;
 }
 
+void IntegratedLoudness::setup(double sampleRate, int channels) {
+    double sc[5], hc[5];
+    kWeightingCoeffs(sampleRate, sc, hc);
+    shelf_ = Stage{sc[0], sc[1], sc[2], sc[3], sc[4], {}, {}};
+    hp_ = Stage{hc[0], hc[1], hc[2], hc[3], hc[4], {}, {}};
+    channels_ = std::min(channels, kMaxChannels);
+    hop_ = std::max<long>(1, std::lround(sampleRate * 0.1));
+    inHop_ = 0;
+    hopSum_ = 0;
+    hops_.clear();
+}
+
+void IntegratedLoudness::frame(const float* x) {
+    auto run = [](Stage& f, int c, double v) {
+        const double y = f.b0 * v + f.z1[c];
+        f.z1[c] = f.b1 * v - f.a1 * y + f.z2[c];
+        f.z2[c] = f.b2 * v - f.a2 * y;
+        return y;
+    };
+    for (int c = 0; c < channels_; c++) {
+        const double y = run(hp_, c, run(shelf_, c, x[c]));
+        hopSum_ += y * y;
+    }
+    if (++inHop_ == hop_) {
+        hops_.push_back(hopSum_ / (double) hop_);
+        hopSum_ = 0;
+        inHop_ = 0;
+    }
+}
+
+float IntegratedLoudness::lufs() const {
+    if (hops_.size() < 4) return -200.0f;
+    std::vector<double> blocks;
+    blocks.reserve(hops_.size() - 3);
+    for (size_t i = 3; i < hops_.size(); i++) blocks.push_back((hops_[i - 3] + hops_[i - 2] + hops_[i - 1] + hops_[i]) / 4.0);
+    auto loud = [](double ms) { return -0.691 + 10.0 * std::log10(ms); };
+    auto gatedMean = [&](double gate) {
+        double sum = 0;
+        long n = 0;
+        for (double b : blocks) if (b > 0 && loud(b) > gate) { sum += b; n++; }
+        return n > 0 ? sum / (double) n : 0.0;
+    };
+    const double abs = gatedMean(-70.0);
+    if (abs <= 0) return -200.0f;
+    const double rel = gatedMean(loud(abs) - 10.0);
+    return rel > 0 ? (float) loud(rel) : -200.0f;
+}
+
 SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, float gainDb,
                         const volatile bool* stop) {
     SongMeasure m;
@@ -183,6 +231,8 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
     const long fftEvery = std::max<long>(kFft, std::lround(sampleRate * 0.25));
     long sinceFft = 0;
     int midFill = 0;
+    IntegratedLoudness loudness;
+    loudness.setup(sampleRate, channels);
     uint32_t lowBits = 0;  // OR of the low 8 bits of every 24-bit sample
     bool finer = false;    // a sample between the 24-bit steps (32-bit or float source)
     float peak = 0;
@@ -206,6 +256,7 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
                 declip.process(c, x[c]);
             }
             declip.endFrame();
+            loudness.frame(f);
             if (midFill < kFft && sinceFft >= fftEvery - kFft) mid[midFill++] = sum / (float) channels;
             if (++sinceFft >= fftEvery) {
                 sinceFft = 0;
@@ -235,6 +286,7 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
     m.bitsUsed = finer ? 32 : (lowBits == 0 ? 16 : 24);
     m.cliffHz = spectralCliffHz(power, sampleRate);
     m.peakDb = peak > 0 ? 20.0f * std::log10(peak) : -200.0f;
+    m.loudnessLufs = loudness.lufs();
     m.seconds = (double) frames / sampleRate;
     m.clipsPerSecond = m.seconds > 0 ? (float) ((double) clips / channels / m.seconds) : 0.0f;
     m.ok = true;

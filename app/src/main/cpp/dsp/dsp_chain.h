@@ -42,6 +42,9 @@
 
 namespace allmeyn::dsp {
 
+/** ITU BS.1770 K-weighting at [sampleRate]: the treble shelf and the 38 Hz highpass, each b0 b1 b2 a1 a2. */
+void kWeightingCoeffs(double sampleRate, double shelf[5], double highpass[5]);
+
 constexpr int kBands = 4;
 constexpr int kMaxChannels = 2;
 

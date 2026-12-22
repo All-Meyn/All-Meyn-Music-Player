@@ -1257,26 +1257,33 @@ void Chain::setupDeemphasis() {
     deB1 = (float) (a1 / a0);
 }
 
-void Chain::setupKWeighting() {
-    // BS.1770's two stages for any sample rate (as libebur128 / pyloudnorm derive them).
-    KWeight shelf, hp;
+void kWeightingCoeffs(double sr, double shelf[5], double hp[5]) {
+    // BS.1770's two stages for any sample rate (as libebur128 / pyloudnorm derive them): b0 b1 b2 a1 a2.
     {
         const double f0 = 1681.974450955533, gDb = 3.999843853973347, q = 0.7071752369554196;
         const double k = std::tan(kPi * f0 / sr), vh = std::pow(10.0, gDb / 20.0), vb = std::pow(vh, 0.4996667741545416);
         const double a0 = 1.0 + k / q + k * k;
-        shelf.b0 = (float) ((vh + vb * k / q + k * k) / a0);
-        shelf.b1 = (float) (2.0 * (k * k - vh) / a0);
-        shelf.b2 = (float) ((vh - vb * k / q + k * k) / a0);
-        shelf.a1 = (float) (2.0 * (k * k - 1.0) / a0);
-        shelf.a2 = (float) ((1.0 - k / q + k * k) / a0);
+        shelf[0] = (vh + vb * k / q + k * k) / a0;
+        shelf[1] = 2.0 * (k * k - vh) / a0;
+        shelf[2] = (vh - vb * k / q + k * k) / a0;
+        shelf[3] = 2.0 * (k * k - 1.0) / a0;
+        shelf[4] = (1.0 - k / q + k * k) / a0;
     }
     {
         const double f0 = 38.13547087602444, q = 0.5003270373238773;
         const double k = std::tan(kPi * f0 / sr), a0 = 1.0 + k / q + k * k;
-        hp.b0 = 1.0f; hp.b1 = -2.0f; hp.b2 = 1.0f;  // (its gain is the same on both paths: it cancels)
-        hp.a1 = (float) (2.0 * (k * k - 1.0) / a0);
-        hp.a2 = (float) ((1.0 - k / q + k * k) / a0);
+        hp[0] = 1.0; hp[1] = -2.0; hp[2] = 1.0;  // libebur128's numerator (BS.1770's -0.691 assumes it)
+        hp[3] = 2.0 * (k * k - 1.0) / a0;
+        hp[4] = (1.0 - k / q + k * k) / a0;
     }
+}
+
+void Chain::setupKWeighting() {
+    double sc[5], hc[5];
+    kWeightingCoeffs(sr, sc, hc);
+    KWeight shelf, hp;
+    shelf.b0 = (float) sc[0]; shelf.b1 = (float) sc[1]; shelf.b2 = (float) sc[2]; shelf.a1 = (float) sc[3]; shelf.a2 = (float) sc[4];
+    hp.b0 = (float) hc[0]; hp.b1 = (float) hc[1]; hp.b2 = (float) hc[2]; hp.a1 = (float) hc[3]; hp.a2 = (float) hc[4];
     kwEngShelf = kwOrigShelf = shelf;
     kwEngHp = kwOrigHp = hp;
 }

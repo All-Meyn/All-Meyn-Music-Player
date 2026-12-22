@@ -56,6 +56,11 @@ class CaptureAudioSink(
     // scales those.
     private var gains = ReplayGain.Gains()
     private var encoding = C.ENCODING_INVALID
+    // A song without tags: the gain from its measured loudness, fixed when the song starts (so it
+    // never changes mid-song if the song is analysed while it plays). Not for DoP / native DSD.
+    private var noReplayGain = false
+    private var measuredKey: String? = null
+    private var measuredGain = 1f
 
     // handleBuffer() is called repeatedly with the same buffer until the sink accepts it all,
     // so remember what we've already delivered to avoid double-capturing.
@@ -116,8 +121,9 @@ class CaptureAudioSink(
             PluginHost.dispatchConfigure(format)
             encoding = inputFormat.pcmEncoding
             gains = if (format.isDop || format.isNativeDsd) ReplayGain.Gains() else ReplayGain.fromMetadata(inputFormat.metadata)
+            noReplayGain = format.isDop || format.isNativeDsd
         }
-        if (!isPcm) gains = ReplayGain.Gains()
+        if (!isPcm) { gains = ReplayGain.Gains(); noReplayGain = true }
         resetTap()
         sourceFormat = inputFormat
         savedBufferSize = specifiedBufferSize
@@ -143,9 +149,8 @@ class CaptureAudioSink(
             lastPresentationTimeUs = presentationTimeUs
             PluginHost.dispatchBuffer(buffer, presentationTimeUs)
             // After the plugins (they see the audio as decoded), once per buffer.
-            if (!gains.isEmpty && !bitPerfectOutput()) {
-                ReplayGain.scale(buffer, encoding, ReplayGain.volumeFor(ReplayGain.pick(gains, ReplayGain.liveMode)))
-            }
+            val rg = if (!gains.isEmpty) ReplayGain.volumeFor(ReplayGain.pick(gains, ReplayGain.liveMode)) else measuredReplayGain()
+            if (rg != 1f && !bitPerfectOutput()) ReplayGain.scale(buffer, encoding, rg)
             applyDsp(buffer, presentationTimeUs)
         }
         // A converted (float) copy is fed until the sink has taken all of it; the original buffer
@@ -160,6 +165,20 @@ class CaptureAudioSink(
         val consumed = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         if (consumed) resetTap()
         return consumed
+    }
+
+    /** The current song's ReplayGain from its measured loudness (it has no tags), worked out once per song. */
+    private fun measuredReplayGain(): Float {
+        val s = song
+        val mode = ReplayGain.liveMode
+        val key = "$s|$mode|$noReplayGain"
+        if (key != measuredKey) {
+            measuredKey = key
+            // Our own decoders scale their formats in DecodingDataSource.
+            measuredGain = if (s == null || noReplayGain || ReplayGain.decodedByUs(s)) 1f
+            else ReplayGain.volumeFor(ReplayGain.measuredDb(s, mode))
+        }
+        return measuredGain
     }
 
     /** Runs the DSP chain on a new buffer (in place for float, into [pendingOut] for int). */

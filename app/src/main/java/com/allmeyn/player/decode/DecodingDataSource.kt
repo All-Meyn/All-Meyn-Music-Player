@@ -135,7 +135,8 @@ class DecodingDataSource(
         }
         val gains = ReplayGain.fromTags(tags)
         ReplayGain.decodedGains[uri.toString()] = gains
-        gain = ReplayGain.volumeFor(ReplayGain.pick(gains, mode))
+        // No tags: from the song's measured loudness (once analysed).
+        gain = ReplayGain.volumeFor(if (gains.isEmpty) ReplayGain.measuredDb(uri.toString(), mode) else ReplayGain.pick(gains, mode))
         gainEncoding = when (format) {
             DecodedFormat.S16 -> C.ENCODING_PCM_16BIT
             DecodedFormat.S24 -> C.ENCODING_PCM_24BIT

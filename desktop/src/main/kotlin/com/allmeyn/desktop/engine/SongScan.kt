@@ -1,6 +1,7 @@
 package com.allmeyn.desktop.engine
 
 import com.allmeyn.player.dsp.dsdGainDb
+import com.allmeyn.player.dsp.MeasuredGain
 import com.allmeyn.desktop.library.DesktopLibrary
 import com.allmeyn.player.dsp.AutoProfile
 import com.allmeyn.player.dsp.DspParams
@@ -38,6 +39,9 @@ object SongScan {
     private var settle: ScheduledFuture<*>? = null  // (lock)
     @Volatile private var wanted: List<String> = emptyList()
     @Volatile private var library: List<String> = emptyList()
+
+    /** The ReplayGain the player applies (Off for bit-perfect outputs); set by ReplayGainMode.apply. */
+    @Volatile var replayGainMode: ReplayGainMode = ReplayGainMode.OFF
 
     /** Library songs looked at, of all (null = not started). */
     @Volatile var progress: Pair<Int, Int>? = null
@@ -83,8 +87,11 @@ object SongScan {
         val hold = a.holdFor(played.toNativeValues(a.clipped), played.toNativeOrder(), a.inputGain)
         val auto = AutoProfile.apply(base, a).takeIf { a.currentEffects != null }
             ?.let { floatArrayOf(it.expansionPercent, it.impactPercent, it.presencePercent, it.airPercent) }
+        // A file without ReplayGain tags: the gain from its measured loudness (NaN = none).
+        val measuredDb = if (replayGainMode == ReplayGainMode.OFF) Float.NaN
+        else MeasuredGain.db(path, a, replayGainMode == ReplayGainMode.ALBUM, ::analysis) ?: Float.NaN
         NativeEngine.playerSetSongSeed(
-            path, a.opening, if (hold != null) hold - HOLD_MARGIN_DB else 1f, a.clipped, a.inputGain, auto, dsdGainDb(DsdPcmSetting.gain, a),
+            path, a.opening, if (hold != null) hold - HOLD_MARGIN_DB else 1f, a.clipped, a.inputGain, auto, dsdGainDb(DsdPcmSetting.gain, a), measuredDb,
         )
     }
 
@@ -155,11 +162,14 @@ object SongScan {
         synchronized(lock) { handle = h; running = path }
         try {
             if (path !in wanted && path !in library) return false
-            val gain = NativeEngine.analysisGain(h)
+            val tagGain = NativeEngine.analysisGain(h)  // NaN: ReplayGain on, but the file has no tags
+            val album = replayGainMode == ReplayGainMode.ALBUM
             val a = analyseSong(
-                synchronized(map) { map[path] }, f.length(), f.lastModified(), gain, p, wantHold,
+                synchronized(map) { map[path] }, f.length(), f.lastModified(), if (tagGain.isNaN()) 1f else tagGain, p, wantHold,
                 measure = { NativeEngine.analysisMeasure(h, it) },
-                play = { values, order, opening, from, seconds -> NativeEngine.analysisPlay(h, values, order, gain, opening, from, seconds) },
+                play = { values, order, gain, opening, from, seconds -> NativeEngine.analysisPlay(h, values, order, gain, opening, from, seconds) },
+                // No tags: the gain from its measured loudness, as the player applies it.
+                measuredGain = if (!tagGain.isNaN()) null else { an -> MeasuredGain.linear(MeasuredGain.db(path, an, album, ::analysis)) },
             ) ?: return false
             synchronized(map) { map[path] = a }
             return true

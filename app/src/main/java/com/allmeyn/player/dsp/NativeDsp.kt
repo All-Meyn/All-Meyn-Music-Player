@@ -50,7 +50,7 @@ object NativeDsp {
     @JvmStatic external fun analysisTag(handle: Long, key: String): String?
     /** Makes a running [analysisMeasure] / [analysisHold] on another thread give up. */
     @JvmStatic external fun analysisCancel(handle: Long)
-    /** Pass 1: [seconds, clipsPerSecond, hasOpening, psrDb, meanDb, varDb, micro, macro], or null. */
+    /** Pass 1: [seconds, clipsPerSecond, hasOpening, psrDb, meanDb, varDb, micro, macro, bitsUsed, cliffHz, fileBits, rate, peakDb, loudnessLufs], or null. */
     @JvmStatic external fun analysisMeasure(handle: Long, gainDb: Float): FloatArray?
     /**
      * Pass 2, played through the chain from [fromSeconds] for [seconds] (0: the whole song):

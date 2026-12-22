@@ -6,6 +6,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.metadata.id3.InternalFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.common.C
+import com.allmeyn.player.dsp.MeasuredGain
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.pow
@@ -14,7 +15,8 @@ import kotlin.math.roundToLong
 
 /**
  * ReplayGain: evens out loudness between songs by scaling their samples down by the gain in the
- * file's tags. Only lowers volume (never boosts, so it can't clip).
+ * file's tags, or for a file without tags, by the gain from its measured loudness ([measuredDb]).
+ * Only lowers volume (never boosts, so it can't clip).
  *
  * Applied to the samples themselves, from each song's first sample (so a song change switches
  * gain exactly at the join), and only for Android output: never while the bit-perfect USB driver
@@ -74,6 +76,18 @@ object ReplayGain {
         }
         return fromTags(tags)
     }
+
+    /**
+     * A file without tags: the gain from its measured loudness (song analysis, [MeasuredGain]) in
+     * [mode], dB; null when off or not measured yet. [fileUri]: the file (a CUE track's image).
+     */
+    fun measuredDb(fileUri: String?, mode: Mode): Float? =
+        if (mode == Mode.OFF || fileUri == null) null
+        else MeasuredGain.db(fileUri, SongAnalyses.get(fileUri), mode == Mode.ALBUM, SongAnalyses::get)
+
+    /** APE / WavPack / DSF / DFF: our own decoders read these (and apply their ReplayGain). */
+    fun decodedByUs(fileUri: String): Boolean =
+        fileUri.substringAfterLast('.', "").lowercase() in setOf("ape", "wv", "dsf", "dff")
 
     /** "-6.20 dB", "+1.5", "-6,2 dB" -> dB; null if unreadable. */
     fun parseDb(s: String?): Float? {

@@ -1314,6 +1314,51 @@ int main() {
         check(measureSong(f32, 48000, 2, 0.0f).bitsUsed == 32, "resolution: float samples are finer than 24-bit", 0);
     }
 
+    // Integrated loudness (BS.1770-4), for ReplayGain from the analysis.
+    {
+        struct Mem : SongReader {
+            std::vector<float> v; size_t pos = 0;
+            int read(float* out, int maxFrames) override {
+                const int n = (int) std::min<size_t>((size_t) maxFrames, (v.size() - pos) / 2);
+                std::copy(v.begin() + (long) pos, v.begin() + (long) (pos + 2 * (size_t) n), out);
+                pos += 2 * (size_t) n;
+                return n;
+            }
+            bool rewind() override { pos = 0; return true; }
+        };
+        // A 1 kHz sine at peak 0.1 on both channels: -20.0 LUFS (K-weighting is ~+0.69 dB at 1 kHz,
+        // which BS.1770's -0.691 cancels). Gating: added silence and a quiet passage don't count.
+        // Expected values from pyloudnorm (a reference BS.1770 implementation) for the same
+        // signals: -20.03, -20.17, -20.17 (the blocks across each edge count too).
+        auto sine = [](double sr, double amp, double seconds, double silence) {
+            Mem m;
+            const long n = std::lround(sr * seconds), q = std::lround(sr * silence);
+            for (long i = 0; i < n + q; i++) {
+                const float v = i < n ? (float) (amp * std::sin(2.0 * 3.14159265358979 * 1000.0 * i / sr)) : 0.0f;
+                m.v.push_back(v); m.v.push_back(v);
+            }
+            return m;
+        };
+        auto a = sine(48000, 0.1, 5.0, 0.0);
+        const float la = measureSong(a, 48000, 2, 0.0f).loudnessLufs;
+        check(std::fabs(la + 20.03f) < 0.1f, "loudness: 1 kHz at -20 dBFS peak, stereo = -20 LUFS", la);
+        auto b = sine(44100, 0.1, 5.0, 5.0);
+        const float lb = measureSong(b, 44100, 2, 0.0f).loudnessLufs;
+        check(std::fabs(lb + 20.17f) < 0.1f, "loudness: silence is gated out (absolute gate)", lb);
+        // Loud part + a part 20 dB quieter: the quiet part falls under the relative gate.
+        Mem c = sine(48000, 0.1, 5.0, 0.0);
+        auto quiet = sine(48000, 0.01, 5.0, 0.0);
+        c.v.insert(c.v.end(), quiet.v.begin(), quiet.v.end());
+        const float lc = measureSong(c, 48000, 2, 0.0f).loudnessLufs;
+        check(std::fabs(lc + 20.17f) < 0.1f, "loudness: a passage 20 dB down is gated out (relative gate)", lc);
+        auto none = sine(48000, 0.0, 2.0, 0.0);
+        check(measureSong(none, 48000, 2, 0.0f).loudnessLufs <= -199.0f, "loudness: digital silence has none", 0);
+        // The gain the analysis plays with doesn't change the file's own loudness.
+        auto d = sine(48000, 0.1, 5.0, 0.0);
+        const float ld = measureSong(d, 48000, 2, -6.0f).loudnessLufs;
+        check(std::fabs(ld + 20.03f) < 0.1f, "loudness: measured before the analysis gain", ld);
+    }
+
     // Song analysis: a song in memory, read like a file.
     {
         struct MemReader : SongReader {

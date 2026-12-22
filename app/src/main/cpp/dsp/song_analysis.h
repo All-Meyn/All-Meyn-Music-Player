@@ -17,6 +17,8 @@
 
 #include "dsp_chain.h"
 
+#include <vector>
+
 namespace allmeyn::dsp {
 
 /** Decoded audio of one song: interleaved float frames, from the start. */
@@ -39,6 +41,28 @@ struct SongMeasure {
     int bitsUsed = 0;                 // 16 / 24 (from the samples: 16 = the low 8 of 24 bits never used), 32 = finer
     float cliffHz = 0;                // where the treble stops dead (brickwall: upsampled or lossy source), 0 = none
     float peakDb = -200;              // the song's highest sample (dBFS, before [gainDb]; DSD as PCM can go over 0)
+    // Integrated loudness (ITU BS.1770-4, gated; before [gainDb]), for ReplayGain when a file has no tags.
+    float loudnessLufs = -200;        // -200 = silent / too short (under 0.4 s)
+};
+
+/**
+ * Integrated loudness, BS.1770-4: K-weighted mean square in 400 ms blocks every 100 ms (channels
+ * summed with weight 1), the -70 LUFS absolute gate, then the relative gate 10 LU below the
+ * gated mean. Feed frames with [frame]; [lufs] at the end.
+ */
+class IntegratedLoudness {
+public:
+    void setup(double sampleRate, int channels);
+    void frame(const float* x);
+    float lufs() const;  // -200 if nothing passed the gates
+
+private:
+    struct Stage { double b0, b1, b2, a1, a2, z1[kMaxChannels], z2[kMaxChannels]; };
+    Stage shelf_ {}, hp_ {};
+    int channels_ = 0;
+    long hop_ = 1, inHop_ = 0;
+    double hopSum_ = 0;
+    std::vector<double> hops_;  // mean square of each 100 ms (summed over channels)
 };
 
 /**

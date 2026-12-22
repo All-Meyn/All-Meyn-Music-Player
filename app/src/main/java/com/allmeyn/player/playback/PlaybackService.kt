@@ -14,8 +14,8 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import com.allmeyn.player.AllMeynApp
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -33,16 +33,20 @@ import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.usb.UsbAudioDriver
 import com.allmeyn.player.widget.NowPlayingWidget
 
-/** Owns the player so music keeps playing in the background with a media notification. */
+/**
+ * Owns the player so music keeps playing in the background with a media notification, and
+ * offers the library to other apps (Android Auto, a car's screen, Wear, assistants: [LibraryBrowser]).
+ */
 @UnstableApi
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
     private companion object {
         /** Settings and ReplayGain changes are analysed for once they've settled (slider drags). */
         const val SETTLE_MS = 2_000L
     }
 
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
+    private var browser: LibraryBrowser? = null
     private var dacVolumePlayer: DacVolumePlayer? = null
     private var driverListener: UsbAudioDriver.Listener? = null
 
@@ -83,7 +87,8 @@ class PlaybackService : MediaSessionService() {
         // Volume keys / system volume slider drive the DAC's hardware volume while the driver is on.
         val sessionPlayer = DacVolumePlayer(player, driver)
         dacVolumePlayer = sessionPlayer
-        session = MediaSession.Builder(this, sessionPlayer)
+        val browser = LibraryBrowser(app).also { this.browser = it }
+        session = MediaLibrarySession.Builder(this, sessionPlayer, browser)
             // Tapping the media notification (or the lock screen player) opens the app on Now playing.
             .setSessionActivity(
                 PendingIntent.getActivity(
@@ -231,9 +236,11 @@ class PlaybackService : MediaSessionService() {
             .firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
             ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
         val gains = ReplayGain.decodedGains[uri.toString()] ?: ReplayGain.fromMetadata(format?.metadata)
-        val db = ReplayGain.pick(gains, mode)
-        ReplayGain.applied = if (db == null) "no ReplayGain tag" else
-            "%+.1f dB (%s)".format(db, mode.name.lowercase()) + if (db > 0) " · capped at 0 dB" else ""
+        // No tags: from the song's measured loudness, once it's analysed.
+        val measured = gains.isEmpty
+        val db = if (measured) ReplayGain.measuredDb(uri.toString(), mode) else ReplayGain.pick(gains, mode)
+        ReplayGain.applied = if (db == null) "no ReplayGain tag · measured once the song is analysed" else
+            "%+.1f dB (%s%s)".format(db, mode.name.lowercase(), if (measured) ", measured" else "") + if (db > 0) " · capped at 0 dB" else ""
     }
 
     /** APE / WavPack / DSF / DFF: decoded by us, so their PCM (and ReplayGain) comes from DecodingDataSource. */
@@ -288,7 +295,7 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = session?.player
@@ -325,6 +332,8 @@ class PlaybackService : MediaSessionService() {
             release()
         }
         session = null
+        browser?.release()
+        browser = null
         super.onDestroy()
     }
 }
