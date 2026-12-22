@@ -275,6 +275,34 @@ class DspParamsTest {
         assertEquals("Dynamics 25 % · Impact 15 % · Presence 50 % · Air 5 %", AutoProfile.label(sharp))
     }
 
+    // Dragging a slider that shows the song's own value: the song gets what was dragged to.
+    @Test fun autoProfileDrag() {
+        val base = DspParams(enabled = true)
+        val e = floatArrayOf(1.6f, 0.8f, 0.5f, -1.0f, 1f, 1f)  // Dynamics x 0.5, Impact x 0.25, Presence - 30, Air + 8
+        for (v in listOf(10f, 15f, 25f)) assertEquals(v, AutoProfile.apply(AutoProfile.setDynamics(base, v, e), e).expansionPercent, 0.01f)
+        for (v in listOf(10f, 11f)) assertEquals(v, AutoProfile.apply(AutoProfile.setImpact(base, v, e), e).impactPercent, 0.01f)
+        for (v in listOf(0f, 40f, 70f)) assertEquals(v, AutoProfile.apply(AutoProfile.setPresence(base, v, e), e).presencePercent, 0.01f)
+        for (v in listOf(8f, 15f)) assertEquals(v, AutoProfile.apply(AutoProfile.setAir(base, v, e), e).airPercent, 0.01f)
+        // The setting every song starts from moves to match.
+        assertEquals(30f, AutoProfile.setDynamics(base, 15f, e).expansionPercent, 0.01f)
+        assertEquals(70f, AutoProfile.setPresence(base, 40f, e).presencePercent, 0.01f)
+        // Past the song's limit: nothing more changes (Dynamics 20 at most here, already there from 50).
+        val capped = floatArrayOf(0.8f, 0f, 0f, -0.2f, 0.1f, 0.9f)
+        assertEquals(base, AutoProfile.setDynamics(base, 35f, capped))
+        assertEquals(15f, AutoProfile.setDynamics(base, 15f, capped).expansionPercent, 0.01f)
+        // Off and compression are as set; so is everything without a song's effects.
+        assertEquals(0f, AutoProfile.setImpact(base, 0f, e).impactPercent, 0f)
+        assertEquals(-20f, AutoProfile.setDynamics(base, -20f, e).expansionPercent, 0f)
+        assertEquals(33f, AutoProfile.setDynamics(base, 33f, null).expansionPercent, 0f)
+        assertEquals(60f, AutoProfile.setAir(base, 60f, null).airPercent, 0f)
+        // Saved in range, whatever the song.
+        for (hi in listOf(-1f, 0.5f, 3f)) for (v in 0..100 step 5) {
+            val x = floatArrayOf(hi, 1f, hi - 1f, hi, 0f, 1f)
+            val p = AutoProfile.setAir(AutoProfile.setPresence(AutoProfile.setImpact(AutoProfile.setDynamics(base, v / 2f, x), v.toFloat(), x), v.toFloat(), x), v.toFloat(), x)
+            assertEquals(p, p.sanitized())
+        }
+    }
+
     // What the scanners run for a song: pass 1 once, the effects once (at the reference settings, on a
     // 40 s section from 25 %), and the limiter level only for the playing / next song.
     @Test fun analyseSongPasses() {

@@ -149,7 +149,7 @@ object DspStore {
     fun meters(): DspMeters? =
         if (NativeEngine.isReady) {
             NativeEngine.playerDspMeters()?.let(DspMeters::from)
-                ?.copy(songAuto = NativeEngine.playerInfo().getOrNull(9)?.let(SongScan::playedWith))
+                ?.copy(songEffects = NativeEngine.playerInfo().getOrNull(9)?.let(SongScan::effectsOf))
         } else null
 
     internal fun parseOrder(saved: String): List<DspProcessor> =

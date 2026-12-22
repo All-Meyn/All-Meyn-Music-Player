@@ -59,6 +59,7 @@ struct SongSeed {
     bool clipped = false;
     // Auto settings per song: the song's own Dynamics, Impact, Presence and Air (used while the
     // settings' autoProfile is on).
+    size_t songKey = 0;    // which song (Player::songKey), so a changed profile finds it while it plays
     bool hasProfile = false;
     float expansionPercent = 0, impactPercent = 0, presencePercent = 0, airPercent = 0;
     // DSD as PCM: the gain to PCM's level, as far as the song's peaks allow (0 = none).
@@ -89,6 +90,8 @@ public:
 
     /** Decoder thread: the song starting at stream frame [at] (gapless join). */
     void sourceAt(int64_t at, AirHint hint, const SongSeed& seed = {});
+    /** The sliders moved: [seed]'s auto settings for its song, playing now or queued. Any thread. */
+    void updateProfile(const SongSeed& seed);
     /** After a seek: fresh filters, and [hint] from the new position on. */
     void restart(AirHint hint);
 
@@ -121,6 +124,9 @@ private:
     DspSettings settings_;
     uint64_t applied_ = ~0ull;
     bool songClipped_ = false;  // De-clipper Auto: this song's clips are rebuilt
+    SongSeed profile_ {};       // (pendingLock_) new auto settings for the playing song, if profilePending_
+    bool profilePending_ = false;
+    size_t playingKey_ = 0;     // (pendingLock_) song_'s songKey
     SongSeed song_ {};          // the current song's analysis (its profile)
 
     mutable std::mutex metersLock_;

@@ -1,5 +1,6 @@
 package com.allmeyn.player.dsp
 
+import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -214,15 +215,47 @@ object AutoProfile {
     // than measured, so its corrections err on the mild side.)
 
     /** [base] with [a]'s own Dynamics, Impact, Presence and Air; [base] itself until the song's effects are measured. */
-    fun apply(base: DspParams, a: SongAnalysis): DspParams {
-        val e = a.currentEffects ?: return base
-        return base.copy(
-            expansionPercent = dynamics(base.expansionPercent, e),
-            impactPercent = impact(base.impactPercent, e),
-            presencePercent = presence(base.presencePercent, e),
-            airPercent = air(base.airPercent, e),
-        )
+    fun apply(base: DspParams, a: SongAnalysis): DspParams = a.currentEffects?.let { apply(base, it) } ?: base
+
+    /** [base] corrected for a song's measured effects [e] (SongAnalysis.currentEffects). */
+    fun apply(base: DspParams, e: FloatArray): DspParams = base.copy(
+        expansionPercent = dynamics(base.expansionPercent, e),
+        impactPercent = impact(base.impactPercent, e),
+        presencePercent = presence(base.presencePercent, e),
+        airPercent = air(base.airPercent, e),
+    )
+
+    // ---- Dragging a slider under auto settings per song -------------------------------------------
+    // The sliders show the song's own values. Dragging one to [v] changes the setting every song
+    // starts from so that this song (effects [e]) gets [v], as far as the rules allow; other songs
+    // move with it. Past this song's limit nothing more changes (the other songs would drift unseen).
+    // [e] null (auto off, or the song isn't analysed): the setting itself.
+
+    fun setDynamics(p: DspParams, v: Float, e: FloatArray?): DspParams {
+        if (e == null || v <= 0f) return p.copy(expansionPercent = v)  // (compression isn't corrected)
+        val base = (v.coerceIn(10f, MAX_DYNAMICS) / hiScale(e)).coerceIn(0f, 50f)
+        return if (same(dynamics(base, e), dynamics(p.expansionPercent, e))) p else p.copy(expansionPercent = base)
     }
+
+    fun setImpact(p: DspParams, v: Float, e: FloatArray?): DspParams {
+        if (e == null || v <= 0f) return p.copy(impactPercent = v)
+        val base = ((v / subScale(e)).coerceIn(10f, 45f) / hiScale(e)).coerceIn(0f, 100f)
+        return if (same(impact(base, e), impact(p.impactPercent, e))) p else p.copy(impactPercent = base)
+    }
+
+    fun setPresence(p: DspParams, v: Float, e: FloatArray?): DspParams {
+        if (e == null) return p.copy(presencePercent = v)
+        val base = (v.coerceIn(0f, 75f) + 60f * e[SongAnalysis.E_PRESENCE]).coerceIn(0f, 100f)
+        return if (same(presence(base, e), presence(p.presencePercent, e))) p else p.copy(presencePercent = base)
+    }
+
+    fun setAir(p: DspParams, v: Float, e: FloatArray?): DspParams {
+        if (e == null) return p.copy(airPercent = v)
+        val base = (v.coerceIn(0f, 15f) + 10f * (e[SongAnalysis.E_TOP] + 0.2f)).coerceIn(0f, 100f)
+        return if (same(air(base, e), air(p.airPercent, e))) p else p.copy(airPercent = base)
+    }
+
+    private fun same(a: Float, b: Float) = abs(a - b) < 0.01f
 
     /** "Dynamics 40 % · Impact 20 % · Presence 60 % · Air 0 %". */
     fun label(p: DspParams): String =
@@ -243,11 +276,13 @@ object AutoProfile {
     internal fun impact(base: Float, e: FloatArray): Float {
         if (base <= 0f) return base
         var i = (base * hiScale(e)).coerceIn(10f, 45f)
-        // Sub-bass lifted (Impact's low band on kicks): less Impact.
-        val sub = e[SongAnalysis.E_SUB]
-        if (sub > 0.4f) i = max(10f, i * 0.4f / sub)
+        val k = subScale(e)
+        if (k < 1f) i = max(10f, i * k)
         return i
     }
+
+    /** Sub-bass lifted (Impact's low band on kicks): less Impact. */
+    private fun subScale(e: FloatArray): Float = e[SongAnalysis.E_SUB].let { if (it > 0.4f) 0.4f / it else 1f }
 
     /** The 2.5-6 kHz band raised: less Presence; lowered: more. */
     internal fun presence(base: Float, e: FloatArray): Float = (base - 60f * e[SongAnalysis.E_PRESENCE]).coerceIn(0f, 75f)

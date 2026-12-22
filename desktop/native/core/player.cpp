@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <vector>
 
 namespace allmeyn {
@@ -112,9 +113,14 @@ void Player::prepareGain(Source& s) const {
 }
 
 void Player::setSongSeed(const std::string& path, const SongSeed& seed, float inputGain) {
-    std::lock_guard<std::mutex> g(seedLock_);
-    if (seeds_.size() >= 64 && seeds_.find(path) == seeds_.end()) seeds_.clear();  // (the app re-sends the playing and next songs)
-    seeds_[path] = {seed, inputGain};
+    SongSeed s = seed;
+    s.songKey = songKey(path);
+    {
+        std::lock_guard<std::mutex> g(seedLock_);
+        if (seeds_.size() >= 64 && seeds_.find(path) == seeds_.end()) seeds_.clear();  // (the app re-sends the playing and next songs)
+        seeds_[path] = {s, inputGain};
+    }
+    dsp_.updateProfile(s);  // auto settings: heard at once if it's playing (or queued)
 }
 
 void Player::setPreEmphasis(std::vector<std::string> paths) {
@@ -122,12 +128,15 @@ void Player::setPreEmphasis(std::vector<std::string> paths) {
     preEmphasis_ = std::unordered_set<std::string>(paths.begin(), paths.end());
 }
 
+size_t Player::songKey(const std::string& path) { return std::hash<std::string>{}(path); }
+
 SongSeed Player::seedFor(const SourceInfo& info) const {
     std::lock_guard<std::mutex> g(seedLock_);
     const bool deemphasis = preEmphasis_.count(info.path) > 0;
     const auto it = seeds_.find(info.path);
     if (it == seeds_.end()) {
         SongSeed none;
+        none.songKey = songKey(info.path);
         none.deemphasis = deemphasis;
         return none;
     }

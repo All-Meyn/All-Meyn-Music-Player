@@ -236,8 +236,8 @@ data class DspMeters(
     val restoreAmount: Float = 1f,
     /** Gain (dB) that brings the untouched music to the engine's loudness for hold-to-compare. */
     val compareDb: Float = 0f,
-    /** The settings the song heard plays with when Auto settings per song picked them (not native). */
-    val songAuto: DspParams? = null,
+    /** The measured effects of the song heard, when Auto settings per song corrects for them ([AutoProfile]; not native). */
+    val songEffects: FloatArray? = null,
 ) {
     companion object {
         fun from(m: FloatArray) = DspMeters(

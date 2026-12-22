@@ -732,6 +732,55 @@ static void testDsp() {
     player.setDsp(DspSettings{});
 }
 
+// ---- Auto settings per song: the sliders moved while the song plays ----------------------------------
+static void autoProfileTests() {
+    DspStage stage;
+    DspSettings s;
+    s.enabled = true;
+    s.autoProfile = true;
+    s.params.impactOn = true;
+    stage.setSettings(s);
+    SongSeed seed;
+    seed.songKey = 1;
+    seed.hasProfile = true;  // Impact 0 for this song
+    stage.configure(48000, 2, true, {}, seed);
+    int64_t at = 0;
+    // A quiet tone with a loud hit every half second: Impact's gain shows on the hits.
+    auto impactOver = [&](int seconds) {
+        std::vector<float> b(480 * 2);
+        float most = 0;
+        for (int n = 0; n < seconds * 100; n++) {
+            for (int i = 0; i < 480; i++, at++) {
+                const double t = (double) at / 48000.0, hit = std::fmod(t, 0.5);
+                b[(size_t) i * 2] = b[(size_t) i * 2 + 1] = (float) ((0.02 + 0.3 * std::exp(-hit * 30.0)) * std::sin(2 * 3.14159265358979 * 80 * t));
+            }
+            stage.process(b.data(), 480, at - 480);
+            dsp::Meters m {};
+            if (stage.meters(m)) for (float g : m.impactDb) most = std::max(most, g);
+        }
+        return most;
+    };
+    const float before = impactOver(12);  // (restoring fades in over 8 s)
+    check(before < 0.01f, "auto settings: the song starts at its own Impact, 0 % (dB)", before);
+    seed.impactPercent = 60;
+    seed.songKey = 2;
+    stage.updateProfile(seed);
+    const float other = impactOver(3);
+    check(other < 0.01f, "auto settings: another song's new values don't touch it (dB)", other);
+    seed.songKey = 1;
+    stage.updateProfile(seed);
+    const float after = impactOver(3);
+    check(after > 0.5f, "auto settings: a drag while it plays is heard at once (dB)", after);
+    seed.songKey = 3;
+    seed.impactPercent = 0;
+    stage.sourceAt(at, {}, seed);
+    seed.impactPercent = 60;
+    stage.updateProfile(seed);  // queued, not playing yet
+    impactOver(9);
+    const float queued = impactOver(3);
+    check(queued > 0.5f, "auto settings: ...and by a song already queued (dB)", queued);
+}
+
 // ---- ReplayGain -------------------------------------------------------------------------------------
 /** clip16.flac with a Vorbis comment block holding [comments] ("KEY=value"). */
 static std::string flacWithComments(const std::vector<std::string>& comments) {
@@ -825,6 +874,7 @@ static void testReplayGain() {
 }
 
 int main() {
+    autoProfileTests();
     testLossless("clip16.flac", "FLAC", 16, kHash16);
     testLossless("clip24.flac", "FLAC", 24, kHash24);
     testLossless("clip24.m4a", "ALAC", 24, kHash24);

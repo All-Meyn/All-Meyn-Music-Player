@@ -71,6 +71,8 @@ object SongScan {
     /** New settings (or ReplayGain): limiter levels are measured again once they've settled. */
     fun settingsChanged(p: DspParams = params) {
         params = p
+        // The playing song's auto settings follow the sliders at once (DspStage::updateProfile).
+        if (p.autoPerSong) scheduler.execute { wanted.forEach { runCatching { seedNow(it) } } }
         synchronized(lock) {
             settle?.cancel(false)
             settle = scheduler.schedule({ request(wanted) }, 2, TimeUnit.SECONDS)
@@ -98,13 +100,8 @@ object SongScan {
     /** [path]'s analysis, if it has one (the Now playing "Quality" line). */
     fun analysis(path: String): SongAnalysis? = synchronized(map) { map[path] }
 
-    /** The settings [path] plays with under auto settings per song; null if off or not analysed yet. */
-    fun playedWith(path: String): DspParams? {
-        val base = params.unheld
-        if (!base.autoPerSong) return null
-        val a = synchronized(map) { map[path] } ?: return null
-        return if (a.currentEffects != null) AutoProfile.apply(base, a) else null
-    }
+    /** [path]'s measured effects, which auto settings per song corrects for; null if off or not analysed yet. */
+    fun effectsOf(path: String): FloatArray? = if (params.autoPerSong) analysis(path)?.currentEffects else null
 
     @Synchronized
     private fun load() {
