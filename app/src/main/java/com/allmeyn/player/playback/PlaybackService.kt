@@ -14,8 +14,8 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import com.allmeyn.player.AllMeynApp
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -32,16 +32,20 @@ import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.usb.UsbAudioDriver
 
-/** Owns the player so music keeps playing in the background with a media notification. */
+/**
+ * Owns the player so music keeps playing in the background with a media notification, and
+ * offers the library to other apps (Android Auto, a car's screen, Wear, assistants: [LibraryBrowser]).
+ */
 @UnstableApi
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
     private companion object {
         /** Settings and ReplayGain changes are analysed for once they've settled (slider drags). */
         const val SETTLE_MS = 2_000L
     }
 
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
+    private var browser: LibraryBrowser? = null
     private var dacVolumePlayer: DacVolumePlayer? = null
     private var driverListener: UsbAudioDriver.Listener? = null
 
@@ -82,7 +86,8 @@ class PlaybackService : MediaSessionService() {
         // Volume keys / system volume slider drive the DAC's hardware volume while the driver is on.
         val sessionPlayer = DacVolumePlayer(player, driver)
         dacVolumePlayer = sessionPlayer
-        session = MediaSession.Builder(this, sessionPlayer)
+        val browser = LibraryBrowser(app).also { this.browser = it }
+        session = MediaLibrarySession.Builder(this, sessionPlayer, browser)
             // Tapping the media notification (or the lock screen player) opens the app on Now playing.
             .setSessionActivity(
                 PendingIntent.getActivity(
@@ -263,7 +268,7 @@ class PlaybackService : MediaSessionService() {
         player.prepare()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = session?.player
@@ -298,6 +303,8 @@ class PlaybackService : MediaSessionService() {
             release()
         }
         session = null
+        browser?.release()
+        browser = null
         super.onDestroy()
     }
 }
