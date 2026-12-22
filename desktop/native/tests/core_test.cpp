@@ -778,6 +778,14 @@ static void autoProfileTests() {
     stage.updateProfile(seed);  // queued, not playing yet
     impactOver(9);
     const float queued = impactOver(3);
+    dsp::Meters bm {};
+    check(stage.meters(bm) && bm.bassDb == 0.0f, "auto settings: Bass Restoration off for this song", bm.bassDb);
+    seed.bassOn = true;
+    seed.bassPercent = 100;
+    stage.updateProfile(seed);
+    impactOver(1);
+    stage.meters(bm);
+    check(bm.bassDb < -0.05f, "auto settings: ...and switched on by its own settings (dB)", bm.bassDb);
     check(queued > 0.5f, "auto settings: ...and by a song already queued (dB)", queued);
 }
 

@@ -1423,6 +1423,10 @@ int main() {
             const SongEffects some = playThrough(quietReader, SR, 2, busy, 1.0f, &m.opening);
             check(some.ok && some.subDb > 0.4f, "effects: Impact at 100 % lifts the sub-bass on beats (dB, the auto rule's trigger)", some.subDb);
             check(std::fabs(some.holdDb - limiterHoldFor(quietReader, SR, 2, busy, 1.0f, &m.opening)) < 1e-6f, "effects: the same limiter level as limiterHoldFor", some.holdDb);
+            // Bass Restoration's own cost to the bass body, only when asked for; the rest stays the same.
+            const SongEffects bass = playThrough(quietReader, SR, 2, busy, 1.0f, &m.opening, nullptr, 0, 0, true);
+            check(some.bassBodyDb == 0.0f && bass.bassBodyDb < -0.02f && bass.bassBodyDb > -3.0f, "effects: what Bass Restoration takes from the bass body (dB)", bass.bassBodyDb);
+            check(bass.holdDb == some.holdDb && bass.subDb == some.subDb && bass.restore == some.restore, "effects: ...measured without changing the others", bass.subDb);
             // A section: only it is played (the loud part after 20 s needs the limiter, the quiet start doesn't).
             const SongEffects early = playThrough(reader, SR, 2, e, 1.0f, nullptr, nullptr, 2.0, 10.0);
             const SongEffects late = playThrough(reader, SR, 2, e, 1.0f, nullptr, nullptr, 22.0, 6.0);

@@ -103,6 +103,7 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
     // measured effects, so they follow a drag at once), and dragging one shifts every song (AutoProfile).
     val effects = meters?.songEffects?.takeIf { p.enabled && p.autoPerSong }
     val song = effects?.let { AutoProfile.apply(p, it) } ?: p
+    val autoBass = AutoProfile.decidesBass(effects)  // auto switches Bass Restoration, not its switch
     val listState = rememberLazyListState()
 
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = belowBars(16.dp, 16.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -174,8 +175,8 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                             }
                             Text(
                                 "Songs are analysed ahead of playback (and the whole library while charging). Each one starts " +
-                                    "from your settings, and its Dynamics, Impact, Presence and Air are corrected for what " +
-                                    "the engine measurably does to it: sharper cymbals, tone change, loudness range. Gentle rates every " +
+                                    "from your settings, and its Dynamics, Impact, Bass, Presence and Air are corrected for what " +
+                                    "the engine measurably does to it: sharper cymbals, tone change, thinner bass, loudness range. Gentle rates every " +
                                     "song as less squashed, so it's restored less. Those sliders sit at this song's own values; " +
                                     "drag one and other songs move to match.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -202,8 +203,10 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 16.dp, end = 12.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${i + 2}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(24.dp))
-                    Text(proc.label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                    Switch(checked = isOn(p, proc), onCheckedChange = { v -> onChange { setOn(it, proc, v) } }, enabled = p.enabled)
+                    // (Bass Restoration: auto decides per song, so its switch only shows what this song gets.)
+                    val auto = autoBass && proc == DspProcessor.BASS
+                    Text(if (auto) proc.label + " (Auto)" else proc.label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Switch(checked = isOn(if (auto) song else p, proc), onCheckedChange = { v -> onChange { setOn(it, proc, v) } }, enabled = p.enabled && !auto)
                 }
             }
         }
@@ -270,8 +273,18 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
             }
         }
         item(key = "bass") {
-            Section(DspProcessor.BASS.label, on = p.enabled && p.bassOn) {
-                LabeledSlider("Amount", p.bassLabel, p.bassPercent, 0f..100f, 1f) { v -> onChange { it.copy(bassPercent = v) } }
+            Section(DspProcessor.BASS.label, on = p.enabled && song.bassOn) {
+                LabeledSlider("Amount", song.bassLabel, song.bassPercent, 0f..100f, 1f) { v -> onChange { AutoProfile.setBass(it, v, effects) } }
+                if (autoBass) {
+                    Text(
+                        when {
+                            song.bassOn -> "Auto turned this on for this song. Set Amount to 0 to keep it off in every song."
+                            p.bassPercent <= 0f -> "Off in every song: raise Amount to let auto use it."
+                            else -> "Auto left this off: the song is already dynamic. Amount is your setting for other songs."
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 LabeledSlider("Bass Transition", "${signed(p.bassTransitionDb)} dB from the song", p.bassTransitionDb, -12f..12f, 0.5f) { v -> onChange { it.copy(bassTransitionDb = v) } }
                 GainMeter("Bass", meters?.bassDb ?: 0f, -20f, 12f)
             }

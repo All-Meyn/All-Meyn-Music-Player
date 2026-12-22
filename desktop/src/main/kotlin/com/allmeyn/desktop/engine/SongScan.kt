@@ -88,7 +88,7 @@ object SongScan {
         val played = if (base.autoPerSong) AutoProfile.apply(base, a) else base  // as the song will play
         val hold = a.holdFor(played.toNativeValues(a.clipped), played.toNativeOrder(), a.inputGain)
         val auto = AutoProfile.apply(base, a).takeIf { a.currentEffects != null }
-            ?.let { floatArrayOf(it.expansionPercent, it.impactPercent, it.presencePercent, it.airPercent) }
+            ?.let { floatArrayOf(it.expansionPercent, it.impactPercent, it.presencePercent, it.airPercent, if (it.enabled && it.bassOn) 1f else 0f, it.bassPercent) }
         // A file without ReplayGain tags: the gain from its measured loudness (NaN = none).
         val measuredDb = if (replayGainMode == ReplayGainMode.OFF) Float.NaN
         else MeasuredGain.db(path, a, replayGainMode == ReplayGainMode.ALBUM, ::analysis) ?: Float.NaN
@@ -164,7 +164,7 @@ object SongScan {
             val a = analyseSong(
                 synchronized(map) { map[path] }, f.length(), f.lastModified(), if (tagGain.isNaN()) 1f else tagGain, p, wantHold,
                 measure = { NativeEngine.analysisMeasure(h, it) },
-                play = { values, order, gain, opening, from, seconds -> NativeEngine.analysisPlay(h, values, order, gain, opening, from, seconds) },
+                play = { values, order, gain, opening, from, seconds, effects -> NativeEngine.analysisPlay(h, values, order, gain, opening, from, seconds, effects) },
                 // No tags: the gain from its measured loudness, as the player applies it.
                 measuredGain = if (!tagGain.isNaN()) null else { an -> MeasuredGain.linear(MeasuredGain.db(path, an, album, ::analysis)) },
             ) ?: return false

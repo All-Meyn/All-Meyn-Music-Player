@@ -84,6 +84,8 @@ void copyProfile(SongSeed& to, const SongSeed& from) {
     to.impactPercent = from.impactPercent;
     to.presencePercent = from.presencePercent;
     to.airPercent = from.airPercent;
+    to.bassOn = from.bassOn;
+    to.bassPercent = from.bassPercent;
 }
 }  // namespace
 
@@ -153,6 +155,8 @@ void DspStage::process(float* data, int frames, int64_t firstFrame) {
                 p.impactPercent = song_.impactPercent;
                 p.presencePercent = song_.presencePercent;
                 p.airPercent = song_.airPercent;
+                p.bassOn = song_.bassOn;
+                p.bassPercent = song_.bassPercent;
             }
             chain_->setParams(p);
         }

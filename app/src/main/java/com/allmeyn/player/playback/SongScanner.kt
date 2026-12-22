@@ -148,7 +148,7 @@ class SongScanner(private val context: Context) {
                 val a = analyseSong(
                     SongAnalyses.get(uri), st.st_size, st.st_mtime, ReplayGain.volumeFor(ReplayGain.pick(tags, mode)), params, wantHold,
                     measure = { NativeDsp.analysisMeasure(h, it) },
-                    play = { values, order, gain, opening, from, seconds -> NativeDsp.analysisPlay(h, values, order, gain, opening, from, seconds) },
+                    play = { values, order, gain, opening, from, seconds, effects -> NativeDsp.analysisPlay(h, values, order, gain, opening, from, seconds, effects) },
                     // No tags: the gain from its measured loudness, as the players apply it.
                     measuredGain = if (mode == ReplayGain.Mode.OFF || !tags.isEmpty) null else { an ->
                         MeasuredGain.linear(MeasuredGain.db(uri, an, mode == ReplayGain.Mode.ALBUM, SongAnalyses::get))

@@ -280,7 +280,7 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisMeas
  * presenceDb, topDb, lraDb, restore] (see SongEffects), or null if it failed or was cancelled.
  */
 JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisPlay(JNIEnv* env, jclass, jlong h, jfloatArray values, jintArray order,
-                                                                                jfloat inputGain, jfloatArray opening, jfloat fromSeconds, jfloat seconds) {
+                                                                                jfloat inputGain, jfloatArray opening, jfloat fromSeconds, jfloat seconds, jboolean effects) {
     Analysis* a = analysisOf(h);
     Params p;
     if (!paramsFrom(env, values, order, p)) return nullptr;
@@ -291,11 +291,11 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisPlay
         env->GetFloatArrayRegion(opening, 0, 5, o);
         s = {o[0], o[1], o[2], o[3], o[4]};
     }
-    const auto e = allmeyn::dsp::playThrough(*a, a->d->info.sample_rate, a->d->info.channels, p, inputGain, known ? &s : nullptr, &a->stop, fromSeconds, seconds);
+    const auto e = allmeyn::dsp::playThrough(*a, a->d->info.sample_rate, a->d->info.channels, p, inputGain, known ? &s : nullptr, &a->stop, fromSeconds, seconds, effects == JNI_TRUE);
     if (!e.ok) return nullptr;
-    const jfloat v[7] = {e.holdDb, e.hiDb, e.subDb, e.presenceDb, e.topDb, e.lraDb, e.restore};
-    jfloatArray out = env->NewFloatArray(7);
-    if (out) env->SetFloatArrayRegion(out, 0, 7, v);
+    const jfloat v[8] = {e.holdDb, e.hiDb, e.subDb, e.presenceDb, e.topDb, e.lraDb, e.restore, e.bassBodyDb};
+    jfloatArray out = env->NewFloatArray(8);
+    if (out) env->SetFloatArrayRegion(out, 0, 8, v);
     return out;
 }
 

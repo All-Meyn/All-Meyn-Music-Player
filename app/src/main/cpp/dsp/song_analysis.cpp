@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 namespace allmeyn::dsp {
@@ -70,7 +71,7 @@ double percentile(std::vector<double> v, double q) {
 
 /** One side (input or output) of what playThrough measures, on the mono (mid) signal. */
 struct Side {
-    Band sub, presence, top, hi;
+    Band sub, body, presence, top, hi;
     double total = 0;
     std::vector<long> hiHist = std::vector<long>(kHistBins, 0);  // 10 ms levels above 2 kHz
     double hiPower = 0;
@@ -81,6 +82,7 @@ struct Side {
     long hopCount = 0, hopFrames = 1;
     void setup(double sr) {
         sub.setup(20, 60, sr);
+        body.setup(60, 150, sr);
         presence.setup(2500, 6000, sr);
         top.setup(12000, 0, sr);
         hi.setup(2000, 0, sr);
@@ -88,9 +90,10 @@ struct Side {
         hopFrames = std::max(1L, std::lround(sr * 0.1));
     }
     void add(double x, bool count) {
-        const double s = sub.run(x), p = presence.run(x), t = top.run(x), h = hi.run(x);
+        const double s = sub.run(x), y = body.run(x), p = presence.run(x), t = top.run(x), h = hi.run(x);
         if (!count) return;
         sub.power += s * s;
+        body.power += y * y;
         presence.power += p * p;
         top.power += t * t;
         total += x * x;
@@ -295,7 +298,7 @@ SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, flo
 
 SongEffects playThrough(SongReader& reader, double sampleRate, int channels, const Params& p,
                         float inputGain, const DynamicsMeter::Start* opening, const volatile bool* stop,
-                        double fromSeconds, double seconds) {
+                        double fromSeconds, double seconds, bool withBass) {
     SongEffects e;
     if (channels < 1 || channels > kMaxChannels || sampleRate <= 0 || !reader.rewind()) return e;
     // A section only: decoded up to its start (cheap) and played from there.
@@ -307,6 +310,23 @@ SongEffects playThrough(SongReader& reader, double sampleRate, int channels, con
     q.compare = false;
     chain.setParams(q);
     chain.seedSong(opening, 1.0f);
+    // What Bass Restoration alone does to the bass body: its own chain, with the same Pre-gain.
+    std::unique_ptr<Chain> bassChain;
+    std::vector<float> bassBuf;
+    Band bassBody;
+    double bassTotal = 0;
+    if (withBass) {
+        Params b;
+        b.preGainDb = p.preGainDb;
+        b.limiterOn = true;
+        b.bassOn = true;
+        b.bassPercent = kBassProbePercent;
+        bassChain = std::make_unique<Chain>(sampleRate, channels);
+        bassChain->setParams(b);
+        bassChain->seedSong(opening, 1.0f);
+        bassBuf.resize((size_t) kBlock * channels);
+        bassBody.setup(60, 150, sampleRate);
+    }
     Side in, out;
     in.setup(sampleRate);
     out.setup(sampleRate);
@@ -332,6 +352,19 @@ SongEffects playThrough(SongReader& reader, double sampleRate, int channels, con
         if (inputGain != 1.0f) for (size_t i = 0; i < (size_t) n * channels; i++) buf[i] *= inputGain;
         std::copy(buf.begin(), buf.begin() + (long) n * channels, orig.begin());
         chain.process(buf.data(), n);
+        if (bassChain) {
+            std::copy(orig.begin(), orig.begin() + (long) n * channels, bassBuf.begin());
+            bassChain->process(bassBuf.data(), n);
+            for (int i = 0; i < n; i++) {
+                double x = 0;
+                for (int c = 0; c < channels; c++) x += bassBuf[(size_t) i * channels + c];
+                x /= channels;
+                const double y = bassBody.run(x);
+                if (frames + i < skip) continue;
+                bassBody.power += y * y;
+                bassTotal += x * x;
+            }
+        }
         const auto& m = chain.meters();
         deepest = std::min(deepest, m.limiterDb);
         restoreSum += m.restoreAmount;
@@ -357,6 +390,9 @@ SongEffects playThrough(SongReader& reader, double sampleRate, int channels, con
         e.topDb = change(in.top, out.top);
         e.hiDb = out.spikiness() - in.spikiness();
         e.lraDb = out.lra() - in.lra();
+        if (bassChain && bassTotal > 0) {
+            e.bassBodyDb = (float) (10.0 * std::log10((bassBody.power + 1e-30) / (in.body.power + 1e-30)) - 10.0 * std::log10(bassTotal / in.total));
+        }
     }
     e.ok = true;
     return e;
