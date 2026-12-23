@@ -68,12 +68,12 @@ jobjectArray toJava(JNIEnv* env, const std::vector<std::string>& items) {
 /**
  * [values] as the Android NativeDsp.setParams: [companderOn, expansion%, transitionDb, hfTransitionDb,
  * bassOn, bass%, bassTransitionDb, impactOn, impact%, impactReleaseMs, volumeDb, limiterOn, vocalOn,
- * presence%, detail%, air%, then the EQ, convOn, declipOn, preGainDb, compare, declipRepair, gentleRating, crossfeed, delta and deemphasis as on
+ * presence%, detail%, air%, then the EQ, convOn, declipOn, preGainDb, compare, declipRepair, gentleRating, crossfeed, delta, deemphasis and Deep Bass (on, amount%) as on
  * Android]; [order]: the processor ids (Vocal is always put first). False if too short.
  */
 bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, allmeyn::dsp::Params& p) {
     using allmeyn::dsp::kMaxEqBands;
-    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 9;
+    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 11;
     if (!values || !order || env->GetArrayLength(values) < kValues || env->GetArrayLength(order) < allmeyn::dsp::kNumProcessors) return false;
     const jsize length = std::min<jsize>(env->GetArrayLength(values), kMaxValues);
     jfloat v[kMaxValues] = {};
@@ -105,6 +105,8 @@ bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, allmeyn::dsp::
         if (length > convAt + 6) p.crossfeed = std::clamp((int) v[convAt + 6], 0, 3);  // then crossfeed (0 off .. 3 High)
         p.delta = length > convAt + 7 && v[convAt + 7] != 0;  // then hold to hear the changes
         p.deemphasis = length > convAt + 8 && v[convAt + 8] != 0;  // then this song's de-emphasis
+        p.deepBassOn = length > convAt + 9 && v[convAt + 9] != 0;  // then Deep Bass: on, amount
+        if (length > convAt + 10) p.deepBassPercent = v[convAt + 10];
     }
     for (int i = 0; i < allmeyn::dsp::kNumProcessors; i++) p.order[i] = o[i];
     return true;
@@ -255,7 +257,7 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetCon
     player().setConvolution(empty ? nullptr : std::move(s));
 }
 
-/** The DSP meters (Android NativeDsp layout, 12 floats) while the chain processes; else null. */
+/** The DSP meters (Android NativeDsp layout, kMeterCount floats) while the chain processes; else null. */
 JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerDspMeters(JNIEnv* env, jclass) {
     allmeyn::dsp::Meters m{};
     if (!player().dspMeters(m)) return nullptr;

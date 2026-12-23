@@ -113,6 +113,10 @@ struct Params {
     bool  delta = false;
     // This song was mastered with 50/15 us pre-emphasis (CD FLAGS PRE): de-emphasised first.
     bool  deemphasis = false;
+    // Deep Bass (after the processors, before crossfeed and the EQs): adds the octave below the upper
+    // bass, only as far as the song lacks it.
+    bool  deepBassOn = false;
+    float deepBassPercent = 75.0f;   // 0..100: the deep bass aimed for, against the upper bass (100 % = as loud)
     // Processing order of the processors (a permutation of 0..kNumProcessors-1). Vocal & Detail
     // Restoration always runs first: setParams moves it to the front whatever order is given.
     int   order[kNumProcessors] = {kVocal, kCompander, kBass, kImpact};
@@ -130,8 +134,10 @@ struct Meters {
     float limiterDb;            // the limiter's deepest gain reduction in the last call (<= 0)
     float restoreAmount;        // 0..1: how much restoring the song gets (less when it's already dynamic)
     float compareDb;            // gain that matches the untouched input to the engine's loudness (dB)
+    float deepBassDb;           // what Deep Bass adds, against the upper bass (dB); kDeepBassNone = nothing
 };
-constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1 + 1 + 1;
+constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1;
+constexpr float kDeepBassNone = -60.0f;
 
 /** juce::dsp::LinkwitzRileyFilter (LR4, TPT): both outputs, or the matching allpass. */
 class LR4 {
@@ -396,6 +402,57 @@ private:
     float microFor(float psr) const;
 };
 
+/**
+ * Deep Bass: the octave below the upper bass (46-104 Hz -> 23-52 Hz), for music whose lowest octave
+ * was never recorded or was rolled off. The upper bass is taken as one rotating vector (amplitude and
+ * phase); half its phase at the same amplitude is a clean tone an octave down that follows each
+ * note and its decay (no square wave to filter, as a flip-flop divider makes). Only what's missing
+ * is added: the song's own deep bass is measured against the upper bass (over seconds) and a song that has
+ * enough gets nothing. The result is mono, high-passed at 24 Hz (24 dB/octave), and only ever added:
+ * the music itself passes untouched, without delay or phase shift.
+ */
+class DeepBass {
+public:
+    void setup(double sampleRate);
+    void reset();
+    /** Judges the next song's own deep bass afresh; what's sounding carries on (gapless joins). */
+    void newSong() { heard_ = 0; }
+    /** What to add to each channel for this [mid] sample; [amount]: 0..1 (the level aimed for). */
+    float process(float mid, float amount);
+    /** The added level against the upper bass (linear, 0 = nothing). */
+    float fill() const { return fill_; }
+
+private:
+    struct Biquad {
+        double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+        void setup(bool high, double hz, double sr, double q);
+        double run(double x) {
+            const double y = b0 * x + z1;
+            z1 = b1 * x - a1 * y + z2;
+            z2 = b2 * x - a2 * y;
+            return y;
+        }
+    };
+    /** A band as a slowly moving vector: shifted down to 0 Hz and low-passed (4th order). */
+    struct Vector {
+        double cosW = 1, sinW = 0, c = 1, s = 0;  // the oscillator at the band's centre
+        Biquad re[2], im[2];
+        double x = 0, y = 0;
+        void setup(double centreHz, double halfWidthHz, double sr);
+        void reset();
+        void run(double v);
+    };
+    Vector upper_, lower_;
+    double halfC_ = 1, halfS_ = 0;   // the oscillator at half the upper band's centre
+    double halfCosW_ = 1, halfSinW_ = 0;
+    double hx_ = 1, hy_ = 0;         // direction of the halved vector (kept continuous)
+    double upperPower_ = 0, lowerPower_ = 0, averageC_ = 0, fillC_ = 0, warmFrames_ = 1;
+    long heard_ = 0;
+    long quiet_ = 0, armFrames_ = 1;
+    float fill_ = 0;
+    Biquad high_[2];
+};
+
 class Chain {
 public:
     Chain(double sampleRate, int channels);
@@ -427,7 +484,7 @@ public:
      * A new song begins (gapless join or the next song): the limiter's held level is let go and
      * the dynamics meter starts learning the new song (restoring fades in again).
      */
-    void newSong() { limiter.newSong(); dynMeter.reset(); limiterSeedPending = false; }
+    void newSong() { limiter.newSong(); dynMeter.reset(); deepBass.newSong(); limiterSeedPending = false; }
     /**
      * The song that just started was analysed: the dynamics meter starts from [opening] (null =
      * unknown), and the limiter holds [limiterDb] (dB, <= 0; > 0 = unknown) from its start.
@@ -468,6 +525,7 @@ private:
     void runConv(float x[kMaxChannels], int n);
     void runCrossfeed(float x[kMaxChannels], int n);
     void setupDeemphasis();
+    void runDeepBass(float x[kMaxChannels], int n);
     void setCrossfeedLevel(int level);
     void matchPhase(float dry[kMaxChannels]);
     void takeOfferedConvolution();
@@ -536,6 +594,9 @@ private:
     bool deemphasisOn = false;
     float deA0 = 1, deA1 = 0, deB1 = 0;
     float deX[kMaxChannels] {}, deY[kMaxChannels] {};
+    DeepBass deepBass;
+    Smoothed deepBassMix, deepBassAmount;
+    bool deepBassFresh = true;
     Smoothed crossfeedMix;
     int crossfeedLevel = 0;
     float xfA0Lo = 0, xfB1Lo = 0, xfA0Hi = 1, xfA1Hi = 0, xfB1Hi = 0, xfGain = 1;

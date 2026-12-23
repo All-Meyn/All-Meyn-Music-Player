@@ -18,7 +18,7 @@ class SettingsBackupTest {
     @Test fun roundTrip() {
         val eq = EqProfile("HD 650", -6f, listOf(EqBand(EqFilterType.LOW_SHELF, 105f, 5.5f, 0.71f), EqBand(EqFilterType.PEAK, 3000f, -2f, 2f)))
         val dsp = DspParams(
-            enabled = true, expansionPercent = 30f, impactPercent = 20f, gentleRating = true, crossfeed = 2, volumeDb = -3f,
+            enabled = true, expansionPercent = 30f, impactPercent = 20f, gentleRating = true, crossfeed = 2, deepBassOn = true, deepBassPercent = 65f, volumeDb = -3f,
             eqOn = true, eq = eq, convOn = true, convGainDb = -2f,
             conv = ConvolutionFilter(ConvKind.GRAPHIC, "Mine", graphic = listOf(GraphicPoint(20f, 1f), GraphicPoint(20000f, -2f))),
         )

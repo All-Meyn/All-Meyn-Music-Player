@@ -49,6 +49,8 @@ import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.dsp.AutoProfile
 import com.allmeyn.player.playback.LibraryAnalysis
 import com.allmeyn.player.dsp.DECLIPPER_LABEL
+import com.allmeyn.player.dsp.DEEP_BASS_LABEL
+import com.allmeyn.player.dsp.deepBassLine
 import com.allmeyn.player.dsp.restoreLabel
 import com.allmeyn.player.dsp.ConvKind
 import com.allmeyn.player.dsp.ConvolutionFiles
@@ -189,7 +191,7 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
         item(key = "chainTitle") {
             Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         }
-        // The chain runs in a fixed order: De-clipper, Vocal & Detail, Bass, Impact, Compressor / Expander.
+        // The chain runs in a fixed order: De-clipper, Vocal & Detail, Bass, Impact, Compressor / Expander, Deep Bass.
         item(key = "chain-declip") {
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 16.dp, end = 12.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -207,6 +209,15 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                     val auto = autoBass && proc == DspProcessor.BASS
                     Text(if (auto) proc.label + " (Auto)" else proc.label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
                     Switch(checked = isOn(if (auto) song else p, proc), onCheckedChange = { v -> onChange { setOn(it, proc, v) } }, enabled = p.enabled && !auto)
+                }
+            }
+        }
+        item(key = "chain-deepbass") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(start = 16.dp, end = 12.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${DspParams.CHAIN.size + 2}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(24.dp))
+                    Text(DEEP_BASS_LABEL, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Switch(checked = p.deepBassOn, onCheckedChange = { v -> onChange { it.copy(deepBassOn = v) } }, enabled = p.enabled)
                 }
             }
         }
@@ -306,6 +317,21 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                 LabeledSlider("Transition", "${signed(p.transitionDb)} dB from the song", p.transitionDb, -12f..12f, 0.5f) { v -> onChange { it.copy(transitionDb = v) } }
                 LabeledSlider("HF Trim", "${signed(p.hfTransitionDb)} dB", p.hfTransitionDb, -10f..10f, 0.5f) { v -> onChange { it.copy(hfTransitionDb = v) } }
                 BandMeters(meters?.companderDb, -20f, 12f)
+            }
+        }
+        item(key = "deepbass") {
+            Section(DEEP_BASS_LABEL, on = p.enabled && p.deepBassOn) {
+                LabeledSlider("Amount", p.deepBassLabel, p.deepBassPercent, 0f..100f, 1f) { v -> onChange { it.copy(deepBassPercent = v) } }
+                Text(
+                    "Makes an octave below the upper bass (23-52 Hz) for songs whose deepest bass is missing or weak, and " +
+                       "adds only what's missing: a song with enough deep bass of its own gets nothing. It's new bass, not " +
+                       "the original's, so use it to taste. Needs headphones or speakers that reach that low.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                val added = meters?.deepBassDb
+                if (p.enabled && p.deepBassOn && added != null) {
+                    Text(deepBassLine(added), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
         item(key = "output") {

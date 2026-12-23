@@ -1470,6 +1470,77 @@ int main() {
         check(std::fabs(20 * std::log10(g) + 1.0) < 0.01, "limiter seed: rises to the next song's level (dB)", 20 * std::log10(g));
     }
 
+    // Deep Bass: the octave below the upper bass, only as far as the song lacks it.
+    {
+        // Level (dB) of [hz] in [v]'s left channel from 6 s on.
+        auto level = [](const std::vector<float>& v, double hz) {
+            const size_t from = (size_t) (6 * SR), n = v.size() / 2 - from;
+            double c = 0, s = 0;
+            for (size_t i = 0; i < n; i++) {
+                const double w = 0.5 - 0.5 * std::cos(2 * PI * (double) i / (double) n), x = v[2 * (from + i)] * w, a = 2 * PI * hz * (double) i / SR;
+                c += x * std::cos(a);
+                s += x * std::sin(a);
+            }
+            return 20 * std::log10(4 * std::sqrt(c * c + s * s) / (double) n + 1e-9);
+        };
+        Params p; p.deepBassOn = true; p.deepBassPercent = 50;
+        const auto note = sine(80, -20, 12);
+        const auto out = run(p, note);
+        const double in80 = level(note, 80), sub40 = level(out, 40);
+        check(std::fabs(sub40 - (in80 - 6.02)) < 0.5, "deep bass: 80 Hz gets 40 Hz, 6 dB under it at 50 % (dB)", sub40 - in80);
+        check(std::fabs(level(out, 80) - in80) < 0.001, "deep bass: the note itself is untouched (dB)", level(out, 80) - in80);
+        const double other = std::max({level(out, 20), level(out, 120), level(out, 160)}) - in80;
+        check(other < -55, "deep bass: a clean tone, no harmonics (dB)", other);
+        // The song has its own 40 Hz at that level: nothing added, bit for bit.
+        auto full = note;
+        const auto low = sine(40, -24, 12);
+        for (size_t i = 0; i < full.size(); i++) full[i] += low[i];
+        const auto kept = run(p, full);
+        double diff = 0;
+        for (size_t i = (size_t) (2 * 8 * SR); i < full.size(); i++) diff = std::fmax(diff, std::fabs(kept[i] - full[i]));
+        check(diff < 1e-5, "deep bass: a song with enough of its own gets nothing", diff);
+        // Voices and treble: nothing below them.
+        const auto voice = sine(300, -20, 12);
+        const auto same = run(p, voice);
+        diff = 0;
+        for (size_t i = 0; i < voice.size(); i++) diff = std::fmax(diff, std::fabs(same[i] - voice[i]));
+        check(diff < 1e-4, "deep bass: 300 Hz makes none", diff);
+        // Hold to hear the changes: only the added tone.
+        Params d = p; d.delta = true;
+        const auto only = run(d, note);
+        check(level(only, 80) - in80 < -80 && std::fabs(level(only, 40) - sub40) < 0.01, "deep bass: the changes alone are the added tone (80 Hz left, dB)", level(only, 80) - in80);
+        // A gapless join under a held note: no step in what's added, and learned again.
+        Chain c(SR, 2);
+        c.setParams(p);
+        auto held = sine(80, -20, 14);
+        const int half = (int) (7 * SR);
+        c.process(held.data(), half);
+        c.newSong();
+        c.process(held.data() + 2 * half, (int) held.size() / 2 - half);
+        double step = 0;
+        for (int i = half - 200; i < half + 200; i++) step = std::fmax(step, std::fabs(held[2 * (i + 1)] - 2 * held[2 * i] + held[2 * (i - 1)]));
+        check(step < 2.5e-5, "deep bass: no click at a gapless join (2nd difference)", step);
+        check(std::fabs(level(held, 40) - sub40) < 3, "deep bass: ...and the next song gets its own amount", level(held, 40) - in80);
+        check(c.meters().deepBassDb > -7 && c.meters().deepBassDb < -5.5, "deep bass: the meter reads what's added (dB)", c.meters().deepBassDb);
+        // Mono, and at the hi-res rates.
+        for (double rate : {44100.0, 192000.0}) {
+            Chain h(rate, 1);
+            h.setParams(p);
+            double e = 0;
+            float block[256];
+            long at = 0;
+            for (; at < (long) (10 * rate);) {
+                for (float& v : block) v = (float) (0.1 * std::sin(2 * PI * 80 * (double) at++ / rate));
+                float dry[256];
+                std::copy(block, block + 256, dry);
+                h.process(block, 256);
+                if (at > (long) (8 * rate)) for (int k = 0; k < 256; k++) e += (block[k] - dry[k]) * (block[k] - dry[k]);
+            }
+            const double db = 10 * std::log10(e / (2 * rate) / (0.1 * 0.1 / 2));
+            check(std::fabs(db + 6.0) < 0.6, rate < 50000 ? "deep bass: mono at 44.1 kHz (dB)" : "deep bass: ...and at 192 kHz (dB)", db);
+        }
+    }
+
     std::printf(failures ? "%d DSP test(s) FAILED\n" : "DSP tests passed\n", failures);
     return failures ? 1 : 0;
 }
