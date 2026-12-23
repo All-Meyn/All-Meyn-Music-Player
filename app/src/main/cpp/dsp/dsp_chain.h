@@ -116,7 +116,7 @@ struct Params {
     // Deep Bass (after the processors, before crossfeed and the EQs): adds the octave below the upper
     // bass, only as far as the song lacks it.
     bool  deepBassOn = false;
-    float deepBassPercent = 50.0f;   // 0..100: the deep bass aimed for, against the upper bass (100 % = as loud)
+    float deepBassPercent = 75.0f;   // 0..100: the deep bass aimed for, against the upper bass (100 % = as loud)
     // Processing order of the processors (a permutation of 0..kNumProcessors-1). Vocal & Detail
     // Restoration always runs first: setParams moves it to the front whatever order is given.
     int   order[kNumProcessors] = {kVocal, kCompander, kBass, kImpact};

@@ -60,7 +60,7 @@ data class DspParams(
      * makes new bass rather than restoring dynamics: off by default.
      */
     val deepBassOn: Boolean = false,
-    val deepBassPercent: Float = 50f,    // 0..100: how loud the deep bass should be against the upper bass
+    val deepBassPercent: Float = 75f,    // 0..100 (75: the user's choice by ear): how loud the deep bass should be against the upper bass
     val volumeDb: Float = 0f,            // -40..+10
     /** True-peak limiter at -1 dBTP, last (replaced Soft Clip). On by default: a safety net. */
     val limiterOn: Boolean = true,

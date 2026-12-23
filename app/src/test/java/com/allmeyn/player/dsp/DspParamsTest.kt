@@ -61,8 +61,8 @@ class DspParamsTest {
             impactReleaseMs = 300f, volumeDb = -2f, limiterOn = true, declipOn = true,
             vocalOn = true, presencePercent = 60f, detailPercent = 30f, airPercent = 10f,
             order = listOf(DspProcessor.VOCAL, DspProcessor.BASS, DspProcessor.IMPACT, DspProcessor.COMPANDER))
-        // The 16 processor values, the headphone EQ (off, 0 dB preamp, no filters), convolution off, De-clipper on, Pre-gain, compare off, rebuilding, Gentle, crossfeed, changes, de-emphasis, Deep Bass off at 50 %.
-        assertArrayEquals(floatArrayOf(1f, -20f, -25f, 2f, 0f, 40f, -18f, 1f, 75f, 300f, -2f, 1f, 1f, 60f, 30f, 10f, 0f, 0f, 0f, 0f, 1f, -8f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 50f), p.toNativeValues(), 0f)
+        // The 16 processor values, the headphone EQ (off, 0 dB preamp, no filters), convolution off, De-clipper on, Pre-gain, compare off, rebuilding, Gentle, crossfeed, changes, de-emphasis, Deep Bass off at 75 %.
+        assertArrayEquals(floatArrayOf(1f, -20f, -25f, 2f, 0f, 40f, -18f, 1f, 75f, 300f, -2f, 1f, 1f, 60f, 30f, 10f, 0f, 0f, 0f, 0f, 1f, -8f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 75f), p.toNativeValues(), 0f)
         assertEquals(1f, p.copy(compare = true).toNativeValues().let { it[it.size - 8] })
         assertArrayEquals(intArrayOf(3, 1, 2, 0), p.toNativeOrder())
     }
