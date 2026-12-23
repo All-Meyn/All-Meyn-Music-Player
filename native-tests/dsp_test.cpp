@@ -1427,6 +1427,24 @@ int main() {
             const SongEffects bass = playThrough(quietReader, SR, 2, busy, 1.0f, &m.opening, nullptr, 0, 0, true);
             check(some.bassBodyDb == 0.0f && bass.bassBodyDb < -0.02f && bass.bassBodyDb > -3.0f, "effects: what Bass Restoration takes from the bass body (dB)", bass.bassBodyDb);
             check(bass.holdDb == some.holdDb && bass.subDb == some.subDb && bass.restore == some.restore, "effects: ...measured without changing the others", bass.subDb);
+            // The level change, Pre-gain aside, and Transition as a plain level.
+            check(std::fabs(none.levelDb) < 0.01f, "effects: an untouched song keeps its level (dB)", none.levelDb);
+            Params lower = busy; lower.preGainDb = -8;
+            const float at0 = playThrough(quietReader, SR, 2, lower, 1.0f, &m.opening).levelDb;
+            lower.transitionDb = 3;
+            const SongEffects moved = playThrough(quietReader, SR, 2, lower, 1.0f, &m.opening);
+            check(std::fabs(at0) < 3.0f && moved.levelDb < at0 - 0.05f, "effects: Transition up turns the song down (dB)", moved.levelDb - at0);
+            // Hits every 0.4 s over a steady tone: that's the gap; without them there's none.
+            std::vector<float> beat((size_t) (20 * SR) * 2), steady((size_t) (20 * SR) * 2);
+            for (size_t i = 0; i < beat.size() / 2; i++) {
+                const double t = (double) i / SR, hit = std::fmod(t, 0.4);
+                steady[2 * i] = steady[2 * i + 1] = (float) (0.05 * std::sin(2 * PI * 440 * t));
+                beat[2 * i] = beat[2 * i + 1] = (float) (steady[2 * i] + 0.4 * std::exp(-hit * 25.0) * std::sin(2 * PI * 100 * t));
+            }
+            MemReader beatReader(beat), steadyReader(steady);
+            const float gap = playThrough(beatReader, SR, 2, off, 1.0f, nullptr).hitGapMs;
+            check(std::fabs(gap - 400.0f) < 11.0f, "effects: the time between hits (ms)", gap);
+            check(playThrough(steadyReader, SR, 2, off, 1.0f, nullptr).hitGapMs == 0.0f, "effects: a steady tone has no hits", 0);
             // A section: only it is played (the loud part after 20 s needs the limiter, the quiet start doesn't).
             const SongEffects early = playThrough(reader, SR, 2, e, 1.0f, nullptr, nullptr, 2.0, 10.0);
             const SongEffects late = playThrough(reader, SR, 2, e, 1.0f, nullptr, nullptr, 22.0, 6.0);

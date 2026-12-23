@@ -33,7 +33,7 @@ data class DspParams(
     val declipAuto: Boolean = false,
     /**
      * Auto settings per song: each analysed song plays with its own Dynamics, Impact, Bass
-     * (switched on and off too), Presence and Air ([AutoProfile]); songs not analysed yet use the sliders.
+     * (switched on and off too), Presence, Air, Transitions and Release ([AutoProfile]); songs not analysed yet use the sliders.
      */
     val autoPerSong: Boolean = true,
     /**

@@ -801,6 +801,13 @@ static void autoProfileTests() {
     stage.meters(bm);
     check(bm.bassDb < -0.05f, "auto settings: ...and switched on by its own settings (dB)", bm.bassDb);
     check(queued > 0.5f, "auto settings: ...and by a song already queued (dB)", queued);
+    // Its own Bass Transition: a lower pivot turns the bass up.
+    const float bassWas = bm.bassDb;
+    seed.bassTransitionDb = -6;
+    stage.updateProfile(seed);
+    impactOver(1);
+    stage.meters(bm);
+    check(bm.bassDb > bassWas + 0.2f, "auto settings: ...and its own Bass Transition (dB)", bm.bassDb - bassWas);
 }
 
 // ---- ReplayGain -------------------------------------------------------------------------------------
