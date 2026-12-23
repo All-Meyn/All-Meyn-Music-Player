@@ -46,6 +46,8 @@ import com.allmeyn.player.library.Album
 import com.allmeyn.player.library.Artist
 import com.allmeyn.player.library.FolderNode
 import com.allmeyn.player.library.LibraryIndex
+import com.allmeyn.player.library.SmartList
+import com.allmeyn.player.ui.LocalSongHistory
 import com.allmeyn.player.library.Track
 
 /** Where the main area is. Library sections are roots; detail screens are pushed on top. */
@@ -59,6 +61,8 @@ sealed interface Route {
     data object Queue : Route
     data object Playlists : Route
     data class PlaylistPage(val id: String) : Route
+    /** Favorites, Recently added ... */
+    data class SmartPage(val list: SmartList) : Route
     /** The Restoration Engine. */
     data object Dsp : Route
     data object Eq : Route
@@ -290,6 +294,7 @@ fun QueueScreen(player: PlayerController) {
 fun LazyListScope.trackList(tracks: List<Track>, player: PlayerController, showAlbum: Boolean, numbered: Boolean) {
     itemsIndexed(tracks, key = { i, t -> "$i:${t.uri}" }) { i, track ->
         val addTo = LocalAddToPlaylist.current
+        val history = LocalSongHistory.current
         // Classical (an album's list): the work its movements belong to, above the first of them.
         if (numbered) LibraryIndex.workHeading(tracks, i)?.let { w ->
             Text(
@@ -302,10 +307,14 @@ fun LazyListScope.trackList(tracks: List<Track>, player: PlayerController, showA
             current = player.current?.uri == track.uri,
             onClick = { player.play(tracks, i) },
             menu = {
-                listOf(
+                listOfNotNull(
                     ContextMenuItem("Play next") { player.playNext(track) },
                     ContextMenuItem("Add to queue") { player.addToQueue(track) },
                     ContextMenuItem("Add to playlist…") { addTo(listOf(track)) },
+                    history?.let { h ->
+                        val favorite = h.isFavorite(track.uri)
+                        ContextMenuItem(if (favorite) "Remove from favorites" else "Add to favorites") { h.setFavorite(track.uri, !favorite) }
+                    },
                 )
             },
         )

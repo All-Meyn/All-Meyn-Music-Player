@@ -47,27 +47,50 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.allmeyn.player.library.Playlist
 import com.allmeyn.player.library.PlaylistOps
+import com.allmeyn.player.library.SmartList
+import com.allmeyn.player.library.SongHistory
+import com.allmeyn.player.library.SongRecord
 import com.allmeyn.player.library.Track
 
 /** Opens the "Add to playlist" dialog for some songs. Provided by AppRoot; used by song menus. */
 val LocalAddToPlaylist = staticCompositionLocalOf<(List<Track>) -> Unit> { {} }
 
 @Composable
-fun PlaylistsList(playlists: List<Playlist>, byUri: Map<String, Track>, onOpen: (Playlist) -> Unit, onCreate: (String) -> Unit) {
+fun PlaylistsList(
+    playlists: List<Playlist>,
+    byUri: Map<String, Track>,
+    history: Map<String, SongRecord>,
+    onOpenSmart: (SmartList) -> Unit,
+    onOpen: (Playlist) -> Unit,
+    onCreate: (String) -> Unit,
+) {
     var naming by rememberSaveable { mutableStateOf(false) }
     if (naming) NameDialog("New playlist", "", onDismiss = { naming = false }) { naming = false; onCreate(it) }
-    if (playlists.isEmpty()) {
-        EmptyState(
-            PlayerIcons.Playlist, "No playlists yet",
-            "Make one here, long-press a song and pick \"Add to playlist\", or save the queue as one.",
-            action = "New playlist", onAction = { naming = true },
-        )
-        return
-    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = belowBars(bottom = 8.dp)) {
+        // The lists that fill themselves.
+        items(SmartList.entries, key = { "smart:" + it.id }) { list ->
+            val songs = remember(list, history, byUri) { SongHistory.songs(list, history, byUri) }
+            Row(
+                Modifier.fillMaxWidth().clickable { onOpenSmart(list) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Artwork(songs.firstOrNull { it.art.isNotEmpty() }?.art.orEmpty(), Modifier.size(52.dp), corner = 6.dp, size = 52.dp)
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(list.title, fontWeight = FontWeight.SemiBold)
+                    Text(countOf(songs.size, "song"), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         item {
             Button(onClick = { naming = true }, modifier = Modifier.padding(16.dp), glass = AppGlass.prominent()) {
                 Icon(Icons.Filled.Add, null); Text("New playlist", Modifier.padding(start = 4.dp))
+            }
+            if (playlists.isEmpty()) {
+                Text(
+                    "No playlists of your own yet. Make one here, long-press a song and pick \"Add to playlist\", or save the queue as one.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
         }
         items(playlists, key = { it.id }) { p ->
@@ -82,6 +105,39 @@ fun PlaylistsList(playlists: List<Playlist>, byUri: Map<String, Track>, onOpen: 
                     Text(countOf(p.uris.size, "song"), style = MaterialTheme.typography.bodySmall)
                 }
             }
+        }
+    }
+}
+
+/** Favorites, Recently added, Recently played or Most played: a list that fills itself. */
+@Composable
+fun SmartListDetail(list: SmartList, history: Map<String, SongRecord>, byUri: Map<String, Track>, playingUri: String, player: PlayerUi) {
+    val tracks = remember(list, history, byUri) { SongHistory.songs(list, history, byUri) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = belowBars(bottom = 8.dp)) {
+        item {
+            val dur = tracks.sumOf { it.durationMs }
+            DetailHeader(
+                tracks.firstOrNull { it.art.isNotEmpty() }?.art.orEmpty(), list.title, "",
+                listOfNotNull(countOf(tracks.size, "song"), formatTime(dur).takeIf { dur > 0 }).joinToString(" · "),
+            )
+            PlayShuffleRow(tracks, player)
+            if (tracks.isEmpty()) {
+                Text(
+                    list.empty, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+        }
+        itemsIndexed(tracks, key = { _, t -> t.uri }) { i, t ->
+            TrackRow(
+                t, playing = t.uri == playingUri,
+                leading = { Artwork(t.art, Modifier.size(44.dp), corner = 4.dp, size = 44.dp) },
+                subtitle = listOfNotNull(
+                    t.artist.ifBlank { null }, t.album.ifBlank { null },
+                    history[t.uri]?.plays?.takeIf { list == SmartList.MOST_PLAYED }?.let { countOf(it, "play") },
+                ).joinToString(" · "),
+                player = player,
+            ) { player.playTracks(tracks, i) }
         }
     }
 }

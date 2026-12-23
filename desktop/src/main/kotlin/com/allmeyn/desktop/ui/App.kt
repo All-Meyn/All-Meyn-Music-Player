@@ -67,6 +67,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.allmeyn.player.library.Track
 import com.allmeyn.player.playback.SleepTimer
+import com.allmeyn.player.ui.LocalSongHistory
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -142,6 +144,8 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
     }
     val stack = remember { mutableStateListOf<Route>(Route.Albums) }
     var query by remember { mutableStateOf("") }
+    val history by library.history.state.collectAsState()
+    LaunchedEffect(player) { player.onPlayed = library.history::played }  // Recently / Most played
     LaunchedEffect(Unit) { library.start() }
     // The queue comes back as it was (paused), once the library is there; then it's saved as it
     // changes (the position at most every 10 s while playing) and when the app closes.
@@ -227,7 +231,7 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
     val chooseFolder: () -> Unit = { pickFolder()?.let { scope.launch { library.addFolder(it) } } }
     var addingToPlaylist by remember { mutableStateOf<List<Track>?>(null) }
 
-    CompositionLocalProvider(LocalAddToPlaylist provides { tracks -> if (tracks.isNotEmpty()) addingToPlaylist = tracks }) {
+    CompositionLocalProvider(LocalSongHistory provides library.history, LocalAddToPlaylist provides { tracks -> if (tracks.isNotEmpty()) addingToPlaylist = tracks }) {
     // The playing song's cover, blurred and slowly turning, behind everything (the glass refracts it).
     ArtBackdrop(player.current?.art.orEmpty(), backdrop, playing = player.state == PlayState.PLAYING)
     Column(Modifier.fillMaxSize()) {
@@ -268,7 +272,7 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
                 val view = library.view
                 val route = stack.last()
                 val needsMusic = route !is Route.Settings && route !is Route.Queue && route !is Route.Dsp && route !is Route.Eq && route !is Route.Dac && route !is Route.NowPlaying &&
-                    route !is Route.Playlists && route !is Route.PlaylistPage
+                    route !is Route.Playlists && route !is Route.PlaylistPage && route !is Route.SmartPage
                 when {
                     query.isNotBlank() -> SearchResults(
                         view.search.find(query), player,
@@ -285,7 +289,8 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
                         Route.Songs -> SongList(view.songs, player)
                         is Route.Folders -> FolderBrowser(view.folders, route.path, player, onOpen = { push(Route.Folders(it)) }, onBack = if (stack.size > 1) ::back else null)
                         Route.Queue -> QueueScreen(player)
-                        Route.Playlists -> PlaylistsScreen(library.playlists, view, onOpen = { push(Route.PlaylistPage(it.id)) })
+                        Route.Playlists -> PlaylistsScreen(library.playlists, view, history, onOpenSmart = { push(Route.SmartPage(it)) }, onOpen = { push(Route.PlaylistPage(it.id)) })
+                        is Route.SmartPage -> SmartListPage(route.list, history, view, player, onBack = ::back)
                         is Route.PlaylistPage -> library.playlists.all.firstOrNull { it.id == route.id }
                             ?.let { PlaylistPage(it, library.playlists, view, player, onBack = ::back) } ?: Missing(::back)
                         Route.NowPlaying -> NowPlayingScreen(player, replayGain, output, onBack = { if (stack.size > 1) back() else go(Route.Albums) })

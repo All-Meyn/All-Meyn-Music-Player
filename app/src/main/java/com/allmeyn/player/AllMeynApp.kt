@@ -6,6 +6,7 @@ import androidx.media3.common.util.UnstableApi
 import com.allmeyn.player.audio.AllMeynRenderersFactory
 import com.allmeyn.player.library.MusicLibrary
 import com.allmeyn.player.library.PlaylistStore
+import com.allmeyn.player.library.SongHistory
 import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.playback.BluetoothCodecMonitor
 import com.allmeyn.player.playback.LibraryAnalysis
@@ -17,6 +18,7 @@ import com.allmeyn.player.plugin.LevelMeterPlugin
 import com.allmeyn.player.plugin.PluginHost
 import com.allmeyn.player.usb.UsbAudioDriver
 import com.allmeyn.player.usb.UsbDacManager
+import java.io.File
 
 @UnstableApi
 class AllMeynApp : Application() {
@@ -36,7 +38,10 @@ class AllMeynApp : Application() {
     val usbDriver by lazy { UsbAudioDriver(this) }
 
     /** Music library: folders the user picked, scanned and cached. */
-    val library by lazy { MusicLibrary(this) }
+    val library by lazy { MusicLibrary(this) { history.librarySeen(it) } }
+
+    /** Favorites and play history (song_history.tsv). */
+    val history by lazy { SongHistory(File(filesDir, "song_history.tsv")) }
 
     /** User playlists (playlists.json). */
     val playlists by lazy { PlaylistStore(this) }
