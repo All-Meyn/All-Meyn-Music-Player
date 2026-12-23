@@ -46,7 +46,7 @@ SHA-256 checksums in `SHA256SUMS.txt`.
 ## Restoration Engine
 <img src="docs/restoration-engine-icon.png" height="56" alt="Restoration Engine mark">
 
-Many recordings lose something before they reach you: loudness-war mastering clips the peaks, squashes the dynamics and dulls the attacks, and MP3/AAC encoding cuts off the treble. The Restoration Engine is a chain of five stages that puts some of it back. It's All-Meyn's own DSP, built from the Tetra-Expand plugin, and it runs in this fixed order:
+Many recordings lose something before they reach you: loudness-war mastering clips the peaks, squashes the dynamics and dulls the attacks, and MP3/AAC encoding cuts off the treble. The Restoration Engine is a chain of six stages that puts some of it back. It's All-Meyn's own DSP, built from the Tetra-Expand plugin, and it runs in this fixed order:
 
 It starts with **Pre-gain** (−8 dB by default), which turns the music down so the stages after it have room to restore peaks and punch without overdriving.
 
@@ -55,6 +55,7 @@ It starts with **Pre-gain** (−8 dB by default), which turns the music down so 
 3. **Bass Restoration:** gives low notes back their weight and movement, below 150 Hz.
 4. **Impact Restoration:** brings back the punch of drum hits and other attacks that limiting flattened (up to +12 dB, only on the attack).
 5. **Compressor / Expander:** expands squashed dynamics or, if you prefer, evens them out, in four frequency bands.
+6. **Deep Bass** (off by default): for songs whose lowest octave is missing or weak. It makes a clean tone an octave below the upper bass (23–52 Hz) that follows each note, and adds only as much as the song lacks. This is new bass, not the original's.
 
 Each stage has its own switch and settings, with live meters. The Headphone EQ comes after them with its own switch, then Volume and a **true-peak limiter** that keeps the output, including the peaks between samples, at or below −1 dBTP, so rebuilt peaks and EQ boosts never clip your DAC. At a loud peak it turns the song down just enough and holds that level to the end of the song, so the volume never pumps; until it has to, it leaves the audio alone.
 

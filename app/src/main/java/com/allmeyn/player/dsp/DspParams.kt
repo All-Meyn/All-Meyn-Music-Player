@@ -55,6 +55,12 @@ data class DspParams(
     val presencePercent: Float = 50f,    // 0..100
     val detailPercent: Float = 25f,      // 0..100
     val airPercent: Float = 5f,         // 0..100
+    /**
+     * Deep Bass: adds the octave below the upper bass (23-52 Hz), only as far as the song lacks it. It
+     * makes new bass rather than restoring dynamics: off by default.
+     */
+    val deepBassOn: Boolean = false,
+    val deepBassPercent: Float = 75f,    // 0..100 (75: the user's choice by ear): how loud the deep bass should be against the upper bass
     val volumeDb: Float = 0f,            // -40..+10
     /** True-peak limiter at -1 dBTP, last (replaced Soft Clip). On by default: a safety net. */
     val limiterOn: Boolean = true,
@@ -100,6 +106,7 @@ data class DspParams(
             presencePercent = presencePercent.coerceIn(0f, 100f),
             detailPercent = detailPercent.coerceIn(0f, 100f),
             airPercent = airPercent.coerceIn(0f, 100f),
+            deepBassPercent = deepBassPercent.coerceIn(0f, 100f),
             volumeDb = volumeDb.coerceIn(-40f, 10f),
             preGainDb = preGainDb.coerceIn(-12f, 0f),
             crossfeed = crossfeed.coerceIn(0, 3),
@@ -128,10 +135,10 @@ data class DspParams(
                     it in processorsOn -> it.label
                     else -> null
                 }
-            }
+            } + listOfNotNull(if (deepBassOn) DEEP_BASS_LABEL else null)
 
     /** The Restoration Engine changes the audio (on, with Pre-gain, the De-clipper, a processor or a volume change). */
-    val restorationActive: Boolean get() = enabled && (preGainDb != 0f || declipOn || declipAuto || companderOn || bassOn || impactOn || vocalOn || volumeDb != 0f)
+    val restorationActive: Boolean get() = enabled && (preGainDb != 0f || declipOn || declipAuto || companderOn || bassOn || impactOn || vocalOn || deepBassOn || volumeDb != 0f)
 
     /** Whether the chain changes the audio at all: the Restoration Engine or either EQ. */
     val processes: Boolean get() = restorationActive || eqActive || convActive || crossfeed > 0
@@ -173,6 +180,8 @@ data class DspParams(
         crossfeed.coerceIn(0, 3).toFloat(),
         if (restorationActive && delta && !compare) 1f else 0f,
         if (deemphasis) 1f else 0f,
+        // then Deep Bass: on, amount
+        if (enabled && deepBassOn) 1f else 0f, deepBassPercent,
     )
 
     fun toNativeOrder() = order.map { it.id }.toIntArray()
@@ -180,6 +189,13 @@ data class DspParams(
     /** "50 % (ratio 1:1.25 below 150 Hz)". (Numbers formatted on their own: a literal "%" in a format string crashes.) */
     val bassLabel: String get() =
         "${bassPercent.roundToInt()} % (ratio 1:${"%.2f".format(1f + bassPercent / 100f * 0.5f)} below 150 Hz)"
+
+    /** "50 % (6 dB under the upper bass)". */
+    val deepBassLabel: String get() = "${deepBassPercent.roundToInt()} %" + when {
+        deepBassPercent < 1f -> ""
+        deepBassPercent > 99f -> " (as loud as the upper bass)"
+        else -> " (${"%.0f".format(-20f * kotlin.math.log10(deepBassPercent / 100f))} dB under the upper bass)"
+    }
 
     /** "50 % (up to +6 dB)". */
     val impactLabel: String get() = "${impactPercent.roundToInt()} % (up to +${"%.0f".format(impactPercent / 100f * 12f)} dB)"
@@ -204,6 +220,12 @@ val CROSSFEED_LEVELS = listOf("Off", "Low", "Medium", "High")
 const val EQ_INDEPENDENT = "eqIndependent"
 
 const val DECLIPPER_LABEL = "De-clipper"
+const val DEEP_BASS_LABEL = "Deep Bass"
+
+/** The Deep Bass section's line: what it adds to the song playing ([db]: DspMeters.deepBassDb). */
+fun deepBassLine(db: Float): String =
+    if (db <= -30f) "Nothing added: no deep bass is missing here"
+    else "Adding deep bass, ${"%.0f".format(kotlin.math.abs(db))} dB under the upper bass"
 
 /** The Restoration Engine screen's line while hold-to-compare plays the original. */
 fun compareLabel(matchDb: Float): String {
@@ -243,13 +265,15 @@ data class DspMeters(
     val restoreAmount: Float = 1f,
     /** Gain (dB) that brings the untouched music to the engine's loudness for hold-to-compare. */
     val compareDb: Float = 0f,
+    /** What Deep Bass adds, dB against the upper bass; -60 = nothing. */
+    val deepBassDb: Float = -60f,
     /** The measured effects of the song heard, when Auto settings per song corrects for them ([AutoProfile]; not native). */
     val songEffects: FloatArray? = null,
 ) {
     companion object {
         fun from(m: FloatArray) = DspMeters(
             m.copyOfRange(0, 4), m[4], m.copyOfRange(5, 9), m[9], m[10], m[11],
-            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f }, m.getOrElse(14) { 1f }, m.getOrElse(15) { 0f },
+            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f }, m.getOrElse(14) { 1f }, m.getOrElse(15) { 0f }, m.getOrElse(16) { -60f },
         )
     }
 }

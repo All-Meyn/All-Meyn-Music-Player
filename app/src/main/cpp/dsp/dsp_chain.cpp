@@ -735,6 +735,143 @@ void BandSplitter::snapToZero() {
     for (auto& f : allpasses) f.snapToZero();
 }
 
+// ---- Deep Bass --------------------------------------------------------------------------------
+
+namespace {
+constexpr double kDeepUpperHz = 75.0, kDeepUpperHalfHz = 29.0;   // the upper bass it follows: 46-104 Hz
+constexpr double kDeepLowerHz = 37.5, kDeepLowerHalfHz = 14.5;   // the octave below: 23-52 Hz
+constexpr double kDeepHighpassHz = 24.0;
+constexpr double kDeepAverageSeconds = 6.0;   // how the song's own deep bass is judged
+constexpr double kDeepFillSeconds = 0.5;      // how fast the added level moves
+constexpr double kDeepWarmSeconds = 2.0;      // music heard before anything is added at full
+constexpr double kDeepGate = 1.0e-7;          // -70 dB: silence doesn't move the averages
+constexpr double kDeepArm = 0.05;             // between notes: this far under the average level (power) ...
+constexpr double kDeepArmSeconds = 0.06;      // ... for this long (two notes beating dip for less)
+}  // namespace
+
+void DeepBass::Biquad::setup(bool high, double hz, double sr, double q) {
+    const double w = 2.0 * kPi * hz / sr, c = std::cos(w), alpha = std::sin(w) / (2.0 * q), a0 = 1 + alpha;
+    b0 = (high ? 1 + c : 1 - c) / 2 / a0;
+    b1 = (high ? -(1 + c) : 1 - c) / a0;
+    b2 = b0;
+    a1 = -2 * c / a0;
+    a2 = (1 - alpha) / a0;
+}
+
+void DeepBass::Vector::setup(double centreHz, double halfWidthHz, double sr) {
+    cosW = std::cos(2.0 * kPi * centreHz / sr);
+    sinW = std::sin(2.0 * kPi * centreHz / sr);
+    for (Biquad* f : {re, im}) {
+        f[0].setup(false, halfWidthHz, sr, kButterQ1);
+        f[1].setup(false, halfWidthHz, sr, kButterQ2);
+    }
+    reset();
+}
+
+void DeepBass::Vector::reset() {
+    c = 1;
+    s = 0;
+    x = y = 0;
+    for (Biquad* f : {&re[0], &re[1], &im[0], &im[1]}) f->z1 = f->z2 = 0;
+}
+
+void DeepBass::Vector::run(double v) {
+    // v e^(-jwt), low-passed; x2, so the vector's length is the band's amplitude.
+    x = re[1].run(re[0].run(2.0 * v * c));
+    y = im[1].run(im[0].run(-2.0 * v * s));
+    const double nc = c * cosW - s * sinW;
+    s = s * cosW + c * sinW;
+    c = nc;
+    const double k = 1.5 - 0.5 * (c * c + s * s);  // (keeps the oscillator at length 1)
+    c *= k;
+    s *= k;
+}
+
+void DeepBass::setup(double sampleRate) {
+    upper_.setup(kDeepUpperHz, kDeepUpperHalfHz, sampleRate);
+    lower_.setup(kDeepLowerHz, kDeepLowerHalfHz, sampleRate);
+    halfCosW_ = std::cos(kPi * kDeepUpperHz / sampleRate);
+    halfSinW_ = std::sin(kPi * kDeepUpperHz / sampleRate);
+    averageC_ = 1.0 / (kDeepAverageSeconds * sampleRate);
+    fillC_ = 1.0 - std::exp(-1.0 / (kDeepFillSeconds * sampleRate));
+    armFrames_ = std::lround(kDeepArmSeconds * sampleRate);
+    warmFrames_ = kDeepWarmSeconds * sampleRate;
+    high_[0].setup(true, kDeepHighpassHz, sampleRate, kButterQ1);
+    high_[1].setup(true, kDeepHighpassHz, sampleRate, kButterQ2);
+    reset();
+}
+
+void DeepBass::reset() {
+    upper_.reset();
+    lower_.reset();
+    halfC_ = 1;
+    halfS_ = 0;
+    hx_ = 1;
+    hy_ = 0;
+    upperPower_ = lowerPower_ = 0;
+    heard_ = 0;
+    quiet_ = 0;
+    fill_ = 0;
+    for (Biquad& f : high_) f.z1 = f.z2 = 0;
+}
+
+float DeepBass::process(float mid, float amount) {
+    mid += 1.0e-20f;  // (no denormals in the filters after the music stops)
+    upper_.run(mid);
+    lower_.run(mid);
+    const double power = upper_.x * upper_.x + upper_.y * upper_.y;
+    const double own = lower_.x * lower_.x + lower_.y * lower_.y;
+    // How much deep bass the song has of its own, against its upper bass (a running mean at first).
+    if (power + own > kDeepGate) {
+        heard_++;
+        const double c = std::max(averageC_, 1.0 / (double) heard_);
+        upperPower_ += c * (power - upperPower_);
+        lowerPower_ += c * (own - lowerPower_);
+    }
+    const double warm = std::min(1.0, (double) heard_ / warmFrames_);
+    const double wanted = upperPower_ > 0 ? std::sqrt(std::max(0.0, (double) amount * amount - lowerPower_ / upperPower_)) : 0.0;
+    fill_ += (float) (fillC_ * (warm * wanted - fill_));
+    // Half the phase: of the vector's two square roots, the one nearer the last (so it's continuous).
+    const double length = std::sqrt(power);
+    double rx = std::sqrt(std::max(0.0, 0.5 * (length + upper_.x))), ry = std::sqrt(std::max(0.0, 0.5 * (length - upper_.x)));
+    if (upper_.y < 0) ry = -ry;
+    double sign = rx * hx_ + ry * hy_ < 0 ? -1.0 : 1.0;
+    // Between notes (next to nothing to hear) it may turn over, to start the next one in step with
+    // the song's own deep bass rather than against it. (lower_ and the half oscillator share a frequency.)
+    if (power < kDeepArm * upperPower_) quiet_++;
+    else {
+        const bool gap = quiet_ > armFrames_;
+        quiet_ = 0;
+        if (gap && sign * (rx * lower_.x + ry * lower_.y) < 0 && own > 0.01 * lowerPower_) sign = -sign;
+    }
+    rx *= sign;
+    ry *= sign;
+    const double r = std::sqrt(length);
+    double out = 0;
+    if (r > 1.0e-10) {
+        hx_ = rx / r;
+        hy_ = ry / r;
+        out = length * (hx_ * halfC_ - hy_ * halfS_);  // the band's amplitude at half its phase
+    }
+    const double nc = halfC_ * halfCosW_ - halfS_ * halfSinW_;
+    halfS_ = halfS_ * halfCosW_ + halfC_ * halfSinW_;
+    halfC_ = nc;
+    const double k = 1.5 - 0.5 * (halfC_ * halfC_ + halfS_ * halfS_);
+    halfC_ *= k;
+    halfS_ *= k;
+    return (float) high_[1].run(high_[0].run(out * fill_));
+}
+
+void Chain::runDeepBass(float x[kMaxChannels], int n) {
+    const float mix = deepBassMix.next(), amount = deepBassAmount.next();
+    if (mix <= 0.0f && deepBassMix.idle()) { deepBassFresh = true; return; }  // off: untouched, no work
+    if (deepBassFresh) { deepBass.reset(); deepBassFresh = false; }
+    float mid = 0;
+    for (int c = 0; c < n; c++) mid += x[c];
+    const float add = mix * deepBass.process(mid / (float) n, amount);
+    for (int c = 0; c < n; c++) x[c] += add;
+}
+
 // ---- Chain ------------------------------------------------------------------------------------
 
 namespace {
@@ -784,6 +921,7 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     setupKWeighting();
     setupDeemphasis();
     dynMeter.setup(sr);
+    deepBass.setup(sr);
     limiter.setup(sr, chans, kLimiterCeilingDb - 0.05f);  // margin for the short interpolator
     attFast = pole(kAttFastS, sr);
     relFast = pole(kRelFastS, sr);
@@ -797,7 +935,8 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     for (Smoothed* s : {&compMix, &bassMix, &impMix, &ratioMinusOne, &transition, &hfTransition,
                         &bassRatio, &bassPivot, &impactAmount, &volumeDb, &preGainDb,
                         &vocalMix, &presence, &detail, &air, &eqMix, &eqPreamp, &convMix,
-                        &declipMix, &limiterMix, &compareMix, &deltaMix, &crossfeedMix})
+                        &declipMix, &limiterMix, &compareMix, &deltaMix, &crossfeedMix,
+                        &deepBassMix, &deepBassAmount})
         s->reset(sr, kSmoothingSeconds);
     reset();
 }
@@ -830,7 +969,7 @@ void Chain::reset() {
     // (the dynamics meter keeps its reading too: it describes the song, not the position)
     declipRate = 0;
     std::fill(cmpRing.begin(), cmpRing.end(), 0.0f);  // (the loudness match keeps its reading, like the meter)
-    compFresh = bassFresh = impFresh = vocFresh = eqFresh = convFresh = declipFresh = crossfeedFresh = true;  // (not the limiter: it keeps its level)
+    compFresh = bassFresh = impFresh = vocFresh = eqFresh = convFresh = declipFresh = crossfeedFresh = deepBassFresh = true;  // (not the limiter: it keeps its level)
     dryCompOn = dryImpOn = dryBassOn = false;
     m = Meters {};
 }
@@ -979,6 +1118,8 @@ void Chain::setParams(const Params& p) {
         deemphasisOn = p.deemphasis;
         for (int c = 0; c < kMaxChannels; c++) deX[c] = deY[c] = 0;
     }
+    deepBassMix.set(p.deepBassOn ? 1.0f : 0.0f, snapNow);
+    deepBassAmount.set(clampf(p.deepBassPercent, 0.0f, 100.0f) / 100.0f, snapNow);
     crossfeedMix.set(p.crossfeed > 0 && chans == 2 ? 1.0f : 0.0f, snapNow);
     if (p.crossfeed > 0 && p.crossfeed != crossfeedLevel) setCrossfeedLevel(p.crossfeed);
     declip.setRepair(p.declipRepair);
@@ -1398,6 +1539,7 @@ void Chain::process(float* data, int frames) {
                 case kVocal: runVocal(x, chans); break;
             }
         }
+        runDeepBass(x, chans);
         // Hold to hear the changes: the engine's output minus the input as it would come out of an
         // engine that changes nothing (Pre-gain, the De-clipper's delay, the band splits' phase).
         {
@@ -1456,6 +1598,7 @@ void Chain::process(float* data, int frames) {
     if (origPower > 1e-12 && engPower > 1e-12)  // (silence: keep the last match)
         compareDb = clampf((float) (10.0 * std::log10(engPower / origPower)), kCompareMinDb, kCompareMaxDb);
     m.compareDb = compareDb;
+    m.deepBassDb = deepBassFresh ? kDeepBassNone : std::max(kDeepBassNone, amplitudeToDb(deepBassMix.value() * deepBass.fill() + 1.0e-6f));
     compSplit.snapToZero();
     impSplit.snapToZero();
     bassSplit.snapToZero();
