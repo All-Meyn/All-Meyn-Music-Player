@@ -8,6 +8,7 @@ import com.allmeyn.player.library.MusicLibrary
 import com.allmeyn.player.library.PlaylistStore
 import com.allmeyn.player.library.SongHistory
 import com.allmeyn.player.dsp.DspSettings
+import com.allmeyn.player.dsp.SongSettings
 import com.allmeyn.player.playback.BluetoothCodecMonitor
 import com.allmeyn.player.playback.LibraryAnalysis
 import com.allmeyn.player.playback.SongAnalyses
@@ -54,6 +55,7 @@ class AllMeynApp : Application() {
         ReplayGain.init(this)
         SleepTimer.clock = SystemClock::elapsedRealtime
         DspSettings.init(this)
+        SongSettings.init(File(filesDir, "song_settings.tsv"))
         usbDac = UsbDacManager(this, AllMeynRenderersFactory.FLOAT_OUTPUT).also { it.start() }
         outputs = OutputMonitor(this, usbDriver).also { it.start() }
         bluetoothCodec = BluetoothCodecMonitor(this).also { it.start() }

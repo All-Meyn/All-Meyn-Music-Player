@@ -82,6 +82,8 @@ data class DspParams(
      * Engine, crossfeed and the EQs, turned down or up to their loudness, so the two compare fairly.
      */
     val compare: Boolean = false,
+    /** (Not saved) this song plays with settings saved for it or its album ([SongSettings]), not auto ones. */
+    val ownSettings: Boolean = false,
     /** Hold to hear the changes (not saved): only what the Restoration Engine adds, in place of the music. */
     val delta: Boolean = false,
 ) {
@@ -176,7 +178,7 @@ data class DspParams(
         if (processes && compare) 1f else 0f,
         if (declipOn || songClipped) 1f else 0f,
         // then the Gentle dynamics rating, crossfeed (0 off .. 3 High), hold to hear the changes
-        if (autoPerSong && gentleRating) 1f else 0f,
+        if ((autoPerSong || ownSettings) && gentleRating) 1f else 0f,
         crossfeed.coerceIn(0, 3).toFloat(),
         if (restorationActive && delta && !compare) 1f else 0f,
         if (deemphasis) 1f else 0f,

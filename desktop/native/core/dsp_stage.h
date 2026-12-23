@@ -64,6 +64,9 @@ struct SongSeed {
     float expansionPercent = 0, impactPercent = 0, presencePercent = 0, airPercent = 0;
     bool bassOn = false;   // (off with the Restoration Engine off)
     float bassPercent = 0;
+    // Settings saved for this song or its album: the engine's stages from here, whatever autoProfile says.
+    bool hasOwn = false;
+    dsp::Params own;
     // DSD as PCM: the gain to PCM's level, as far as the song's peaks allow (0 = none).
     float dsdGainDb = 0;
     // ReplayGain for a file without tags, from its measured loudness, in the current mode (NAN = none).

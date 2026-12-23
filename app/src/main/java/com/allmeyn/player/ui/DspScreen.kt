@@ -91,7 +91,12 @@ internal fun openOpraPresets(context: Context): java.io.InputStream =
  * meters, and Volume / the true-peak limiter. Changes apply immediately and are saved.
  */
 @Composable
-fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
+fun DspScreen(
+    params: DspParams,
+    /** Settings of its own for the song playing (given what it plays with now); null = nothing playing. */
+    songSettings: (@Composable (asHeard: DspParams) -> SongSettingsUi)? = null,
+    onChange: ((DspParams) -> DspParams) -> Unit,
+) {
     ReleaseAbOnLeave(onChange)
     var meters by remember { mutableStateOf<DspMeters?>(null) }
     LaunchedEffect(Unit) {
@@ -136,7 +141,8 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         AbButton(p.delta, "Hear only the changes", "Back to the music") { v -> onChange { it.copy(delta = v) } }
                     }
                     if (p.processes) AbNote()
-                    if (p.enabled) {
+                    if (p.enabled && songSettings != null) SongSettingsCard(songSettings(song))
+                    if (p.enabled && !p.ownSettings) {
                         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Auto settings per song", Modifier.weight(1f), fontWeight = FontWeight.Medium)
                             Switch(checked = p.autoPerSong, onCheckedChange = { v -> onChange { it.copy(autoPerSong = v) } })

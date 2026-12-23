@@ -59,6 +59,7 @@ import java.io.File
 import com.allmeyn.desktop.engine.OutputSettings
 import com.allmeyn.desktop.engine.ReplayGainMode
 import com.allmeyn.desktop.engine.PlayState
+import com.allmeyn.desktop.engine.SongScan
 import com.allmeyn.desktop.engine.TrackInfo
 import com.allmeyn.desktop.library.DesktopLibrary
 import com.wexpa.liquidglass.material3.Surface as GlassSurface
@@ -68,6 +69,8 @@ import kotlinx.coroutines.withContext
 import com.allmeyn.player.library.Track
 import com.allmeyn.player.playback.SleepTimer
 import com.allmeyn.player.ui.LocalSongHistory
+import com.allmeyn.player.ui.SongSettingsUi
+import com.allmeyn.player.dsp.SongSettings
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -93,7 +96,11 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
         if (NativeEngine.isReady) NativeEngine.playerSetPreEmphasis(library.view.tracks.filter { it.preEmphasis }.map { it.uri }.toTypedArray())
     }
     var backdrop by remember { mutableStateOf(BackdropSettings.strength()) }
+    remember { SongSettings.init(File(DesktopLibrary.defaultDataDir(), "song_settings.tsv")) }
     var dsp by remember { mutableStateOf(DspStore.load().also(DspStore::apply)) }
+    // Settings saved for a song or album: the engine hears of a change at once.
+    val savedSettings by SongSettings.state.collectAsState()
+    LaunchedEffect(savedSettings) { SongScan.settingsChanged() }
     // The headphone EQ follows the output (each output keeps its own; output_eqs.txt).
     val outputEqs = remember { OutputEqStore(File(DesktopLibrary.defaultDataDir(), "output_eqs.txt")) }
     var currentOutput by remember { mutableStateOf<OutputId?>(null) }
@@ -294,7 +301,20 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
                         is Route.PlaylistPage -> library.playlists.all.firstOrNull { it.id == route.id }
                             ?.let { PlaylistPage(it, library.playlists, view, player, onBack = ::back) } ?: Missing(::back)
                         Route.NowPlaying -> NowPlayingScreen(player, replayGain, output, onBack = { if (stack.size > 1) back() else go(Route.Albums) })
-                        Route.Dsp -> DspScreen(dsp) { change -> setDsp(change(dsp)) }
+                        Route.Dsp -> {
+                            // The song playing may have its own saved settings: shown and changed instead.
+                            val song = player.current?.uri.orEmpty()
+                            val shown = remember(dsp, savedSettings, song, view) { SongSettings.resolve(dsp, song) }
+                            DspScreen(
+                                shown,
+                                songSettings = if (song.isEmpty()) null else {{ asHeard ->
+                                    SongSettingsUi(
+                                        remember(savedSettings, song, view) { SongSettings.scopeOf(song) },
+                                        onSave = { SongSettings.save(song, it, asHeard) }, onRemove = { SongSettings.remove(song) },
+                                    )
+                                }},
+                            ) { change -> setDsp(SongSettings.edit(dsp, change(SongSettings.resolve(dsp, song)), song)) }
+                        }
                         Route.Eq -> HeadphoneEqScreen(dsp, outputEqs, currentOutput) { change -> setDsp(change(dsp)) }
                         Route.Dac -> DacScreen(output) { new ->
                             output = new

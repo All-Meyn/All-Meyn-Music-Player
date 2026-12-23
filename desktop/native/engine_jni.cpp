@@ -443,12 +443,14 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analysisClos
 
 /**
  * [path]'s analysis for the player (see Player::setSongSeed); [holdDb] > 0 = none for these settings;
- * [profile]: [expansion%, impact%, presence%, air%, Bass Restoration on (0 / 1), bass%] for auto settings per song, or null.
+ * [profile]: [expansion%, impact%, presence%, air%, Bass Restoration on (0 / 1), bass%] for auto settings per song, or null;
+ * [ownValues] / [ownOrder] (as playerSetDsp's): settings saved for this song or its album, or null.
  */
 JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetSongSeed(JNIEnv* env, jclass, jstring path, jfloatArray opening,
                                                                                     jfloat holdDb, jboolean clipped, jfloat inputGain, jfloatArray profile,
-                                                                                    jfloat dsdGainDb, jfloat measuredGainDb) {
+                                                                                    jfloat dsdGainDb, jfloat measuredGainDb, jfloatArray ownValues, jintArray ownOrder) {
     allmeyn::SongSeed seed;
+    seed.hasOwn = ownValues && paramsFrom(env, ownValues, ownOrder, seed.own);
     seed.hasOpening = openingFrom(env, opening, seed.opening);
     if (profile && env->GetArrayLength(profile) >= 6) {
         jfloat v[6];

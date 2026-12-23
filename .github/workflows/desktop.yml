@@ -8,6 +8,8 @@ on:
       - "app/src/main/java/com/allmeyn/player/library/Models.kt"   # compiled into the desktop app
       - "app/src/main/java/com/allmeyn/player/dsp/DspParams.kt"
       - "app/src/main/java/com/allmeyn/player/library/PlaylistOps.kt"
+      - "app/src/main/java/com/allmeyn/player/dsp/SongSettings.kt"
+      - "app/src/main/java/com/allmeyn/player/ui/SongSettingsCard.kt"
       - "app/src/main/java/com/allmeyn/player/library/SongHistory.kt"
       - "app/src/main/java/com/allmeyn/player/ui/FavoriteButton.kt"
       - "app/src/main/java/com/allmeyn/player/playback/SleepTimer.kt"
@@ -38,6 +40,8 @@ on:
       - "app/src/main/java/com/allmeyn/player/library/Models.kt"   # compiled into the desktop app
       - "app/src/main/java/com/allmeyn/player/dsp/DspParams.kt"
       - "app/src/main/java/com/allmeyn/player/library/PlaylistOps.kt"
+      - "app/src/main/java/com/allmeyn/player/dsp/SongSettings.kt"
+      - "app/src/main/java/com/allmeyn/player/ui/SongSettingsCard.kt"
       - "app/src/main/java/com/allmeyn/player/library/SongHistory.kt"
       - "app/src/main/java/com/allmeyn/player/ui/FavoriteButton.kt"
       - "app/src/main/java/com/allmeyn/player/playback/SleepTimer.kt"

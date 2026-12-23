@@ -102,9 +102,9 @@ class SongHistory(private val file: File, private val now: () -> Long = System::
         const val LIMIT = 100
 
         // (a tab or line break in a path: marked by a leading "%", which no path or URI starts with)
-        private fun escape(s: String) = if (s.none { it == '\t' || it == '\n' || it == '\r' }) s else
+        internal fun escape(s: String) = if (s.none { it == '\t' || it == '\n' || it == '\r' }) s else
             s.replace("%", "%25").replace("\t", "%09").replace("\n", "%0A").replace("\r", "%0D").let { "%$it" }
-        private fun unescape(s: String) = if (!s.startsWith("%")) s else
+        internal fun unescape(s: String) = if (!s.startsWith("%")) s else
             s.drop(1).replace("%0D", "\r").replace("%0A", "\n").replace("%09", "\t").replace("%25", "%")
 
         /** The songs of [list], in its order; only those in the library ([byUri]). */

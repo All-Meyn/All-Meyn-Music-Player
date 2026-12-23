@@ -19,6 +19,7 @@ import com.allmeyn.player.dsp.ConvKind
 import com.allmeyn.player.dsp.ConvolutionFiles
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspSettings
+import com.allmeyn.player.dsp.SongSettings
 import com.allmeyn.player.dsp.NativeDsp
 import com.allmeyn.player.dsp.SongAnalysis
 import com.allmeyn.player.playback.SongAnalyses
@@ -94,6 +95,7 @@ class CaptureAudioSink(
     private var seedPending = true
     /** De-clipper Auto: the song analysis found the current song clipped. */
     private var songClipped = false
+    private var songSettingsVersion = -1
     private var songDeemph = false  // the current song is a pre-emphasised CD (PreEmphasis)
     /** The current song's analysis (null = none yet). */
     private var songAnalysis: SongAnalysis? = null
@@ -183,7 +185,7 @@ class CaptureAudioSink(
 
     /** Runs the DSP chain on a new buffer (in place for float, into [pendingOut] for int). */
     private fun applyDsp(buffer: ByteBuffer, presentationTimeUs: Long) {
-        val params = DspSettings.live
+        val params = SongSettings.resolve(DspSettings.live, song)  // (settings saved for this song or its album)
         // A pre-emphasised CD is de-emphasised whatever the settings (it's how it's meant to sound).
         val deemph = song?.let { PreEmphasis.has(it) } == true
         if (deemph != songDeemph) { songDeemph = deemph; paramsVersion = -1 }
@@ -203,14 +205,15 @@ class CaptureAudioSink(
         if (seedPending) {
             songAnalysis = song?.let { SongAnalyses.get(it) }
             val clipped = songAnalysis?.clipped == true
-            if (clipped != songClipped || params.autoPerSong) paramsVersion = -1  // this song's De-clipper Auto / auto settings
+            paramsVersion = -1  // this song's De-clipper Auto / auto settings / own settings
             songClipped = clipped
         }
         // Auto settings per song: the analysed song's own Dynamics, Impact, Presence, Detail and Air.
         val auto = songAnalysis?.takeIf { params.autoPerSong && it.currentEffects != null }?.let { AutoProfile.apply(params, it) }
         val effective = auto ?: params
-        if (paramsVersion != DspSettings.version) {
+        if (paramsVersion != DspSettings.version || songSettingsVersion != SongSettings.version) {
             paramsVersion = DspSettings.version
+            songSettingsVersion = SongSettings.version
             NativeDsp.setParams(chain, effective.toNativeValues(songClipped, songDeemph), effective.toNativeOrder())
             // Convolution EQ: build the filter for this chain when it changed (a few ms, between
             // buffers; the chain swaps it in without waiting).
