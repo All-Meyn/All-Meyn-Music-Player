@@ -422,7 +422,8 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                         }
                     }
                 },
-                actions = if (top == Route.SettingsRoute && !split) null else {
+                // Settings only on the library's main screen: every other screen goes back there.
+                actions = if (top != null && top != Route.NowPlayingRoute && !split) null else {
                     {
                         // The split: swap the library and Now playing sides (same as Settings → Appearance).
                         if (split) {
@@ -437,7 +438,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                         if (top == Route.NowPlayingRoute || (split && top != Route.QueueRoute)) {
                             IconButton(onClick = { stack.add(Route.QueueRoute) }) { Icon(PlayerIcons.Queue, "Queue") }
                         }
-                        if (top != Route.SettingsRoute) {
+                        if (top == null) {
                             IconButton(onClick = { stack.add(Route.SettingsRoute) }) { Icon(Icons.Filled.Settings, "Settings") }
                         }
                     }
