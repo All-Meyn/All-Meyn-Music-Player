@@ -79,6 +79,8 @@ void DspStage::sourceAt(int64_t at, AirHint hint, const SongSeed& seed) {
 
 namespace {
 void copyProfile(SongSeed& to, const SongSeed& from) {
+    to.hasOwn = from.hasOwn;
+    to.own = from.own;
     to.hasProfile = from.hasProfile;
     to.expansionPercent = from.expansionPercent;
     to.impactPercent = from.impactPercent;
@@ -86,6 +88,30 @@ void copyProfile(SongSeed& to, const SongSeed& from) {
     to.airPercent = from.airPercent;
     to.bassOn = from.bassOn;
     to.bassPercent = from.bassPercent;
+}
+
+/** The Restoration Engine's stages (not Volume, the limiter, crossfeed, the EQs or the held buttons). */
+void copyEngine(dsp::Params& to, const dsp::Params& from) {
+    to.preGainDb = from.preGainDb;
+    to.declipOn = from.declipOn;
+    to.declipRepair = from.declipRepair;
+    to.gentleRating = from.gentleRating;
+    to.companderOn = from.companderOn;
+    to.expansionPercent = from.expansionPercent;
+    to.transitionDb = from.transitionDb;
+    to.hfTransitionDb = from.hfTransitionDb;
+    to.bassOn = from.bassOn;
+    to.bassPercent = from.bassPercent;
+    to.bassTransitionDb = from.bassTransitionDb;
+    to.impactOn = from.impactOn;
+    to.impactPercent = from.impactPercent;
+    to.impactReleaseMs = from.impactReleaseMs;
+    to.vocalOn = from.vocalOn;
+    to.presencePercent = from.presencePercent;
+    to.detailPercent = from.detailPercent;
+    to.airPercent = from.airPercent;
+    to.deepBassOn = from.deepBassOn;
+    to.deepBassPercent = from.deepBassPercent;
 }
 }  // namespace
 
@@ -148,9 +174,10 @@ void DspStage::process(float* data, int frames, int64_t firstFrame) {
         }
         if (apply) {
             dsp::Params p = settings_.params;
+            if (song_.hasOwn) copyEngine(p, song_.own);  // settings saved for this song or album
             p.declipRepair = p.declipRepair || songClipped_;  // De-clipper Auto: rebuild this song or not
             p.deemphasis = song_.deemphasis;
-            if (settings_.autoProfile && song_.hasProfile) {  // auto settings per song
+            if (!song_.hasOwn && settings_.autoProfile && song_.hasProfile) {  // auto settings per song
                 p.expansionPercent = song_.expansionPercent;
                 p.impactPercent = song_.impactPercent;
                 p.presencePercent = song_.presencePercent;

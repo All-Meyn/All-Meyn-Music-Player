@@ -27,6 +27,7 @@ val sharedSources = tasks.register<Sync>("sharedSources") {
         "com/allmeyn/player/dsp/OutputEqs.kt", "com/allmeyn/player/ui/GlassFrost.kt",
         "com/allmeyn/player/ui/RestorationEngineButton.kt", "com/allmeyn/player/dsp/SongAnalysis.kt",
         "com/allmeyn/player/library/SettingsBackup.kt", "com/allmeyn/player/library/CueSheet.kt",
+        "com/allmeyn/player/dsp/SongSettings.kt", "com/allmeyn/player/ui/SongSettingsCard.kt",
         "com/allmeyn/player/library/SongHistory.kt", "com/allmeyn/player/ui/FavoriteButton.kt",
         "com/allmeyn/player/playback/SleepTimer.kt", "com/allmeyn/player/ui/SleepTimerButton.kt",
         "com/allmeyn/player/ui/OpenSourceNotices.kt", "com/allmeyn/player/ui/OpenSourceLicences.kt") }

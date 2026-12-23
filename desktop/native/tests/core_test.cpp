@@ -771,6 +771,20 @@ static void autoProfileTests() {
     stage.updateProfile(seed);
     const float after = impactOver(3);
     check(after > 0.5f, "auto settings: a drag while it plays is heard at once (dB)", after);
+    // Settings saved for the song: the whole engine's stages, instead of the auto ones; and back.
+    SongSeed own = seed;
+    own.hasOwn = true;
+    own.own.impactOn = false;
+    own.own.bassOn = true;
+    own.own.bassPercent = 100;
+    stage.updateProfile(own);
+    impactOver(3);
+    dsp::Meters om {};
+    stage.meters(om);
+    check(om.impactDb[0] == 0.0f && om.bassDb < -0.05f, "own settings: Impact off, Bass Restoration on for this song (dB)", om.bassDb);
+    stage.updateProfile(seed);
+    const float back = impactOver(3);
+    check(back > 0.5f, "own settings: ...and back to the auto ones when removed (dB)", back);
     seed.songKey = 3;
     seed.impactPercent = 0;
     stage.sourceAt(at, {}, seed);

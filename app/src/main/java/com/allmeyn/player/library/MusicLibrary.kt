@@ -1,6 +1,7 @@
 package com.allmeyn.player.library
 
 import com.allmeyn.player.dsp.MeasuredGain
+import com.allmeyn.player.dsp.SongSettings
 import com.allmeyn.player.playback.LibraryAnalysis
 import android.content.Context
 import android.content.Intent
@@ -248,6 +249,7 @@ class MusicLibrary(private val context: Context, /** Each time the songs are kno
         onLibrary(tracks)
         PreEmphasis.set(tracks)
         val albums = LibraryIndex.albums(tracks)
+        SongSettings.albums = HashMap<String, String>().apply { for (a in albums) for (t in a.tracks) put(t.fileUri, a.key) }
         MeasuredGain.setLibrary(albums.map { a -> a.tracks.map { it.fileUri } })  // album gain for files without tags
         _state.update {
             it.copy(

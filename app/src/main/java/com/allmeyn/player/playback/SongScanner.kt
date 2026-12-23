@@ -7,6 +7,7 @@ import android.system.Os
 import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import com.allmeyn.player.dsp.DspSettings
+import com.allmeyn.player.dsp.SongSettings
 import com.allmeyn.player.dsp.NativeDsp
 import com.allmeyn.player.dsp.SongAnalysis
 import com.allmeyn.player.dsp.MeasuredGain
@@ -131,7 +132,7 @@ class SongScanner(private val context: Context) {
 
     /** True if something new was learned. */
     private fun analyse(uri: String, wantHold: Boolean, stillWanted: () -> Boolean): Boolean {
-        val params = DspSettings.live  // (also with the engine off: pass 1's true resolution)
+        val params = SongSettings.resolve(DspSettings.live, uri)  // (also with the engine off: pass 1's true resolution)
         val pfd = context.contentResolver.openFileDescriptor(Uri.parse(uri), "r") ?: return false
         pfd.use {
             val st = Os.fstat(pfd.fileDescriptor)

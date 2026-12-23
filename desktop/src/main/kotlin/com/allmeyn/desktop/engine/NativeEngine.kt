@@ -105,7 +105,7 @@ object NativeEngine {
      */
     @JvmStatic external fun playerSetSongSeed(
         path: String, opening: FloatArray?, holdDb: Float, clipped: Boolean, inputGain: Float, profile: FloatArray?, dsdGainDb: Float,
-        measuredGainDb: Float,
+        measuredGainDb: Float, ownValues: FloatArray?, ownOrder: IntArray?,
     )
 
     /** The library's pre-emphasised songs (paths; CUE tracks by their own uri): de-emphasised whatever the settings. */

@@ -93,8 +93,9 @@ import com.wexpa.liquidglass.material3.TopAppBar
 import com.wexpa.liquidglass.material3.Surface as GlassSurface
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
-import com.allmeyn.player.library.SmartList
+import com.allmeyn.player.dsp.SongSettings
 import com.allmeyn.player.library.CueRef
+import com.allmeyn.player.library.SmartList
 import com.allmeyn.player.playback.SongAnalyses
 import com.allmeyn.player.dsp.resolutionLabel
 
@@ -541,9 +542,23 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             onOpenArtist = { stack.add(Route.ArtistRoute(it.name)) },
                         )
                         Route.NowPlayingRoute -> nowPlaying()
-                        Route.DspRoute -> DspScreen(dspParams) { change ->
-                            DspSettings.update(app, change)
-                            dspParams = DspSettings.live
+                        Route.DspRoute -> {
+                            // The song playing may have its own saved settings: shown and changed instead.
+                            val songKey = CueRef.parse(playing)?.fileUri ?: playing
+                            val saved by SongSettings.state.collectAsState()
+                            val shown = remember(dspParams, saved, songKey, library.tracks) { SongSettings.resolve(dspParams, songKey) }
+                            DspScreen(
+                                shown,
+                                songSettings = if (songKey.isEmpty()) null else {{ asHeard ->
+                                    SongSettingsUi(
+                                        remember(saved, songKey, library.tracks) { SongSettings.scopeOf(songKey) },
+                                        onSave = { SongSettings.save(songKey, it, asHeard) }, onRemove = { SongSettings.remove(songKey) },
+                                    )
+                                }},
+                            ) { change ->
+                                DspSettings.update(app) { g -> SongSettings.edit(g, change(SongSettings.resolve(g, songKey)), songKey) }
+                                dspParams = DspSettings.live
+                            }
                         }
                         Route.EqRoute -> HeadphoneEqScreen(dspParams, app.outputs) { change ->
                             DspSettings.update(app, change)

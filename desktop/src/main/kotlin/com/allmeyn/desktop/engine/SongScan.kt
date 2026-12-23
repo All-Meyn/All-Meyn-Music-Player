@@ -5,6 +5,7 @@ import com.allmeyn.player.dsp.MeasuredGain
 import com.allmeyn.desktop.library.DesktopLibrary
 import com.allmeyn.player.dsp.AutoProfile
 import com.allmeyn.player.dsp.DspParams
+import com.allmeyn.player.dsp.SongSettings
 import com.allmeyn.player.dsp.SongAnalysis
 import com.allmeyn.player.dsp.analyseSong
 import java.io.File
@@ -72,7 +73,7 @@ object SongScan {
     fun settingsChanged(p: DspParams = params) {
         params = p
         // The playing song's auto settings follow the sliders at once (DspStage::updateProfile).
-        if (p.autoPerSong) scheduler.execute { wanted.forEach { runCatching { seedNow(it) } } }
+        scheduler.execute { wanted.forEach { runCatching { seedNow(it) } } }
         synchronized(lock) {
             settle?.cancel(false)
             settle = scheduler.schedule({ request(wanted) }, 2, TimeUnit.SECONDS)
@@ -83,17 +84,25 @@ object SongScan {
     fun seedNow(path: String) {
         if (!NativeEngine.isReady) return
         load()
-        val a = synchronized(map) { map[path] } ?: return
-        val base = params.unheld
+        val base = SongSettings.resolve(params.unheld, path)
+        // Settings saved for this song or its album: the whole engine's, in place of the auto ones.
+        fun own(clipped: Boolean) = if (base.ownSettings) base.toNativeValues(clipped) else null
+        val a = synchronized(map) { map[path] }
+        if (a == null) {
+            // (not analysed yet: only settings of its own, or that it has none any more)
+            NativeEngine.playerSetSongSeed(path, null, 1f, false, 1f, null, 0f, Float.NaN, own(false), base.toNativeOrder())
+            return
+        }
         val played = if (base.autoPerSong) AutoProfile.apply(base, a) else base  // as the song will play
         val hold = a.holdFor(played.toNativeValues(a.clipped), played.toNativeOrder(), a.inputGain)
-        val auto = AutoProfile.apply(base, a).takeIf { a.currentEffects != null }
+        val auto = AutoProfile.apply(base, a).takeIf { a.currentEffects != null && !base.ownSettings }
             ?.let { floatArrayOf(it.expansionPercent, it.impactPercent, it.presencePercent, it.airPercent, if (it.enabled && it.bassOn) 1f else 0f, it.bassPercent) }
         // A file without ReplayGain tags: the gain from its measured loudness (NaN = none).
         val measuredDb = if (replayGainMode == ReplayGainMode.OFF) Float.NaN
         else MeasuredGain.db(path, a, replayGainMode == ReplayGainMode.ALBUM, ::analysis) ?: Float.NaN
         NativeEngine.playerSetSongSeed(
             path, a.opening, if (hold != null) hold - HOLD_MARGIN_DB else 1f, a.clipped, a.inputGain, auto, dsdGainDb(DsdPcmSetting.gain, a), measuredDb,
+            own(a.clipped), base.toNativeOrder(),
         )
     }
 
@@ -101,7 +110,7 @@ object SongScan {
     fun analysis(path: String): SongAnalysis? = synchronized(map) { map[path] }
 
     /** [path]'s measured effects, which auto settings per song corrects for; null if off or not analysed yet. */
-    fun effectsOf(path: String): FloatArray? = if (params.autoPerSong) analysis(path)?.currentEffects else null
+    fun effectsOf(path: String): FloatArray? = if (SongSettings.resolve(params, path).autoPerSong) analysis(path)?.currentEffects else null
 
     @Synchronized
     private fun load() {
@@ -151,7 +160,7 @@ object SongScan {
 
     /** True if something new was learned. */
     private fun analyse(path: String, wantHold: Boolean): Boolean {
-        val p = params  // (also with the engine off: pass 1's true resolution)
+        val p = SongSettings.resolve(params, path)  // (also with the engine off: pass 1's true resolution)
         val f = File(path)
         if (!f.isFile) return false
         val h = NativeEngine.analysisOpen(path)

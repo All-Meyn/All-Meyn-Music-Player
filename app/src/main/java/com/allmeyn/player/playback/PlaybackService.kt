@@ -31,6 +31,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import com.allmeyn.player.dsp.AirSource
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspSettings
+import com.allmeyn.player.dsp.SongSettings
 import com.allmeyn.player.library.PlayCounter
 import com.allmeyn.player.library.SongHistory
 import com.allmeyn.player.usb.UsbAudioDriver
@@ -39,6 +40,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -170,6 +172,7 @@ class PlaybackService : MediaLibraryService() {
             if (old.unheld != new.unheld) mainHandler.post { scheduleScan(SETTLE_MS) }
         }
         DspSettings.addListener(dspListener)
+        scope.launch { SongSettings.state.drop(1).collect { scheduleScan(SETTLE_MS) } }  // (its limiter level)
         this.dspListener = dspListener
 
         // Each song's codec and bitrate as it starts decoding: tells Air whether it's lossy and
