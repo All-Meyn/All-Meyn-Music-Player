@@ -32,6 +32,11 @@ import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.usb.UsbAudioDriver
 import com.allmeyn.player.widget.NowPlayingWidget
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /**
  * Owns the player so music keeps playing in the background with a media notification, and
@@ -49,6 +54,8 @@ class PlaybackService : MediaLibraryService() {
     private var browser: LibraryBrowser? = null
     private var dacVolumePlayer: DacVolumePlayer? = null
     private var driverListener: UsbAudioDriver.Listener? = null
+    private var queueKeeper: QueueKeeper? = null
+    private val scope = MainScope()
 
     override fun onCreate() {
         super.onCreate()
@@ -100,6 +107,10 @@ class PlaybackService : MediaLibraryService() {
                 ),
             )
             .build()
+
+        // The queue from last time comes back, paused; from then on it's saved as it changes.
+        queueKeeper = QueueKeeper(this, player).also { it.restore() }
+        watchSleepTimer(player, driver)
 
         val listener = object : UsbAudioDriver.Listener {
             // Taking the DAC from Android looks like a headphone unplug ("audio becoming noisy"),
@@ -249,6 +260,40 @@ class PlaybackService : MediaLibraryService() {
         return ext in setOf("ape", "wv", "dsf", "dff") || DecodeRegistry.isDsd(uri)
     }
 
+    // ---- Sleep timer ------------------------------------------------------------------------
+
+    private fun watchSleepTimer(player: ExoPlayer, driver: UsbAudioDriver) {
+        scope.launch {
+            SleepTimer.state.collectLatest { sleep ->
+                player.pauseAtEndOfMediaItems = sleep != null && sleep.endAt == null
+                player.volume = 1f
+                if (sleep?.endAt == null) return@collectLatest
+                while (true) {
+                    val left = SleepTimer.remainingMs(sleep) ?: break
+                    when (SleepTimer.step(left)) {
+                        SleepTimer.Step.WAIT -> delay(minOf(left - SleepTimer.FADE_MS, 1_000L).coerceAtLeast(1))
+                        SleepTimer.Step.FADE -> {
+                            // Not through the bit-perfect driver: its samples are never scaled.
+                            if (!driver.isActive) player.volume = left / SleepTimer.FADE_MS.toFloat()
+                            delay(100)
+                        }
+                        SleepTimer.Step.PAUSE -> { player.pause(); SleepTimer.cancel(); break }
+                        SleepTimer.Step.OVER -> { SleepTimer.cancel(); break }
+                    }
+                }
+            }
+        }
+        // "End of this song": done once it has paused there (or the queue ended).
+        player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) SleepTimer.cancel()
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED && SleepTimer.state.value?.endAt == null) SleepTimer.cancel()
+            }
+        })
+    }
+
     /** The song the driver was last turned on for (or tried): don't retry the same one. */
     private var autoEnabledFor: Uri? = null
 
@@ -316,6 +361,10 @@ class PlaybackService : MediaLibraryService() {
     )
 
     override fun onDestroy() {
+        scope.cancel()
+        SleepTimer.cancel()
+        queueKeeper?.close()
+        queueKeeper = null
         scanRunnable?.let { mainHandler.removeCallbacks(it) }
         scanner?.shutdown()
         scanner = null

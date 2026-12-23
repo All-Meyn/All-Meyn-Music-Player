@@ -9,6 +9,7 @@ import com.allmeyn.desktop.engine.SongScan
 import com.allmeyn.desktop.engine.TrackInfo
 import com.allmeyn.desktop.library.QueueSnapshot
 import com.allmeyn.player.library.Track
+import com.allmeyn.player.playback.SleepTimer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -218,11 +219,24 @@ class PlayerController(private val scope: CoroutineScope) {
             error = "Output disconnected · playback paused. Press Play to go on."
         }
         state = PlayState.of(NativeEngine.playerState())
+        SleepTimer.state.value?.let { s ->
+            when (SleepTimer.remainingMs(s)?.let(SleepTimer::step)) {
+                SleepTimer.Step.PAUSE -> { SleepTimer.cancel(); if (state == PlayState.PLAYING) togglePlay() }
+                SleepTimer.Step.OVER -> SleepTimer.cancel()
+                else -> {}
+            }
+        }
         val rate = playing?.sampleRate?.coerceAtLeast(1) ?: 1
         positionMs = NativeEngine.playerPosition() * 1000 / rate
         when (state) {
             // The next song in another format (no gapless join), or repeat; else the queue is done.
-            PlayState.ENDED -> QueueOrder.autoNext(index, queue.size, repeat)?.let(::jump)
+            PlayState.ENDED -> {
+                val next = QueueOrder.autoNext(index, queue.size, repeat)
+                if (sleepAtEnd) {  // the sleep timer: the next song waits, paused
+                    SleepTimer.cancel()
+                    if (next != null) { index = next; openCurrent(autoplay = false) }
+                } else next?.let(::jump)
+            }
             PlayState.ERROR -> error = NativeEngine.playerError().ifBlank { "Playback failed" }
             else -> {}
         }
@@ -274,8 +288,15 @@ class PlayerController(private val scope: CoroutineScope) {
         }
     }
 
+    private val sleepAtEnd get() = SleepTimer.state.value?.let { it.endAt == null } == true
+
+    /** The sleep timer was set or stopped: "end of this song" takes the next one out of the engine. */
+    fun sleepChanged() {
+        if (current != null) queueNextInEngine()
+    }
+
     private fun queueNextInEngine() {
-        val next = QueueOrder.autoNext(index, queue.size, repeat)?.let(queue::getOrNull)
+        val next = if (sleepAtEnd) null else QueueOrder.autoNext(index, queue.size, repeat)?.let(queue::getOrNull)
         scope.launch {
             withContext(engine) {
                 if (next == null) NativeEngine.playerClearNext() else {

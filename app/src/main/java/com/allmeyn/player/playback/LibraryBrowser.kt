@@ -111,6 +111,10 @@ class LibraryBrowser(private val app: AllMeynApp) : MediaLibrarySession.Callback
         }
     }
 
+    /** Play on a headset or Bluetooth device with nothing loaded: the saved queue goes on. */
+    override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, isForPlayback: Boolean): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
+        async { QueueKeeper.resumption(app) ?: throw UnsupportedOperationException("no saved queue") }
+
     // ---- items -----------------------------------------------------------------------------------
 
     private fun browsable(i: BrowseTree.Item): MediaItem {

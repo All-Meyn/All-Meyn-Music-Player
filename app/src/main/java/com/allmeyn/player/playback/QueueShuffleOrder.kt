@@ -88,4 +88,9 @@ class QueueShuffleOrder private constructor(
         val newIndexOf = IntArray(order.size).also { m -> list.forEachIndexed { newIdx, oldIdx -> m[oldIdx] = newIdx } }
         return QueueShuffleOrder(IntArray(order.size) { newIndexOf[order[it]] }, random)
     }
+
+    companion object {
+        /** A given play order (a permutation of the list's indices): the saved queue's. */
+        fun of(order: IntArray): QueueShuffleOrder = QueueShuffleOrder(order.copyOf(), Random.Default)
+    }
 }

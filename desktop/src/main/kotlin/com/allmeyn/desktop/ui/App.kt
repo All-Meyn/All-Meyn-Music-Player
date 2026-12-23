@@ -66,6 +66,10 @@ import com.allmeyn.desktop.library.QueueStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.allmeyn.player.library.Track
+import com.allmeyn.player.playback.SleepTimer
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -165,6 +169,7 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
             if (mediaKeys) NativeEngine.startMediaKeys() else { NativeEngine.stopMediaKeys(); null }
         }
     }
+    LaunchedEffect(player) { SleepTimer.state.map { it != null && it.endAt == null }.distinctUntilChanged().drop(1).collect { player.sleepChanged() } }
     LaunchedEffect(player) {
         while (true) {
             player.refresh()

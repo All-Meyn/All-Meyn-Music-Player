@@ -26,6 +26,7 @@ import com.allmeyn.desktop.engine.ReplayGainMode
 import androidx.compose.runtime.LaunchedEffect
 import com.allmeyn.desktop.engine.SongScan
 import com.allmeyn.player.dsp.resolutionLabel
+import com.allmeyn.player.ui.SleepTimerButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,7 +70,9 @@ fun NowPlayingScreen(player: PlayerController, replayGain: ReplayGainMode, outpu
                         )
                         if (track.year > 0) Text("${track.year}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(12.dp))
+                    if (track != null) SleepTimerButton()
+                    Spacer(Modifier.height(12.dp))
                     player.playing?.let { p ->
                         InfoLine("Source", p.formatLabel)
                         quality?.let { InfoLine("Quality", it) }

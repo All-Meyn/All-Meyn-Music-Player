@@ -69,6 +69,15 @@
             android:authorities="${applicationId}.art"
             android:exported="true" />
 
+        <!-- Play on a headset, car or Bluetooth speaker while the app is closed: goes on with the saved queue. -->
+        <receiver
+            android:name=".playback.ResumeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
         <!-- Home-screen widget (the song playing, with play / pause, previous and next) and its buttons. -->
         <receiver
             android:name=".widget.NowPlayingWidget"

@@ -148,6 +148,8 @@ private fun NowPlayingDetails(
             }
         }
 
+        SleepTimerButton()
+
         // Where the sound comes from and where it goes.
         Spacer(Modifier.height(8.dp))
         InfoLine("Source", sourceLabel)
