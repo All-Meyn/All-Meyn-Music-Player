@@ -273,7 +273,7 @@ data class DspMeters(
     companion object {
         fun from(m: FloatArray) = DspMeters(
             m.copyOfRange(0, 4), m[4], m.copyOfRange(5, 9), m[9], m[10], m[11],
-            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f }, m.getOrElse(14) { 1f }, m.getOrElse(16) { 0f }, m.getOrElse(15) { -60f },
+            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f }, m.getOrElse(14) { 1f }, m.getOrElse(15) { 0f }, m.getOrElse(16) { -60f },
         )
     }
 }

@@ -61,8 +61,8 @@ class DspParamsTest {
             impactReleaseMs = 300f, volumeDb = -2f, limiterOn = true, declipOn = true,
             vocalOn = true, presencePercent = 60f, detailPercent = 30f, airPercent = 10f,
             order = listOf(DspProcessor.VOCAL, DspProcessor.BASS, DspProcessor.IMPACT, DspProcessor.COMPANDER))
-        // The 16 processor values, the headphone EQ (off, 0 dB preamp, no filters), convolution off, De-clipper on, Pre-gain, compare off, rebuilding.
-        assertArrayEquals(floatArrayOf(1f, -20f, -25f, 2f, 0f, 40f, -18f, 1f, 75f, 300f, -2f, 1f, 1f, 60f, 30f, 10f, 0f, 0f, 0f, 0f, 1f, -8f, 0f, 1f, 0f, 0f, 0f, 0f), p.toNativeValues(), 0f)
+        // The 16 processor values, the headphone EQ (off, 0 dB preamp, no filters), convolution off, De-clipper on, Pre-gain, compare off, rebuilding, Gentle, crossfeed, changes, de-emphasis, Deep Bass off at 50 %.
+        assertArrayEquals(floatArrayOf(1f, -20f, -25f, 2f, 0f, 40f, -18f, 1f, 75f, 300f, -2f, 1f, 1f, 60f, 30f, 10f, 0f, 0f, 0f, 0f, 1f, -8f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 50f), p.toNativeValues(), 0f)
         assertEquals(1f, p.copy(compare = true).toNativeValues().let { it[it.size - 8] })
         assertArrayEquals(intArrayOf(3, 1, 2, 0), p.toNativeOrder())
     }
@@ -205,10 +205,10 @@ class DspParamsTest {
         assertEquals("Medium", CROSSFEED_LEVELS[2])
     }
 
-    // A pre-emphasised song: the last value, whatever the settings.
-    @Test fun deemphasisLast() {
-        assertEquals(1f, DspParams().toNativeValues(deemphasis = true).last())
-        assertEquals(0f, DspParams(enabled = true).toNativeValues().last())
+    // A pre-emphasised song: the value before Deep Bass's two, whatever the settings.
+    @Test fun deemphasisValue() {
+        assertEquals(1f, DspParams().toNativeValues(deemphasis = true).let { it[it.size - 3] })
+        assertEquals(0f, DspParams(enabled = true).toNativeValues().let { it[it.size - 3] })
     }
 
     // De-clipper Auto: the stage runs for every song (same delay), and rebuilds only songs found clipped.
@@ -292,9 +292,9 @@ class DspParamsTest {
         assertEquals("0 %", on.copy(deepBassPercent = 0f).deepBassLabel)
         assertEquals("Nothing added: no deep bass is missing here", deepBassLine(-60f))
         assertEquals("Adding deep bass, 7 dB under the upper bass", deepBassLine(-6.6f))
-        // Meters: its reading sits before the compare match.
+        // Meters: its reading is the last.
         val m = DspMeters.from(FloatArray(17) { it.toFloat() })
-        assertEquals(15f, m.deepBassDb, 0f); assertEquals(16f, m.compareDb, 0f)
+        assertEquals(16f, m.deepBassDb, 0f); assertEquals(15f, m.compareDb, 0f)
     }
 
     // Bass Restoration: as much as costs each song the same bass body; auto switches it on and off.

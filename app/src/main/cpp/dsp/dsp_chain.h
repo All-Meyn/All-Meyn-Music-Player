@@ -133,8 +133,8 @@ struct Meters {
     float declipPerSecond;      // clipped peaks rebuilt per second (smoothed)
     float limiterDb;            // the limiter's deepest gain reduction in the last call (<= 0)
     float restoreAmount;        // 0..1: how much restoring the song gets (less when it's already dynamic)
-    float deepBassDb;           // what Deep Bass adds, against the upper bass (dB); kDeepBassNone = nothing
     float compareDb;            // gain that matches the untouched input to the engine's loudness (dB)
+    float deepBassDb;           // what Deep Bass adds, against the upper bass (dB); kDeepBassNone = nothing
 };
 constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1;
 constexpr float kDeepBassNone = -60.0f;
