@@ -42,13 +42,16 @@ import com.allmeyn.desktop.library.DesktopPlaylists
 import com.allmeyn.desktop.library.LibraryView
 import com.allmeyn.player.library.Playlist
 import com.allmeyn.player.library.PlaylistOps
+import com.allmeyn.player.library.SmartList
+import com.allmeyn.player.library.SongHistory
+import com.allmeyn.player.library.SongRecord
 import com.allmeyn.player.library.Track
 
 /** "Add to playlist…" from anywhere (song menus, Save queue): opens the picker for these songs. */
 val LocalAddToPlaylist = staticCompositionLocalOf<(List<Track>) -> Unit> { {} }
 
 @Composable
-fun PlaylistsScreen(playlists: DesktopPlaylists, view: LibraryView, onOpen: (Playlist) -> Unit) {
+fun PlaylistsScreen(playlists: DesktopPlaylists, view: LibraryView, history: Map<String, SongRecord>, onOpenSmart: (SmartList) -> Unit, onOpen: (Playlist) -> Unit) {
     var naming by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = CONTENT_PADDING) {
         item {
@@ -56,9 +59,27 @@ fun PlaylistsScreen(playlists: DesktopPlaylists, view: LibraryView, onOpen: (Pla
                 Box(Modifier.weight(1f)) { ScreenTitle("Playlists") }
                 Button(onClick = { naming = true }, glass = AppGlass.prominent()) { Text("New playlist") }
             }
+        }
+        // The lists that fill themselves.
+        items(SmartList.entries, key = { "smart:" + it.id }) { list ->
+            val songs = remember(list, history, view) { SongHistory.songs(list, history, view.byUri) }
+            Row(
+                Modifier.fillMaxWidth().clickable { onOpenSmart(list) }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Cover(songs.firstOrNull { it.art.isNotEmpty() }?.art.orEmpty(), 44.dp)
+                Column {
+                    Text(list.title, fontWeight = FontWeight.Medium)
+                    Text(songCount(songs.size, 0), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+        item {
             if (playlists.all.isEmpty()) {
                 Text(
-                    "No playlists yet. Make one here, or right-click any song → Add to playlist.",
+                    "No playlists of your own yet. Make one here, or right-click any song → Add to playlist.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -82,6 +103,23 @@ fun PlaylistsScreen(playlists: DesktopPlaylists, view: LibraryView, onOpen: (Pla
     if (naming) NameDialog("New playlist", "", "Create", onDismiss = { naming = false }) { name ->
         naming = false
         playlists.create(name)
+    }
+}
+
+/** Favorites, Recently added, Recently played or Most played: a list that fills itself. */
+@Composable
+fun SmartListPage(list: SmartList, history: Map<String, SongRecord>, view: LibraryView, player: PlayerController, onBack: () -> Unit) {
+    val songs = remember(list, history, view) { SongHistory.songs(list, history, view.byUri) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = CONTENT_PADDING) {
+        item {
+            ScreenTitle(list.title, onBack)
+            if (songs.isEmpty()) Text(list.empty, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else {
+                Text(songCount(songs.size, 0) + " · " + TrackInfo.formatTime(songs.sumOf { it.durationMs }), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PlayShuffle(songs, player)
+            }
+        }
+        trackList(songs, player, showAlbum = true, numbered = false)
     }
 }
 

@@ -28,7 +28,7 @@ import java.io.File
  * instantly; rescans only re-read files whose size or date changed.
  */
 @UnstableApi
-class MusicLibrary(private val context: Context) {
+class MusicLibrary(private val context: Context, /** Each time the songs are known or changed. */ private val onLibrary: (List<Track>) -> Unit = {}) {
 
     data class State(
         val folders: List<Uri> = emptyList(),
@@ -245,6 +245,7 @@ class MusicLibrary(private val context: Context) {
     // ---- state + cache ----------------------------------------------------------------------------
 
     private fun publish(tracks: List<Track>, loaded: Boolean = true) {
+        onLibrary(tracks)
         PreEmphasis.set(tracks)
         val albums = LibraryIndex.albums(tracks)
         MeasuredGain.setLibrary(albums.map { a -> a.tracks.map { it.fileUri } })  // album gain for files without tags

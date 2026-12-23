@@ -10,6 +10,7 @@ import com.allmeyn.player.library.Album
 import com.allmeyn.player.library.Artist
 import com.allmeyn.player.library.FolderNode
 import com.allmeyn.player.library.LibraryIndex
+import com.allmeyn.player.library.SongHistory
 import com.allmeyn.player.library.Track
 import java.io.File
 import java.util.prefs.Preferences
@@ -33,6 +34,8 @@ class DesktopLibrary(private val dataDir: File = defaultDataDir()) {
     private val cacheFile = File(dataDir, "library.tsv")
     private val covers = CoverStore(File(dataDir, "covers"))
     val playlists = DesktopPlaylists(dataDir)
+    /** Favorites and play history. */
+    val history = SongHistory(File(dataDir, "song_history.tsv"))
     /** The queue saved between runs (QueueStore). */
     val queueFile = File(dataDir, "queue.tsv")
 
@@ -55,6 +58,7 @@ class DesktopLibrary(private val dataDir: File = defaultDataDir()) {
 
     /** Album gain for files without ReplayGain tags needs each song's album (analyses are by path, per CUE track). */
     private fun measured(v: LibraryView): LibraryView {
+        history.librarySeen(v.tracks)
         MeasuredGain.setLibrary(v.albums.map { a -> a.tracks.map { it.uri } })
         return v
     }

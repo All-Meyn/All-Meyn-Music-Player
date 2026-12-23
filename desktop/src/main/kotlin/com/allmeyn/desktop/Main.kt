@@ -61,6 +61,7 @@ fun main() = application {
         // Keep the queue exactly as it is now (the periodic save may be up to 10 s behind).
         // (Nothing queued: leave the file; emptying the queue is saved by App's loop.)
         player.snapshot()?.let { com.allmeyn.desktop.library.QueueStore.write(library.queueFile, it) }
+        library.history.flush()
         player.close()
         exitApplication()
     }

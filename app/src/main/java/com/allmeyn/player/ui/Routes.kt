@@ -3,6 +3,7 @@ package com.allmeyn.player.ui
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import com.allmeyn.player.library.SmartList
 
 /** Screens pushed on top of the tabs. */
 internal sealed interface Route {
@@ -10,6 +11,8 @@ internal sealed interface Route {
     data class ArtistRoute(val name: String) : Route
     data class FolderRoute(val path: String) : Route
     data class PlaylistRoute(val id: String) : Route
+    /** Favorites, Recently added ...: [SmartList.id]. */
+    data class SmartRoute(val id: String) : Route
     data object NowPlayingRoute : Route
     data object QueueRoute : Route
     data object SearchRoute : Route
@@ -26,6 +29,7 @@ internal fun Route.encode(): String = when (this) {
     is Route.ArtistRoute -> "artist:$name"
     is Route.FolderRoute -> "folder:$path"
     is Route.PlaylistRoute -> "playlist:$id"
+    is Route.SmartRoute -> "smart:$id"
     Route.NowPlayingRoute -> "nowplaying:"
     Route.QueueRoute -> "queue:"
     Route.SearchRoute -> "search:"
@@ -44,6 +48,7 @@ internal fun decodeRoute(s: String): Route? {
         "artist" -> Route.ArtistRoute(value)
         "folder" -> Route.FolderRoute(value)
         "playlist" -> Route.PlaylistRoute(value)
+        "smart" -> Route.SmartRoute(value)
         "nowplaying" -> Route.NowPlayingRoute
         "queue" -> Route.QueueRoute
         "search" -> Route.SearchRoute

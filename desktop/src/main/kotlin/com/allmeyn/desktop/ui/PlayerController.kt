@@ -8,6 +8,7 @@ import com.allmeyn.desktop.engine.PlayState
 import com.allmeyn.desktop.engine.SongScan
 import com.allmeyn.desktop.engine.TrackInfo
 import com.allmeyn.desktop.library.QueueSnapshot
+import com.allmeyn.player.library.PlayCounter
 import com.allmeyn.player.library.Track
 import com.allmeyn.player.playback.SleepTimer
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +51,10 @@ class PlayerController(private val scope: CoroutineScope) {
     private var outputLost = false
     private var busy = 0           // engine opens in flight: don't poll (the engine holds its lock meanwhile)
     private var lastSerial = 0
+    private val counter = PlayCounter()
+    private var lastRefresh = System.nanoTime()
+    /** A song was heard long enough to count as played. */
+    var onPlayed: (uri: String) -> Unit = {}
 
     val current: Track? get() = queue.getOrNull(index)
     val durationMs: Long get() = playing?.durationMs?.takeIf { it > 0 } ?: current?.durationMs ?: 0
@@ -211,6 +216,7 @@ class PlayerController(private val scope: CoroutineScope) {
             // The engine moved on gaplessly (repeat one: the same song again): follow it, and queue the song after.
             for (step in 0 until serial - lastSerial) QueueOrder.autoNext(index, queue.size, repeat)?.let { index = it }
             lastSerial = serial
+            counter.start(current?.uri.orEmpty())
             playing = TrackInfo.from(NativeEngine.playerInfo())
             queueNextInEngine()
         }
@@ -219,6 +225,9 @@ class PlayerController(private val scope: CoroutineScope) {
             error = "Output disconnected · playback paused. Press Play to go on."
         }
         state = PlayState.of(NativeEngine.playerState())
+        val time = System.nanoTime()
+        current?.let { t -> if (state == PlayState.PLAYING && counter.heard(t.uri, durationMs, (time - lastRefresh) / 1_000_000)) onPlayed(t.uri) }
+        lastRefresh = time
         SleepTimer.state.value?.let { s ->
             when (SleepTimer.remainingMs(s)?.let(SleepTimer::step)) {
                 SleepTimer.Step.PAUSE -> { SleepTimer.cancel(); if (state == PlayState.PLAYING) togglePlay() }
@@ -279,6 +288,7 @@ class PlayerController(private val scope: CoroutineScope) {
                 val rate = playing?.sampleRate ?: 0
                 positionMs = if (startMs > 0 && rate > 0) startMs else 0
                 if (positionMs > 0) NativeEngine.playerSeek(positionMs * rate / 1000)
+                if (startMs == 0L) counter.start(track.uri)  // (reopened for new settings: the same play)
                 if (autoplay) NativeEngine.playerPlay() else state = PlayState.PAUSED
             } finally {
                 busy--

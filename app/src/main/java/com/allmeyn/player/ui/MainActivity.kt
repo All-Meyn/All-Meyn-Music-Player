@@ -92,6 +92,8 @@ import com.wexpa.liquidglass.material3.NavigationBarItem
 import com.wexpa.liquidglass.material3.TopAppBar
 import com.wexpa.liquidglass.material3.Surface as GlassSurface
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.collectAsState
+import com.allmeyn.player.library.SmartList
 import com.allmeyn.player.library.CueRef
 import com.allmeyn.player.playback.SongAnalyses
 import com.allmeyn.player.dsp.resolutionLabel
@@ -217,6 +219,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
     val androidDac by app.usbDac.status.collectAsStateWithLifecycle()
     val playlists by app.playlists.state.collectAsStateWithLifecycle()
     val byUri = remember(library.tracks) { library.tracks.associateBy { it.uri } }
+    val history by app.history.state.collectAsState()
     val context = LocalContext.current
     // Songs waiting for the "Add to playlist" dialog, as URIs (one per line) so it survives folding.
     var pendingAddUris by rememberSaveable { mutableStateOf("") }
@@ -389,7 +392,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
         }
     }
 
-    CompositionLocalProvider(LocalAddToPlaylist provides { songs -> pendingAddUris = songs.joinToString("\n") { it.uri } }) {
+    CompositionLocalProvider(LocalSongHistory provides app.history, LocalAddToPlaylist provides { songs -> pendingAddUris = songs.joinToString("\n") { it.uri } }) {
     SplitLayout(split, libraryLeft, nowPlaying) {
     Scaffold(
         containerColor = Color.Transparent, // the blurred cover (or the plain surface) shows through
@@ -402,6 +405,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             is Route.ArtistRoute -> top.name
                             is Route.FolderRoute -> top.path.substringAfterLast('/')
                             is Route.PlaylistRoute -> playlists.firstOrNull { it.id == top.id }?.name.orEmpty()
+                            is Route.SmartRoute -> SmartList.entries.firstOrNull { it.id == top.id }?.title.orEmpty()
                             Route.NowPlayingRoute -> "Now playing"
                             Route.QueueRoute -> "Queue"
                             Route.SearchRoute -> "Search"
@@ -527,6 +531,8 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                                 onDelete = { app.playlists.delete(p.id); pop() },
                             )
                         } ?: missing("playlist")
+                        is Route.SmartRoute -> SmartList.entries.firstOrNull { it.id == top.id }
+                            ?.let { SmartListDetail(it, history, byUri, playing, player) } ?: missing("list")
                         Route.SearchRoute -> SearchScreen(
                             library = library,
                             playingUri = playing,
@@ -594,7 +600,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                                     Tab.Albums -> AlbumsGrid(library.albums) { stack.add(Route.AlbumRoute(it.key)) }
                                     Tab.Artists -> ArtistsList(library.artists) { stack.add(Route.ArtistRoute(it.name)) }
                                     Tab.Songs -> TracksList(library.tracks, playing, player)
-                                    Tab.Playlists -> PlaylistsList(playlists, byUri, { stack.add(Route.PlaylistRoute(it.id)) }) { name ->
+                                    Tab.Playlists -> PlaylistsList(playlists, byUri, history, { stack.add(Route.SmartRoute(it.id)) }, { stack.add(Route.PlaylistRoute(it.id)) }) { name ->
                                         stack.add(Route.PlaylistRoute(app.playlists.create(name)))
                                     }
                                     Tab.Folders -> FolderBrowser(library.folderTree, null, { stack.add(Route.FolderRoute(it)) }, playing, player)

@@ -8,6 +8,7 @@ import android.content.SharedPreferences
 import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import android.net.Uri
+import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.AudioAttributes
@@ -30,6 +31,8 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import com.allmeyn.player.dsp.AirSource
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspSettings
+import com.allmeyn.player.library.PlayCounter
+import com.allmeyn.player.library.SongHistory
 import com.allmeyn.player.usb.UsbAudioDriver
 import com.allmeyn.player.widget.NowPlayingWidget
 import kotlinx.coroutines.MainScope
@@ -111,6 +114,7 @@ class PlaybackService : MediaLibraryService() {
         // The queue from last time comes back, paused; from then on it's saved as it changes.
         queueKeeper = QueueKeeper(this, player).also { it.restore() }
         watchSleepTimer(player, driver)
+        countPlays(player, app.history)
 
         val listener = object : UsbAudioDriver.Listener {
             // Taking the DAC from Android looks like a headphone unplug ("audio becoming noisy"),
@@ -258,6 +262,27 @@ class PlaybackService : MediaLibraryService() {
     private fun isDecodedByUs(uri: Uri): Boolean {
         val ext = uri.toString().substringAfterLast('.', "").lowercase()
         return ext in setOf("ape", "wv", "dsf", "dff") || DecodeRegistry.isDsd(uri)
+    }
+
+    /** Recently / Most played: a song counts once it has been heard for a while ([PlayCounter]). */
+    private fun countPlays(player: ExoPlayer, history: SongHistory) {
+        val counter = PlayCounter()
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // (a queue edit or a reload of the same song isn't a new start)
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) counter.start(mediaItem?.mediaId.orEmpty())
+            }
+        })
+        scope.launch {
+            var last = SystemClock.elapsedRealtime()
+            while (true) {
+                delay(1_000)
+                val time = SystemClock.elapsedRealtime()
+                val id = player.currentMediaItem?.mediaId.orEmpty()
+                if (player.isPlaying && counter.heard(id, player.duration.coerceAtLeast(0), time - last)) history.played(id)
+                last = time
+            }
+        }
     }
 
     // ---- Sleep timer ------------------------------------------------------------------------

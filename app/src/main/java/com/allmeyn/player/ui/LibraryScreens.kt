@@ -287,6 +287,7 @@ fun TrackRow(
     onClick: () -> Unit,
 ) {
     val addToPlaylist = LocalAddToPlaylist.current
+    val history = LocalSongHistory.current
     val color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     var menu by remember { mutableStateOf(false) }
     Row(
@@ -299,6 +300,13 @@ fun TrackRow(
             DropdownMenuItem(text = { Text("Play next") }, onClick = { menu = false; player.playNext(track) })
             DropdownMenuItem(text = { Text("Add to queue") }, onClick = { menu = false; player.addToQueue(track) })
             DropdownMenuItem(text = { Text("Add to playlist…") }, onClick = { menu = false; addToPlaylist(listOf(track)) })
+            if (history != null) {
+                val favorite = history.isFavorite(track.uri)
+                DropdownMenuItem(
+                    text = { Text(if (favorite) "Remove from favorites" else "Add to favorites") },
+                    onClick = { menu = false; history.setFavorite(track.uri, !favorite) },
+                )
+            }
         }
         Box(Modifier.padding(end = 12.dp), contentAlignment = Alignment.Center) { leading() }
         Column(Modifier.weight(1f)) {

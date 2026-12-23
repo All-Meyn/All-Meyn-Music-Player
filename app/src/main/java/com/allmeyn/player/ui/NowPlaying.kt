@@ -148,7 +148,10 @@ private fun NowPlayingDetails(
             }
         }
 
-        SleepTimerButton()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FavoriteButton(player.currentUri)
+            SleepTimerButton()
+        }
 
         // Where the sound comes from and where it goes.
         Spacer(Modifier.height(8.dp))
