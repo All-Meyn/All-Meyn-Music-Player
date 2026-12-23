@@ -140,6 +140,7 @@ class LibraryPass(private val app: AllMeynApp, private val maxMs: Long) {
 }
 
 /** Runs the library's analysis ([LibraryAnalysisJob], [LibraryAnalysisService]) and tells the screens how far it got. */
+@OptIn(UnstableApi::class)  // (the app, job and service classes)
 object LibraryAnalysis {
     private const val JOB_ID = 0x51A7
     private const val TAG = "LibraryAnalysis"
@@ -168,7 +169,6 @@ object LibraryAnalysis {
         if (LibraryAnalysisService.running) LibraryAnalysisService.again = true else scheduleJob(context)
     }
 
-    @OptIn(UnstableApi::class)  // (names the job class)
     internal fun scheduleJob(context: Context, afterMs: Long = 0) {
         val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
         val job = JobInfo.Builder(JOB_ID, ComponentName(context, LibraryAnalysisJob::class.java))
