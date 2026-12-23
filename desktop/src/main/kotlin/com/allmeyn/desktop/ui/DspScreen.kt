@@ -78,6 +78,8 @@ import com.allmeyn.player.dsp.DspProcessor
 import com.allmeyn.desktop.engine.SongScan
 import com.allmeyn.player.dsp.AutoProfile
 import com.allmeyn.player.dsp.DECLIPPER_LABEL
+import com.allmeyn.player.dsp.DEEP_BASS_LABEL
+import com.allmeyn.player.dsp.deepBassLine
 import com.allmeyn.player.dsp.restoreLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -198,7 +200,7 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
 
             Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             Section(null) {
-                // A fixed order: De-clipper, Vocal & Detail, Bass, Impact, Compressor / Expander.
+                // A fixed order: De-clipper, Vocal & Detail, Bass, Impact, Compressor / Expander, Deep Bass.
                 ChainRow(1, DECLIPPER_LABEL, null, p.declipOn, p.enabled, { v -> onChange { it.copy(declipOn = v) } })
                 DspParams.CHAIN.forEachIndexed { i, proc ->
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -206,6 +208,8 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                     val auto = autoBass && proc == DspProcessor.BASS
                     ChainRow(i + 2, if (auto) proc.label + " (Auto)" else proc.label, null, isOn(if (auto) song else p, proc), p.enabled && !auto, { v -> onChange { setOn(it, proc, v) } })
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ChainRow(DspParams.CHAIN.size + 2, DEEP_BASS_LABEL, null, p.deepBassOn, p.enabled, { v -> onChange { it.copy(deepBassOn = v) } })
             }
 
             Section("Pre-gain", on = p.enabled && p.preGainDb != 0f) {
@@ -295,6 +299,18 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                         BandMeters(meters?.impactDb, 0f, 12f)
                     }
                     DspProcessor.VOCAL -> Unit
+                }
+            }
+            Section(DEEP_BASS_LABEL, on = p.enabled && p.deepBassOn) {
+                LabeledSlider("Amount", p.deepBassLabel, p.deepBassPercent, 0f..100f, 1f) { v -> onChange { it.copy(deepBassPercent = v) } }
+                Note(
+                    "Makes an octave below the upper bass (23-52 Hz) for songs whose deepest bass is missing or weak, and " +
+                       "adds only what's missing: a song with enough deep bass of its own gets nothing. It's new bass, not " +
+                       "the original's, so use it to taste. Needs headphones or speakers that reach that low.",
+                )
+                val added = meters?.deepBassDb
+                if (p.enabled && p.deepBassOn && added != null) {
+                    Text(deepBassLine(added), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
             Section("Output", on = p.enabled || p.limiterOn) {

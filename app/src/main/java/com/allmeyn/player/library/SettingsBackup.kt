@@ -112,6 +112,7 @@ object SettingsBackup {
             "impactReleaseMs" to f(p.impactReleaseMs), "vocalOn" to p.vocalOn.toString(), "presencePercent" to f(p.presencePercent),
             "detailPercent" to f(p.detailPercent), "airPercent" to f(p.airPercent), "volumeDb" to f(p.volumeDb),
             "limiterOn" to p.limiterOn.toString(), "crossfeed" to p.crossfeed.toString(),
+            "deepBassOn" to p.deepBassOn.toString(), "deepBassPercent" to p.deepBassPercent.toString(),
             "eqOn" to p.eqOn.toString(), "eq" to EqLibrary.encode(listOf(p.eq)),
             // A GraphicEQ convolution filter travels; an impulse response is a WAV of its own and doesn't.
             "convOn" to (p.convOn && p.conv.kind == ConvKind.GRAPHIC).toString(), "convGainDb" to f(p.convGainDb),
@@ -135,6 +136,7 @@ object SettingsBackup {
             impactOn = b("impactOn", d.impactOn), impactPercent = f("impactPercent", d.impactPercent), impactReleaseMs = f("impactReleaseMs", d.impactReleaseMs),
             vocalOn = b("vocalOn", d.vocalOn), presencePercent = f("presencePercent", d.presencePercent), detailPercent = f("detailPercent", d.detailPercent),
             airPercent = f("airPercent", d.airPercent), volumeDb = f("volumeDb", d.volumeDb), limiterOn = b("limiterOn", d.limiterOn),
+            deepBassOn = b("deepBassOn", d.deepBassOn), deepBassPercent = m["deepBassPercent"]?.toFloatOrNull() ?: d.deepBassPercent,
             crossfeed = m["crossfeed"]?.toIntOrNull() ?: d.crossfeed,
             eqOn = b("eqOn", d.eqOn), eq = m["eq"]?.let { runCatching { EqLibrary.decode(it).firstOrNull() }.getOrNull() } ?: d.eq,
             convOn = b("convOn", false) && graphic.isNotEmpty(), convGainDb = f("convGainDb", d.convGainDb),
