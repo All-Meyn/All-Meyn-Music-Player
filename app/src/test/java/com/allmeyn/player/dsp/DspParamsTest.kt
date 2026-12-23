@@ -293,7 +293,7 @@ class DspParamsTest {
         assertEquals("Nothing added: no deep bass is missing here", deepBassLine(-60f))
         assertEquals("Adding deep bass, 7 dB under the upper bass", deepBassLine(-6.6f))
         // Meters: its reading is the last.
-        val m = DspMeters.from(FloatArray(17) { it.toFloat() })
+        val m = DspMeters.from(FloatArray(NativeDsp.METER_COUNT) { it.toFloat() })
         assertEquals(16f, m.deepBassDb, 0f); assertEquals(15f, m.compareDb, 0f)
     }
 
