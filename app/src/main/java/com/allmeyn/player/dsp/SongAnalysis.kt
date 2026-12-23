@@ -87,6 +87,10 @@ data class SongAnalysis(
         (opening?.contentHashCode() ?: 0) * 17 + (effects?.contentHashCode() ?: 0)
 
     companion object {
+        /** Whether the library's analysis still has something to measure for a song ([a] = what's remembered). */
+        fun workLeft(a: SongAnalysis?, p: DspParams): Boolean =
+            a == null || !a.hasResolution || !a.hasLoudness || (p.unheld.processes && p.autoPerSong && a.needsEffects)
+
         /** Clipped peaks per second (per channel) from which De-clipper Auto rebuilds a song (native kAutoDeclipPerSecond). */
         const val AUTO_DECLIP_PER_SECOND = 1.0f
         /** [loudnessLufs] of an analysis from before it was measured. */

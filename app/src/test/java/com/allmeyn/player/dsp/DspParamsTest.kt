@@ -457,6 +457,20 @@ class DspParamsTest {
         assertEquals(lib, SongAnalysis.fromLine(lib.toLine("k"))!!.second)
     }
 
+    // Which songs the library's analysis still has work for, without opening the files.
+    @Test fun workLeft() {
+        val p = DspParams(enabled = true)
+        val measured = SongAnalysis(1, 1, 60f, 0f, null, 1f, rate = 44100, loudnessLufs = -14f)
+        val full = measured.copy(effectsKey = SongAnalysis.EFFECTS_VERSION, effects = FloatArray(SongAnalysis.EFFECTS_SIZE))
+        assertTrue(SongAnalysis.workLeft(null, p))
+        assertTrue(SongAnalysis.workLeft(measured, p))
+        assertFalse(SongAnalysis.workLeft(full, p))
+        assertTrue(SongAnalysis.workLeft(full.copy(loudnessLufs = SongAnalysis.NOT_MEASURED), p))
+        assertTrue(SongAnalysis.workLeft(full.copy(effectsKey = 4, effects = FloatArray(7)), p))  // an older way
+        assertFalse(SongAnalysis.workLeft(measured, p.copy(autoPerSong = false)))
+        assertFalse(SongAnalysis.workLeft(measured, DspParams(enabled = false)))
+    }
+
     // ReplayGain from the measured loudness (files without tags): -18 LUFS reference, album = power mean.
     @Test fun measuredGain() {
         fun an(lufs: Float, seconds: Float = 200f) = SongAnalysis(1, 1, seconds, 0f, null, 1f, rate = 44100, loudnessLufs = lufs)

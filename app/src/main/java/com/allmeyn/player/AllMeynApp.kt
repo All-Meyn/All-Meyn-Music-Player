@@ -1,7 +1,12 @@
 package com.allmeyn.player
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
 import com.allmeyn.player.audio.AllMeynRenderersFactory
 import com.allmeyn.player.library.MusicLibrary
@@ -63,9 +68,13 @@ class AllMeynApp : Application() {
         // Re-enable the USB driver now if it was left on and the DAC is already plugged in.
         usbDriver.maybeAutoEnable(UsbAudioDriver.ATTACH_SETTLE_MS)
         // Auto settings per song: the saved analyses are read now (each song's settings are there
-        // from its first buffer), and the rest of the library is analysed while charging.
+        // from its first buffer), and the rest of the library is analysed while plugged in.
         Thread({ SongAnalyses.load(this) }, "SongAnalyses").apply { isDaemon = true }.start()
         LibraryAnalysis.schedule(this)
+        // Plugged in at the battery's limit Android never calls it charging, so the job doesn't run.
+        ContextCompat.registerReceiver(this, object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = LibraryAnalysis.check(this@AllMeynApp)
+        }, IntentFilter(Intent.ACTION_POWER_CONNECTED), ContextCompat.RECEIVER_NOT_EXPORTED)
         // PluginHost.register(YourPlugin())
     }
 }
