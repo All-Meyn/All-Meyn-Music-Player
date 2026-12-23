@@ -122,6 +122,7 @@ object SongSettings {
         "impactOn" to p.impactOn, "impactPercent" to p.impactPercent, "impactReleaseMs" to p.impactReleaseMs,
         "vocalOn" to p.vocalOn, "presencePercent" to p.presencePercent, "detailPercent" to p.detailPercent, "airPercent" to p.airPercent,
         "deepBassOn" to p.deepBassOn, "deepBassPercent" to p.deepBassPercent,
+        "harshOn" to p.harshOn, "harshPercent" to p.harshPercent,
     ).joinToString(";") { (k, v) -> "$k=$v" }
 
     /** Values missing from the line (saved by an older version) are the defaults. */
@@ -143,6 +144,7 @@ object SongSettings {
             vocalOn = b("vocalOn", d.vocalOn), presencePercent = f("presencePercent", d.presencePercent),
             detailPercent = f("detailPercent", d.detailPercent), airPercent = f("airPercent", d.airPercent),
             deepBassOn = b("deepBassOn", d.deepBassOn), deepBassPercent = f("deepBassPercent", d.deepBassPercent),
+            harshOn = b("harshOn", d.harshOn), harshPercent = f("harshPercent", d.harshPercent),
         ).sanitized()
     }
 }
@@ -155,4 +157,5 @@ fun DspParams.withEngine(o: DspParams): DspParams = copy(
     impactOn = o.impactOn, impactPercent = o.impactPercent, impactReleaseMs = o.impactReleaseMs,
     vocalOn = o.vocalOn, presencePercent = o.presencePercent, detailPercent = o.detailPercent, airPercent = o.airPercent,
     deepBassOn = o.deepBassOn, deepBassPercent = o.deepBassPercent,
+    harshOn = o.harshOn, harshPercent = o.harshPercent,
 )

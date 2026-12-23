@@ -82,6 +82,8 @@ import com.allmeyn.player.dsp.AutoProfile
 import com.allmeyn.player.dsp.DECLIPPER_LABEL
 import com.allmeyn.player.dsp.DEEP_BASS_LABEL
 import com.allmeyn.player.dsp.deepBassLine
+import com.allmeyn.player.dsp.HARSHNESS_LABEL
+import com.allmeyn.player.dsp.harshnessLine
 import com.allmeyn.player.dsp.restoreLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -208,7 +210,7 @@ fun DspScreen(
 
             Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             Section(null) {
-                // A fixed order: De-clipper, Vocal & Detail, Bass, Impact, Compressor / Expander, Deep Bass.
+                // A fixed order: De-clipper, Vocal & Detail, Bass, Impact, Compressor / Expander, Deep Bass, Harshness Control.
                 ChainRow(1, DECLIPPER_LABEL, null, p.declipOn, p.enabled, { v -> onChange { it.copy(declipOn = v) } })
                 DspParams.CHAIN.forEachIndexed { i, proc ->
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -218,6 +220,8 @@ fun DspScreen(
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ChainRow(DspParams.CHAIN.size + 2, DEEP_BASS_LABEL, null, p.deepBassOn, p.enabled, { v -> onChange { it.copy(deepBassOn = v) } })
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ChainRow(DspParams.CHAIN.size + 3, HARSHNESS_LABEL, null, p.harshOn, p.enabled, { v -> onChange { it.copy(harshOn = v) } })
             }
 
             Section("Pre-gain", on = p.enabled && p.preGainDb != 0f) {
@@ -319,6 +323,18 @@ fun DspScreen(
                 val added = meters?.deepBassDb
                 if (p.enabled && p.deepBassOn && added != null) {
                     Text(deepBassLine(added), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Section(HARSHNESS_LABEL, on = p.enabled && p.harshOn) {
+                LabeledSlider("Amount", "${p.harshPercent.roundToInt()} %", p.harshPercent, 0f..100f, 1f) { v -> onChange { it.copy(harshPercent = v) } }
+                Note(
+                    "Turns down only the moments that stick out, such as sharp \"s\" sounds in a voice, and leaves the rest of " +
+                       "the treble alone. It comes last, so it also softens what the other stages sharpen. More acts " +
+                       "sooner; if \"s\" starts to sound like \"th\", or cymbals like cloth, use less.",
+                )
+                val cut = meters?.harshDb
+                if (p.enabled && p.harshOn && cut != null) {
+                    Text(harshnessLine(cut), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
             Section("Output", on = p.enabled || p.limiterOn) {

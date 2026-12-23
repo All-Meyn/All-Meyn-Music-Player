@@ -60,13 +60,13 @@ class SongSettingsTest {
 
     @Test fun gentleAsHeard() {
         SongSettings.save("a1", SongSettings.Scope.SONG, base.copy(gentleRating = true))
-        assertEquals(1f, SongSettings.resolve(base, "a1").toNativeValues().let { it[it.size - 6] }, 0f)
+        assertEquals(1f, SongSettings.resolve(base, "a1").toNativeValues().let { it[it.size - 8] }, 0f)
         SongSettings.save("b1", SongSettings.Scope.SONG, base.copy(gentleRating = true, autoPerSong = false))  // (didn't count)
-        assertEquals(0f, SongSettings.resolve(base, "b1").toNativeValues().let { it[it.size - 6] }, 0f)
+        assertEquals(0f, SongSettings.resolve(base, "b1").toNativeValues().let { it[it.size - 8] }, 0f)
     }
 
     @Test fun savedAndReadBack() {
-        val p = DspParams(enabled = true, preGainDb = -5f, declipOn = true, companderOn = false, expansionPercent = -12.5f, bassOn = true, deepBassOn = true, deepBassPercent = 61f)
+        val p = DspParams(enabled = true, preGainDb = -5f, declipOn = true, companderOn = false, expansionPercent = -12.5f, bassOn = true, deepBassOn = true, deepBassPercent = 61f, harshOn = true, harshPercent = 64f)
         SongSettings.save("a1", SongSettings.Scope.SONG, p)
         SongSettings.save("a1", SongSettings.Scope.ALBUM, base)
         val before = SongSettings.state.value

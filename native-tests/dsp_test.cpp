@@ -1541,6 +1541,86 @@ int main() {
         }
     }
 
+    // Harshness Control: only what sticks out against the voice, and nothing else.
+    {
+        Params p; p.harshOn = true; p.harshPercent = 50;
+        // A voice (300 Hz) with a 0.2 s "s" (noise, 5-9 kHz) once a second from 2 s on, [sDb] against it.
+        auto song = [](double sDb, double seconds) {
+            auto v = sine(300, -20, seconds);
+            uint32_t r = 1;
+            double l1 = 0, l2 = 0, b1 = 0;  // a resonator at 7 kHz over white noise
+            const double w = 2 * PI * 7000 / SR, rr = 0.8;
+            for (size_t i = 0; i < v.size() / 2; i++) {
+                r = r * 1664525u + 1013904223u;
+                const double white = (double) (int32_t) r / 2147483648.0;
+                const double y = white + 2 * rr * std::cos(w) * l1 - rr * rr * l2;
+                l2 = l1; l1 = y;
+                const double hp = y - b1; b1 = y;
+                const double t = (double) i / SR, in = std::fmod(t, 1.0);
+                const double s = t >= 2 && in < 0.2 ? 0.1 * std::pow(10.0, sDb / 20) * 0.6 * hp * std::min(1.0, std::min(in, 0.2 - in) / 0.005) : 0.0;
+                v[2 * i] += (float) s; v[2 * i + 1] += (float) s;
+            }
+            return v;
+        };
+        // The power above the voice (first difference: 300 Hz falls away), in the "s" or between them.
+        auto treble = [](const std::vector<float>& v, bool inS) {
+            double e = 0; long n = 0;
+            for (size_t i = (size_t) (4 * SR); i + 2 < v.size() / 2; i++) {
+                const double in = std::fmod((double) i / SR, 1.0);
+                if (inS ? (in < 0.03 || in > 0.17) : (in < 0.5 || in > 0.95)) continue;
+                const double d = v[2 * i + 2] - 2.0 * v[2 * i] + v[2 * i - 2];
+                e += d * d; n++;
+            }
+            return 10 * std::log10(e / (double) n + 1e-20);
+        };
+        const auto sharp = song(6, 12);
+        const auto soft = run(p, sharp);
+        const double cut = treble(soft, true) - treble(sharp, true);
+        check(cut < -6 && cut > -20, "harshness: a sharp s is turned down (dB)", cut);
+        double diff = 0;
+        for (size_t i = (size_t) (4 * SR); i < sharp.size() / 2; i++) {
+            const double in = std::fmod((double) i / SR, 1.0);
+            if (in > 0.7 && in < 0.99) diff = std::fmax(diff, std::fabs(soft[2 * i] - sharp[2 * i]));
+        }
+        check(diff < 1e-5, "harshness: ...and the voice between them comes through (-80 dB)", diff);
+        Params strong = p; strong.harshPercent = 100;
+        Params weak = p; weak.harshPercent = 10;
+        Params none = p; none.harshPercent = 0;
+        const double more = treble(run(strong, sharp), true) - treble(sharp, true), less = treble(run(weak, sharp), true) - treble(sharp, true);
+        check(more < cut - 2 && less > cut + 2, "harshness: more acts harder, less softer (dB)", more);
+        const auto zero = run(none, sharp);
+        diff = 0;
+        for (size_t i = 0; i < sharp.size(); i++) diff = std::fmax(diff, std::fabs(zero[i] - sharp[i]));
+        check(diff == 0, "harshness: 0 % does nothing", diff);
+        // An ordinary s, well under the voice, stays; so does a steady bright sound at a usual level.
+        const auto mild = song(-22, 12);
+        const auto kept = run(p, mild);
+        diff = 0;
+        for (size_t i = (size_t) (2 * SR); i < mild.size(); i++) diff = std::fmax(diff, std::fabs(kept[i] - mild[i]));
+        check(diff < 1e-6, "harshness: a mild s is left alone", diff);
+        // Music starting out of silence isn't taken for an s: its attack stays (within -45 dB).
+        diff = 0;
+        for (size_t i = 0; i < (size_t) SR; i++) diff = std::fmax(diff, std::fabs(kept[i] - mild[i]));
+        check(diff < 0.1 * 0.0056, "harshness: an attack after silence stays", diff);
+        // Quieter music is treated the same: it's the balance that counts.
+        auto quiet = sharp;
+        for (float& v : quiet) v *= 0.05f;
+        const double cutQuiet = treble(run(p, quiet), true) - treble(quiet, true);
+        check(std::fabs(cutQuiet - cut) < 0.3, "harshness: the same at -26 dB (dB)", cutQuiet);
+        // Both channels alike, so the voice doesn't move: an s in the left only is cut by one gain.
+        auto left = sharp;
+        for (size_t i = 0; i < left.size() / 2; i++) left[2 * i + 1] *= 0.5f;
+        const auto l = run(p, left);
+        diff = 0;
+        for (size_t i = 0; i < left.size() / 2; i++) diff = std::fmax(diff, std::fabs(l[2 * i] - 2.0 * l[2 * i + 1]));
+        check(diff < 1e-6, "harshness: the stereo picture holds", diff);
+        Chain c(SR, 2);
+        c.setParams(p);
+        auto m = sharp;
+        c.process(m.data(), (int) (4.1 * SR));
+        check(c.meters().harshDb < -3, "harshness: the meter shows the cut (dB)", c.meters().harshDb);
+    }
+
     std::printf(failures ? "%d DSP test(s) FAILED\n" : "DSP tests passed\n", failures);
     return failures ? 1 : 0;
 }

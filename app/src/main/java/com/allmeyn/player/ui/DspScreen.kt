@@ -51,6 +51,8 @@ import com.allmeyn.player.playback.LibraryAnalysis
 import com.allmeyn.player.dsp.DECLIPPER_LABEL
 import com.allmeyn.player.dsp.DEEP_BASS_LABEL
 import com.allmeyn.player.dsp.deepBassLine
+import com.allmeyn.player.dsp.HARSHNESS_LABEL
+import com.allmeyn.player.dsp.harshnessLine
 import com.allmeyn.player.dsp.restoreLabel
 import com.allmeyn.player.dsp.ConvKind
 import com.allmeyn.player.dsp.ConvolutionFiles
@@ -197,7 +199,7 @@ fun DspScreen(
         item(key = "chainTitle") {
             Text("Chain", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         }
-        // The chain runs in a fixed order: De-clipper, Vocal & Detail, Bass, Impact, Compressor / Expander, Deep Bass.
+        // The chain runs in a fixed order: De-clipper, Vocal & Detail, Bass, Impact, Compressor / Expander, Deep Bass, Harshness Control.
         item(key = "chain-declip") {
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 16.dp, end = 12.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -224,6 +226,15 @@ fun DspScreen(
                     Text("${DspParams.CHAIN.size + 2}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(24.dp))
                     Text(DEEP_BASS_LABEL, Modifier.weight(1f), fontWeight = FontWeight.Medium)
                     Switch(checked = p.deepBassOn, onCheckedChange = { v -> onChange { it.copy(deepBassOn = v) } }, enabled = p.enabled)
+                }
+            }
+        }
+        item(key = "chain-harshness") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(start = 16.dp, end = 12.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${DspParams.CHAIN.size + 3}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(24.dp))
+                    Text(HARSHNESS_LABEL, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Switch(checked = p.harshOn, onCheckedChange = { v -> onChange { it.copy(harshOn = v) } }, enabled = p.enabled)
                 }
             }
         }
@@ -337,6 +348,21 @@ fun DspScreen(
                 val added = meters?.deepBassDb
                 if (p.enabled && p.deepBassOn && added != null) {
                     Text(deepBassLine(added), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        item(key = "harshness") {
+            Section(HARSHNESS_LABEL, on = p.enabled && p.harshOn) {
+                LabeledSlider("Amount", "${p.harshPercent.roundToInt()} %", p.harshPercent, 0f..100f, 1f) { v -> onChange { it.copy(harshPercent = v) } }
+                Text(
+                    "Turns down only the moments that stick out, such as sharp \"s\" sounds in a voice, and leaves the rest of " +
+                       "the treble alone. It comes last, so it also softens what the other stages sharpen. More acts " +
+                       "sooner; if \"s\" starts to sound like \"th\", or cymbals like cloth, use less.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                val cut = meters?.harshDb
+                if (p.enabled && p.harshOn && cut != null) {
+                    Text(harshnessLine(cut), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }

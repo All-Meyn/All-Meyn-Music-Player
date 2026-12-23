@@ -54,6 +54,8 @@ object DspStore {
             gentleRating = prefs.getBoolean("gentleRating", d.gentleRating),
             deepBassOn = prefs.getBoolean("deepBassOn", d.deepBassOn),
             deepBassPercent = prefs.getFloat("deepBassPercent", d.deepBassPercent),
+            harshOn = prefs.getBoolean("harshOn", d.harshOn),
+            harshPercent = prefs.getFloat("harshPercent", d.harshPercent),
             crossfeed = prefs.getInt("crossfeed", d.crossfeed),
             limiterOn = prefs.getBoolean("limiterOn", d.limiterOn),  // replaced Soft Clip: on unless saved off
             eqOn = prefs.getBoolean("eqOn", d.eqOn),
@@ -105,6 +107,8 @@ object DspStore {
         prefs.putBoolean("gentleRating", p.gentleRating)
         prefs.putBoolean("deepBassOn", p.deepBassOn)
         prefs.putFloat("deepBassPercent", p.deepBassPercent)
+        prefs.putBoolean("harshOn", p.harshOn)
+        prefs.putFloat("harshPercent", p.harshPercent)
         prefs.putInt("crossfeed", p.crossfeed)
         prefs.putBoolean("limiterOn", p.limiterOn)
         prefs.put("order", p.order.joinToString(",") { it.name })
