@@ -872,6 +872,127 @@ void Chain::runDeepBass(float x[kMaxChannels], int n) {
     for (int c = 0; c < n; c++) x[c] += add;
 }
 
+// ---- Harshness Control ------------------------------------------------------------------------
+
+namespace {
+constexpr double kHarshBellHz = 3200.0, kHarshBellQ = 0.9;      // hard upper mids
+constexpr double kHarshTrebleHz = 3300.0;                       // an "s" reaches from here to ~14 kHz
+constexpr double kHarshVoiceLowHz = 150.0, kHarshVoiceHighHz = 2500.0;
+constexpr double kHarshBellDb = -4.0, kHarshBellSlope = 0.75, kHarshBellMostDb = 8.0;
+constexpr double kHarshOverUsualDb = 12.0;                      // the treble's trigger: this much over the song's usual ...
+constexpr double kHarshTriggerMinDb = -14.0, kHarshTriggerMaxDb = -5.0;  // ... within this range (dB against the voice)
+constexpr double kHarshSlope = 0.9, kHarshMostDb = 20.0;
+constexpr double kHarshRangeDb = 6.0;                           // the slider: this much earlier at 100 %, later at 0
+constexpr double kHarshControlSeconds = 0.00025;
+}  // namespace
+
+void HarshnessControl::Split::setup(double hz, double q, double sr) {
+    const double g = std::tan(kPi * hz / sr);
+    k = 1.0 / q;
+    a1 = 1.0 / (1.0 + g * (g + k));
+    a2 = g * a1;
+    a3 = g * a2;
+    reset();
+}
+
+void HarshnessControl::Split::reset() {
+    std::fill(std::begin(s1), std::end(s1), 0.0);
+    std::fill(std::begin(s2), std::end(s2), 0.0);
+}
+
+void HarshnessControl::setup(double sr) {
+    bell_.setup(kHarshBellHz, kHarshBellQ, sr);
+    treble_.setup(kHarshTrebleHz, 0.71, sr);
+    voiceHigh_.setup(kHarshVoiceLowHz, 0.71, sr);
+    voiceLow_.setup(kHarshVoiceHighHz, 0.6, sr);
+    every_ = std::max(1, (int) std::lround(kHarshControlSeconds * sr));
+    auto frames = [&](double seconds) { return 1.0 - std::exp(-1.0 / (seconds * sr)); };
+    auto steps = [&](double seconds) { return 1.0 - std::exp(-every_ / (seconds * sr)); };
+    fastC_ = frames(0.002);
+    upC_ = frames(0.15);
+    downC_ = frames(1.5);
+    usualC_ = steps(8.0);
+    attackC_ = steps(0.0015);
+    releaseC_[0] = steps(0.12);
+    releaseC_[1] = steps(0.045);
+    warm_ = 0.02 * sr / every_;
+    shownDrop_ = 20.0 * every_ / sr;  // (dB: 20 a second)
+    reset();
+}
+
+void HarshnessControl::reset() {
+    for (Split* s : {&bell_, &treble_, &voiceHigh_, &voiceLow_}) s->reset();
+    for (int i = 0; i < 2; i++) level_[i] = cut_[i] = 0;
+    for (int i = 0; i < 3; i++) gain_[i] = step_[i] = 0;
+    voice_ = voiceNow_ = 0;
+    usual_ = kHarshTriggerMaxDb - kHarshOverUsualDb;
+    heard_ = 0;
+    left_ = 0;
+    shown_ = 0;
+}
+
+/** Every 0.25 ms: how far each part is over its trigger, and the gains to move to until the next time. */
+void HarshnessControl::control(float amount) {
+    const double later = (0.5 - amount) * 2.0 * kHarshRangeDb;  // dB: a higher trigger under 50 %
+    const double strength = std::min(1.0, amount / 0.25);       // (fades to nothing at 0 %)
+    const double voice = std::max(voice_, voiceNow_);
+    for (int i = 0; i < 2; i++) {
+        double want = 0;
+        if (level_[i] > 1.0e-9 && voice > 1.0e-8) {
+            const double over = 10.0 * std::log10(level_[i] / voice);
+            if (i == 0) {
+                want = std::min(kHarshBellMostDb, std::max(0.0, (over - kHarshBellDb - std::max(0.0, later)) * kHarshBellSlope));
+            } else {
+                heard_++;
+                usual_ += std::max(usualC_, 1.0 / (heard_ + warm_)) * (over - usual_);
+                const double trigger = std::min(kHarshTriggerMaxDb, std::max(kHarshTriggerMinDb, usual_ + kHarshOverUsualDb)) + later;
+                want = std::min(kHarshMostDb, std::max(0.0, (over - trigger) * kHarshSlope));
+            }
+        }
+        want *= strength;
+        cut_[i] += (want > cut_[i] ? attackC_ : releaseC_[i]) * (want - cut_[i]);
+        if (cut_[i] < 1.0e-3 && want <= 0) cut_[i] = 0;
+    }
+    const double bell = std::pow(10.0, -cut_[0] / 20.0), treble = std::pow(10.0, -cut_[1] / 20.0);
+    // A shelf: the part around the corner goes down half as far (dB), or the two would add up out of step.
+    const double to[3] = {bell - 1.0, treble - 1.0, std::sqrt(treble) - 1.0};
+    for (int i = 0; i < 3; i++) step_[i] = (to[i] - gain_[i]) / every_;
+    shown_ = (float) std::min(shown_ + shownDrop_, -std::max(cut_[0], cut_[1]));
+    if (shown_ > -0.05f) shown_ = 0;
+}
+
+void HarshnessControl::process(float x[kMaxChannels], int n, float mix, float amount) {
+    if (left_ == 0) {
+        control(amount);
+        left_ = every_;
+    }
+    left_--;
+    for (int i = 0; i < 3; i++) gain_[i] += step_[i];
+    if (gain_[0] > -1.0e-7 && gain_[1] > -1.0e-7) gain_[0] = gain_[1] = gain_[2] = 0;  // idle: bit-exact
+    double power[2] = {}, voice = 0;
+    for (int c = 0; c < n; c++) {
+        const double in = x[c] + 1.0e-20;  // (no denormals after the music stops)
+        bell_.run(c, in);
+        treble_.run(c, in);
+        voiceHigh_.run(c, in);
+        voiceLow_.run(c, voiceHigh_.high);
+        power[0] += bell_.band * bell_.band;
+        power[1] += treble_.high * treble_.high;
+        voice += voiceLow_.low * voiceLow_.low;
+        if (gain_[0] != 0 || gain_[1] != 0) x[c] += (float) (mix * (gain_[0] * bell_.band + gain_[1] * treble_.high + gain_[2] * treble_.band));
+    }
+    for (int i = 0; i < 2; i++) level_[i] += fastC_ * (power[i] - level_[i]);
+    voice_ += (voice > voice_ ? upC_ : downC_) * (voice - voice_);
+    voiceNow_ += fastC_ * (voice - voiceNow_);
+}
+
+void Chain::runHarshness(float x[kMaxChannels], int n) {
+    const float mix = harshMix.next(), amount = harshAmount.next();
+    if (mix <= 0.0f && harshMix.idle()) { harshFresh = true; return; }  // off: untouched, no work
+    if (harshFresh) { harsh.reset(); harshFresh = false; }
+    harsh.process(x, n, mix, amount);
+}
+
 // ---- Chain ------------------------------------------------------------------------------------
 
 namespace {
@@ -922,6 +1043,7 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     setupDeemphasis();
     dynMeter.setup(sr);
     deepBass.setup(sr);
+    harsh.setup(sr);
     limiter.setup(sr, chans, kLimiterCeilingDb - 0.05f);  // margin for the short interpolator
     attFast = pole(kAttFastS, sr);
     relFast = pole(kRelFastS, sr);
@@ -936,7 +1058,7 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
                         &bassRatio, &bassPivot, &impactAmount, &volumeDb, &preGainDb,
                         &vocalMix, &presence, &detail, &air, &eqMix, &eqPreamp, &convMix,
                         &declipMix, &limiterMix, &compareMix, &deltaMix, &crossfeedMix,
-                        &deepBassMix, &deepBassAmount})
+                        &deepBassMix, &deepBassAmount, &harshMix, &harshAmount})
         s->reset(sr, kSmoothingSeconds);
     reset();
 }
@@ -969,7 +1091,7 @@ void Chain::reset() {
     // (the dynamics meter keeps its reading too: it describes the song, not the position)
     declipRate = 0;
     std::fill(cmpRing.begin(), cmpRing.end(), 0.0f);  // (the loudness match keeps its reading, like the meter)
-    compFresh = bassFresh = impFresh = vocFresh = eqFresh = convFresh = declipFresh = crossfeedFresh = deepBassFresh = true;  // (not the limiter: it keeps its level)
+    compFresh = bassFresh = impFresh = vocFresh = eqFresh = convFresh = declipFresh = crossfeedFresh = deepBassFresh = harshFresh = true;  // (not the limiter: it keeps its level)
     dryCompOn = dryImpOn = dryBassOn = false;
     m = Meters {};
 }
@@ -1118,6 +1240,8 @@ void Chain::setParams(const Params& p) {
         deemphasisOn = p.deemphasis;
         for (int c = 0; c < kMaxChannels; c++) deX[c] = deY[c] = 0;
     }
+    harshMix.set(p.harshOn ? 1.0f : 0.0f, snapNow);
+    harshAmount.set(clampf(p.harshPercent, 0.0f, 100.0f) / 100.0f, snapNow);
     deepBassMix.set(p.deepBassOn ? 1.0f : 0.0f, snapNow);
     deepBassAmount.set(clampf(p.deepBassPercent, 0.0f, 100.0f) / 100.0f, snapNow);
     crossfeedMix.set(p.crossfeed > 0 && chans == 2 ? 1.0f : 0.0f, snapNow);
@@ -1540,6 +1664,7 @@ void Chain::process(float* data, int frames) {
             }
         }
         runDeepBass(x, chans);
+        runHarshness(x, chans);
         // Hold to hear the changes: the engine's output minus the input as it would come out of an
         // engine that changes nothing (Pre-gain, the De-clipper's delay, the band splits' phase).
         {
@@ -1598,6 +1723,7 @@ void Chain::process(float* data, int frames) {
     if (origPower > 1e-12 && engPower > 1e-12)  // (silence: keep the last match)
         compareDb = clampf((float) (10.0 * std::log10(engPower / origPower)), kCompareMinDb, kCompareMaxDb);
     m.compareDb = compareDb;
+    m.harshDb = harshFresh ? 0.0f : harshMix.value() * harsh.shownDb();
     m.deepBassDb = deepBassFresh ? kDeepBassNone : std::max(kDeepBassNone, amplitudeToDb(deepBassMix.value() * deepBass.fill() + 1.0e-6f));
     compSplit.snapToZero();
     impSplit.snapToZero();

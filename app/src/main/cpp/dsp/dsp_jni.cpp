@@ -34,7 +34,7 @@ Chain* chainOf(jlong h) { return reinterpret_cast<Chain*>(h); }
  * order: kNumProcessors processor ids. False if too short.
  */
 bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, Params& p) {
-    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 11;
+    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 13;
     const jsize length = env->GetArrayLength(values);
     if (length < kValues || env->GetArrayLength(order) < kNumProcessors) return false;
     jfloat v[kMaxValues] = {};
@@ -81,6 +81,8 @@ bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, Params& p) {
         p.deemphasis = have > convAt + 8 && v[convAt + 8] != 0;  // then this song's de-emphasis
         p.deepBassOn = have > convAt + 9 && v[convAt + 9] != 0;  // then Deep Bass: on, amount
         if (have > convAt + 10) p.deepBassPercent = v[convAt + 10];
+        p.harshOn = have > convAt + 11 && v[convAt + 11] != 0;  // then Harshness Control: on, amount
+        if (have > convAt + 12) p.harshPercent = v[convAt + 12];
     }
     for (int i = 0; i < kNumProcessors; i++) p.order[i] = o[i];
     return true;

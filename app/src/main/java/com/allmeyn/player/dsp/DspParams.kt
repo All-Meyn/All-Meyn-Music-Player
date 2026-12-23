@@ -61,6 +61,12 @@ data class DspParams(
      */
     val deepBassOn: Boolean = false,
     val deepBassPercent: Float = 75f,    // 0..100 (75: the user's choice by ear): how loud the deep bass should be against the upper bass
+    /**
+     * Harshness Control: turns down only the moments that stick out, sharp "s" sounds above all. The
+     * engine's last stage, so it also catches what the others sharpen.
+     */
+    val harshOn: Boolean = false,
+    val harshPercent: Float = 50f,       // 0..100: how early it acts (50: the user's choice by ear)
     val volumeDb: Float = 0f,            // -40..+10
     /** True-peak limiter at -1 dBTP, last (replaced Soft Clip). On by default: a safety net. */
     val limiterOn: Boolean = true,
@@ -109,6 +115,7 @@ data class DspParams(
             detailPercent = detailPercent.coerceIn(0f, 100f),
             airPercent = airPercent.coerceIn(0f, 100f),
             deepBassPercent = deepBassPercent.coerceIn(0f, 100f),
+            harshPercent = harshPercent.coerceIn(0f, 100f),
             volumeDb = volumeDb.coerceIn(-40f, 10f),
             preGainDb = preGainDb.coerceIn(-12f, 0f),
             crossfeed = crossfeed.coerceIn(0, 3),
@@ -137,10 +144,10 @@ data class DspParams(
                     it in processorsOn -> it.label
                     else -> null
                 }
-            } + listOfNotNull(if (deepBassOn) DEEP_BASS_LABEL else null)
+            } + listOfNotNull(if (deepBassOn) DEEP_BASS_LABEL else null, if (harshOn) HARSHNESS_LABEL else null)
 
     /** The Restoration Engine changes the audio (on, with Pre-gain, the De-clipper, a processor or a volume change). */
-    val restorationActive: Boolean get() = enabled && (preGainDb != 0f || declipOn || declipAuto || companderOn || bassOn || impactOn || vocalOn || deepBassOn || volumeDb != 0f)
+    val restorationActive: Boolean get() = enabled && (preGainDb != 0f || declipOn || declipAuto || companderOn || bassOn || impactOn || vocalOn || deepBassOn || harshOn || volumeDb != 0f)
 
     /** Whether the chain changes the audio at all: the Restoration Engine or either EQ. */
     val processes: Boolean get() = restorationActive || eqActive || convActive || crossfeed > 0
@@ -184,6 +191,8 @@ data class DspParams(
         if (deemphasis) 1f else 0f,
         // then Deep Bass: on, amount
         if (enabled && deepBassOn) 1f else 0f, deepBassPercent,
+        // then Harshness Control: on, amount
+        if (enabled && harshOn) 1f else 0f, harshPercent,
     )
 
     fun toNativeOrder() = order.map { it.id }.toIntArray()
@@ -223,6 +232,11 @@ const val EQ_INDEPENDENT = "eqIndependent"
 
 const val DECLIPPER_LABEL = "De-clipper"
 const val DEEP_BASS_LABEL = "Deep Bass"
+const val HARSHNESS_LABEL = "Harshness Control"
+
+/** The Harshness Control section's line: what it's turning down ([db]: DspMeters.harshDb). */
+fun harshnessLine(db: Float): String =
+    if (db > -0.5f) "Nothing sharp right now" else "Softening a sharp moment: ${"%.0f".format(db)} dB"
 
 /** The Deep Bass section's line: what it adds to the song playing ([db]: DspMeters.deepBassDb). */
 fun deepBassLine(db: Float): String =
@@ -269,13 +283,15 @@ data class DspMeters(
     val compareDb: Float = 0f,
     /** What Deep Bass adds, dB against the upper bass; -60 = nothing. */
     val deepBassDb: Float = -60f,
+    /** Harshness Control's latest cut (dB, 0 = none). */
+    val harshDb: Float = 0f,
     /** The measured effects of the song heard, when Auto settings per song corrects for them ([AutoProfile]; not native). */
     val songEffects: FloatArray? = null,
 ) {
     companion object {
         fun from(m: FloatArray) = DspMeters(
             m.copyOfRange(0, 4), m[4], m.copyOfRange(5, 9), m[9], m[10], m[11],
-            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f }, m.getOrElse(14) { 1f }, m.getOrElse(15) { 0f }, m.getOrElse(16) { -60f },
+            m.getOrElse(12) { 0f }, m.getOrElse(13) { 0f }, m.getOrElse(14) { 1f }, m.getOrElse(15) { 0f }, m.getOrElse(16) { -60f }, m.getOrElse(17) { 0f },
         )
     }
 }

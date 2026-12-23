@@ -28,7 +28,7 @@ struct DspSettings {
     /** Whether the chain changes the audio at all (master on and something to do). */
     bool processes() const {
         // (the limiter alone doesn't count: it only guards audio that's processed anyway)
-        return enabled && (params.declipOn || params.preGainDb != 0.0f || params.companderOn || params.bassOn || params.impactOn || params.vocalOn || params.deepBassOn ||
+        return enabled && (params.declipOn || params.preGainDb != 0.0f || params.companderOn || params.bassOn || params.impactOn || params.vocalOn || params.deepBassOn || params.harshOn ||
                            params.volumeDb != 0.0f ||
                            (params.eqOn && (params.eqBandCount > 0 || params.eqPreampDb != 0.0f)) ||
                            params.convOn);  // (the app sends convOn only with a filter set)

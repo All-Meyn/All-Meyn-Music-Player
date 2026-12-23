@@ -112,6 +112,8 @@ void copyEngine(dsp::Params& to, const dsp::Params& from) {
     to.airPercent = from.airPercent;
     to.deepBassOn = from.deepBassOn;
     to.deepBassPercent = from.deepBassPercent;
+    to.harshOn = from.harshOn;
+    to.harshPercent = from.harshPercent;
 }
 }  // namespace
 

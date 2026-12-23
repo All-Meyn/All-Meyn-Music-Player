@@ -117,6 +117,10 @@ struct Params {
     // bass, only as far as the song lacks it.
     bool  deepBassOn = false;
     float deepBassPercent = 75.0f;   // 0..100: the deep bass aimed for, against the upper bass (100 % = as loud)
+    // Harshness Control (last of the engine's stages, so it also catches what they sharpen): turns down
+    // only the moments that stick out, sharp "s" sounds above all.
+    bool  harshOn = false;
+    float harshPercent = 50.0f;      // 0..100: how early it acts (0 = never)
     // Processing order of the processors (a permutation of 0..kNumProcessors-1). Vocal & Detail
     // Restoration always runs first: setParams moves it to the front whatever order is given.
     int   order[kNumProcessors] = {kVocal, kCompander, kBass, kImpact};
@@ -135,8 +139,9 @@ struct Meters {
     float restoreAmount;        // 0..1: how much restoring the song gets (less when it's already dynamic)
     float compareDb;            // gain that matches the untouched input to the engine's loudness (dB)
     float deepBassDb;           // what Deep Bass adds, against the upper bass (dB); kDeepBassNone = nothing
+    float harshDb;              // Harshness Control's latest cut (dB, <= 0; falls back slowly to be readable)
 };
-constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1;
+constexpr int kMeterCount = kBands + 1 + kBands + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1;
 constexpr float kDeepBassNone = -60.0f;
 
 /** juce::dsp::LinkwitzRileyFilter (LR4, TPT): both outputs, or the matching allpass. */
@@ -453,6 +458,52 @@ private:
     Biquad high_[2];
 };
 
+/**
+ * Harshness Control. The music passes untouched except for two parts that are turned down for a moment:
+ * the treble above ~3.3 kHz (sharp "s" sounds) and a bell at 3.2 kHz (piercing upper mids). Each is
+ * compared with the voice range (150-2500 Hz) just heard, so an "s" can't hide itself by being loud (and
+ * with that range right now, so the attack of a drum or a chord after a pause isn't taken for one). The
+ * treble's trigger follows how bright the song usually is: the same "s" stands out more in a dark
+ * recording. Tuned by the user's ear on a live vocal recording (50 % = their choice), and checked not
+ * to dull cymbals on seven other songs. No delay; linked channels.
+ */
+class HarshnessControl {
+public:
+    void setup(double sampleRate);
+    void reset();
+    /** Learns the next song's usual brightness; what's sounding carries on. */
+    void newSong() { heard_ = 0; }
+    void process(float x[kMaxChannels], int n, float mix, float amount);
+    float shownDb() const { return shown_; }
+
+private:
+    /** A state-variable filter: low, band and high parts that add up to the input. */
+    struct Split {
+        double k = 1, a1 = 0, a2 = 0, a3 = 0;
+        double s1[kMaxChannels] = {}, s2[kMaxChannels] = {};
+        double low = 0, band = 0, high = 0;
+        void setup(double hz, double q, double sr);
+        void reset();
+        void run(int c, double x) {
+            const double v3 = x - s2[c], v1 = a1 * s1[c] + a2 * v3, v2 = s2[c] + a2 * s1[c] + a3 * v3;
+            s1[c] = 2 * v1 - s1[c];
+            s2[c] = 2 * v2 - s2[c];
+            low = v2;
+            band = k * v1;
+            high = x - band - low;
+        }
+    };
+    void control(float amount);
+    Split bell_, treble_, voiceHigh_, voiceLow_;
+    double fastC_ = 0, upC_ = 0, downC_ = 0, usualC_ = 0, attackC_ = 0, releaseC_[2] = {}, shownDrop_ = 0;
+    double level_[2] = {}, voice_ = 0, voiceNow_ = 0, usual_ = 0, cut_[2] = {};
+    double gain_[3] = {}, step_[3] = {};  // bell, treble's high and band parts: what's added of each (<= 0)
+    int every_ = 1, left_ = 0;
+    long heard_ = 0;
+    double warm_ = 1;
+    float shown_ = 0;
+};
+
 class Chain {
 public:
     Chain(double sampleRate, int channels);
@@ -484,7 +535,7 @@ public:
      * A new song begins (gapless join or the next song): the limiter's held level is let go and
      * the dynamics meter starts learning the new song (restoring fades in again).
      */
-    void newSong() { limiter.newSong(); dynMeter.reset(); deepBass.newSong(); limiterSeedPending = false; }
+    void newSong() { limiter.newSong(); dynMeter.reset(); deepBass.newSong(); harsh.newSong(); limiterSeedPending = false; }
     /**
      * The song that just started was analysed: the dynamics meter starts from [opening] (null =
      * unknown), and the limiter holds [limiterDb] (dB, <= 0; > 0 = unknown) from its start.
@@ -526,6 +577,7 @@ private:
     void runCrossfeed(float x[kMaxChannels], int n);
     void setupDeemphasis();
     void runDeepBass(float x[kMaxChannels], int n);
+    void runHarshness(float x[kMaxChannels], int n);
     void setCrossfeedLevel(int level);
     void matchPhase(float dry[kMaxChannels]);
     void takeOfferedConvolution();
@@ -597,6 +649,9 @@ private:
     DeepBass deepBass;
     Smoothed deepBassMix, deepBassAmount;
     bool deepBassFresh = true;
+    HarshnessControl harsh;
+    Smoothed harshMix, harshAmount;
+    bool harshFresh = true;
     Smoothed crossfeedMix;
     int crossfeedLevel = 0;
     float xfA0Lo = 0, xfB1Lo = 0, xfA0Hi = 1, xfA1Hi = 0, xfB1Hi = 0, xfGain = 1;
