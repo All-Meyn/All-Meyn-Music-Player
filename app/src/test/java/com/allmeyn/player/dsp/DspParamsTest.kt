@@ -420,7 +420,7 @@ class DspParamsTest {
         assertEquals(SongAnalysis.EFFECTS_VERSION, lib.effectsKey)
         assertFalse(lib.hasHold)
         // Held down by the limiter: it isn't turned up for that; only by itself is.
-        fun levelWith(hold: Float) = analyseSong(null, 10, 20, 1f, base, false, measure) { _, _, _, _, _, _, _ -> floatArrayOf(hold, 0.8f, 0f, 0f, 0f, 1f, 1f, 0f, -0.4f, 0f) }!!.effects!![SongAnalysis.E_LEVEL]
+        fun levelWith(hold: Float) = analyseSong(null, 10, 20, 1f, base, false, measure, { _, _, _, _, _, _, _ -> floatArrayOf(hold, 0.8f, 0f, 0f, 0f, 1f, 1f, 0f, -0.4f, 0f) })!!.effects!![SongAnalysis.E_LEVEL]
         assertEquals(0f, levelWith(-2f), 0f); assertEquals(-0.4f, levelWith(0f), 0f)
         // Changed sliders / EQ / Volume don't make it out of date.
         calls.clear()
