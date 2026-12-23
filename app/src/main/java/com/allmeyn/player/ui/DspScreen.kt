@@ -587,6 +587,7 @@ private fun signed(v: Float) = if (v > 0f) "+%.1f".format(v).removeSuffix(".0") 
  * limit. Android only allows that to apps that may use the battery freely, which it asks the user.
  */
 @SuppressLint("BatteryLife")
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)  // (AllMeynApp)
 @Composable
 private fun AnalysisStaysOn() {
     val context = LocalContext.current
