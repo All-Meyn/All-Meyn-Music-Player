@@ -77,6 +77,30 @@ void DspStage::sourceAt(int64_t at, AirHint hint, const SongSeed& seed) {
     sources_[(size_t) sourceCount_++] = {at, hint, true, true, seed};
 }
 
+namespace {
+void copyProfile(SongSeed& to, const SongSeed& from) {
+    to.hasProfile = from.hasProfile;
+    to.expansionPercent = from.expansionPercent;
+    to.impactPercent = from.impactPercent;
+    to.presencePercent = from.presencePercent;
+    to.airPercent = from.airPercent;
+    to.bassOn = from.bassOn;
+    to.bassPercent = from.bassPercent;
+}
+}  // namespace
+
+void DspStage::updateProfile(const SongSeed& seed) {
+    std::lock_guard<std::mutex> g(pendingLock_);
+    for (int i = 0; i < sourceCount_; i++) {
+        SongSeed& s = sources_[(size_t) i].seed;
+        if (sources_[(size_t) i].song && s.songKey == seed.songKey) copyProfile(s, seed);
+    }
+    if (playingKey_ == seed.songKey) {  // (a song can be playing and queued: repeat one)
+        profile_ = seed;
+        profilePending_ = true;
+    }
+}
+
 void DspStage::restart(AirHint hint) {
     std::lock_guard<std::mutex> g(pendingLock_);
     sources_[0] = {0, hint};
@@ -111,9 +135,16 @@ void DspStage::process(float* data, int frames, int64_t firstFrame) {
                 chain_->seedSong(src.seed.hasOpening ? &src.seed.opening : nullptr, src.seed.holdDb);
                 songClipped_ = src.seed.clipped;
                 song_ = src.seed;
+                playingKey_ = song_.songKey;
+                profilePending_ = false;
                 apply = true;  // this song's De-clipper Auto and auto settings
             }
             used++;
+        }
+        if (profilePending_) {
+            copyProfile(song_, profile_);
+            profilePending_ = false;
+            apply = true;
         }
         if (apply) {
             dsp::Params p = settings_.params;
@@ -124,6 +155,8 @@ void DspStage::process(float* data, int frames, int64_t firstFrame) {
                 p.impactPercent = song_.impactPercent;
                 p.presencePercent = song_.presencePercent;
                 p.airPercent = song_.airPercent;
+                p.bassOn = song_.bassOn;
+                p.bassPercent = song_.bassPercent;
             }
             chain_->setParams(p);
         }

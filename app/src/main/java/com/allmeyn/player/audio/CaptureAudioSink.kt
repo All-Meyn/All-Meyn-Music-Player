@@ -240,7 +240,7 @@ class CaptureAudioSink(
         }
         // The sink plays this 0.25-0.75 s later: the reading waits for it (publishMeters).
         if (pendingMeters.size >= MAX_PENDING_METERS) pendingMeters.removeFirst()
-        pendingMeters.addLast(presentationTimeUs + frames * 1_000_000L / src.sampleRate to DspMeters.from(meterValues).copy(songAuto = auto))
+        pendingMeters.addLast(presentationTimeUs + frames * 1_000_000L / src.sampleRate to DspMeters.from(meterValues).copy(songEffects = if (auto != null) songAnalysis?.currentEffects else null))
     }
 
     /**

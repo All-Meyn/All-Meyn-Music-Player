@@ -128,7 +128,7 @@ object NativeEngine {
      * [limiterDb, hiDb, subDb, presenceDb, topDb, lraDb, restore], or null.
      */
     @JvmStatic external fun analysisPlay(
-        handle: Long, values: FloatArray, order: IntArray, inputGain: Float, opening: FloatArray?, fromSeconds: Float, seconds: Float,
+        handle: Long, values: FloatArray, order: IntArray, inputGain: Float, opening: FloatArray?, fromSeconds: Float, seconds: Float, effects: Boolean,
     ): FloatArray?
     @JvmStatic external fun analysisClose(handle: Long)
 

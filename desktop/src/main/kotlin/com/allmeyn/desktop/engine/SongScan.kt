@@ -71,6 +71,8 @@ object SongScan {
     /** New settings (or ReplayGain): limiter levels are measured again once they've settled. */
     fun settingsChanged(p: DspParams = params) {
         params = p
+        // The playing song's auto settings follow the sliders at once (DspStage::updateProfile).
+        if (p.autoPerSong) scheduler.execute { wanted.forEach { runCatching { seedNow(it) } } }
         synchronized(lock) {
             settle?.cancel(false)
             settle = scheduler.schedule({ request(wanted) }, 2, TimeUnit.SECONDS)
@@ -86,7 +88,7 @@ object SongScan {
         val played = if (base.autoPerSong) AutoProfile.apply(base, a) else base  // as the song will play
         val hold = a.holdFor(played.toNativeValues(a.clipped), played.toNativeOrder(), a.inputGain)
         val auto = AutoProfile.apply(base, a).takeIf { a.currentEffects != null }
-            ?.let { floatArrayOf(it.expansionPercent, it.impactPercent, it.presencePercent, it.airPercent) }
+            ?.let { floatArrayOf(it.expansionPercent, it.impactPercent, it.presencePercent, it.airPercent, if (it.enabled && it.bassOn) 1f else 0f, it.bassPercent) }
         // A file without ReplayGain tags: the gain from its measured loudness (NaN = none).
         val measuredDb = if (replayGainMode == ReplayGainMode.OFF) Float.NaN
         else MeasuredGain.db(path, a, replayGainMode == ReplayGainMode.ALBUM, ::analysis) ?: Float.NaN
@@ -98,13 +100,8 @@ object SongScan {
     /** [path]'s analysis, if it has one (the Now playing "Quality" line). */
     fun analysis(path: String): SongAnalysis? = synchronized(map) { map[path] }
 
-    /** The settings [path] plays with under auto settings per song; null if off or not analysed yet. */
-    fun playedWith(path: String): DspParams? {
-        val base = params.unheld
-        if (!base.autoPerSong) return null
-        val a = synchronized(map) { map[path] } ?: return null
-        return if (a.currentEffects != null) AutoProfile.apply(base, a) else null
-    }
+    /** [path]'s measured effects, which auto settings per song corrects for; null if off or not analysed yet. */
+    fun effectsOf(path: String): FloatArray? = if (params.autoPerSong) analysis(path)?.currentEffects else null
 
     @Synchronized
     private fun load() {
@@ -167,7 +164,7 @@ object SongScan {
             val a = analyseSong(
                 synchronized(map) { map[path] }, f.length(), f.lastModified(), if (tagGain.isNaN()) 1f else tagGain, p, wantHold,
                 measure = { NativeEngine.analysisMeasure(h, it) },
-                play = { values, order, gain, opening, from, seconds -> NativeEngine.analysisPlay(h, values, order, gain, opening, from, seconds) },
+                play = { values, order, gain, opening, from, seconds, effects -> NativeEngine.analysisPlay(h, values, order, gain, opening, from, seconds, effects) },
                 // No tags: the gain from its measured loudness, as the player applies it.
                 measuredGain = if (!tagGain.isNaN()) null else { an -> MeasuredGain.linear(MeasuredGain.db(path, an, album, ::analysis)) },
             ) ?: return false

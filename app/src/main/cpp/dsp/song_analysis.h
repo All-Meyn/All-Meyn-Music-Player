@@ -83,6 +83,9 @@ constexpr long kOpeningReadings = 150;
 SongMeasure measureSong(SongReader& reader, double sampleRate, int channels, float gainDb,
                         const volatile bool* stop = nullptr);
 
+/** The Bass Restoration amount its cost to a song is measured at (auto settings per song). */
+constexpr float kBassProbePercent = 50.0f;
+
 /** What a chain did to a whole song (output vs input; the first 3 s left out, as the tuning did). */
 struct SongEffects {
     bool ok = false;
@@ -93,6 +96,7 @@ struct SongEffects {
     float topDb = 0;       // ... at 12-20 kHz
     float lraDb = 0;       // loudness range change (400 ms levels, gated, 95th minus 10th percentile)
     float restore = 1;     // the chain's average restore amount over the song
+    float bassBodyDb = 0;  // tone change at 60-150 Hz from Bass Restoration alone, at kBassProbePercent (withBass)
 };
 
 /**
@@ -100,10 +104,13 @@ struct SongEffects {
  * applied before the chain as the players do), started from [opening] (may be null). Only the
  * section from [fromSeconds] lasting [seconds] (<= 0: to the end) if given: the effects of a 40 s
  * section are what the auto settings were tuned on; the limiter level needs the whole song.
+ * [withBass]: also measures what Bass Restoration costs the song (bassBodyDb), in a second chain
+ * running only that.
  */
 SongEffects playThrough(SongReader& reader, double sampleRate, int channels, const Params& p,
                         float inputGain, const DynamicsMeter::Start* opening,
-                        const volatile bool* stop = nullptr, double fromSeconds = 0, double seconds = 0);
+                        const volatile bool* stop = nullptr, double fromSeconds = 0, double seconds = 0,
+                        bool withBass = false);
 
 /** The limiter's held level (dB, <= 0) from playThrough; > 0 when it couldn't be measured. */
 float limiterHoldFor(SongReader& reader, double sampleRate, int channels, const Params& p,

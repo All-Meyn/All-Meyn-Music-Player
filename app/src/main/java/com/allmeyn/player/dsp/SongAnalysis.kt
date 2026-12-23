@@ -1,5 +1,6 @@
 package com.allmeyn.player.dsp
 
+import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -60,7 +61,13 @@ data class SongAnalysis(
         if (hasHold && holdKey == holdKey(values, order, gain)) holdDb else null
 
     /** The measured effects, if measured the current way. */
-    val currentEffects: FloatArray? get() = effects?.takeIf { effectsKey == EFFECTS_VERSION && it.size == EFFECTS_SIZE }
+    val currentEffects: FloatArray? get() = effects?.takeIf {
+        // (3: without Bass Restoration; used until the song is measured again, Bass then plays as set)
+        effectsKey == EFFECTS_VERSION && it.size == EFFECTS_SIZE || effectsKey == 3 && it.size == EFFECTS_SIZE_3
+    }
+
+    /** The effects were never measured, or an older way: measured (again) when it's the song's turn. */
+    val needsEffects: Boolean get() = currentEffects == null || effectsKey != EFFECTS_VERSION
 
     fun toLine(key: String): String = listOf(
         key, size, modified, seconds, clipsPerSecond,
@@ -86,16 +93,18 @@ data class SongAnalysis(
         const val OPENING_SIZE = 5
         /**
          * Effects (native SongEffects): cymbal emphasis (hi), tone change at 20-60 Hz (sub), 2.5-6 kHz
-         * (presence), 12-20 kHz (top), loudness range change (lra), all dB; average restore amount.
+         * (presence), 12-20 kHz (top), loudness range change (lra), all dB; average restore amount;
+         * tone change at 60-150 Hz from Bass Restoration alone at 50 % (bass body), dB.
          */
-        const val EFFECTS_SIZE = 6
-        const val E_HI = 0; const val E_SUB = 1; const val E_PRESENCE = 2; const val E_TOP = 3; const val E_LRA = 4; const val E_RESTORE = 5
+        const val EFFECTS_SIZE = 7
+        const val EFFECTS_SIZE_3 = 6
+        const val E_HI = 0; const val E_SUB = 1; const val E_PRESENCE = 2; const val E_TOP = 3; const val E_LRA = 4; const val E_RESTORE = 5; const val E_BASS_BODY = 6
 
         /**
          * How the effects are measured (reference settings, section): 2 = AutoProfile.REFERENCE on 40 s
          * from 25 % (whole song under 60 s). Older analyses (1 = at the sliders) are measured again.
          */
-        const val EFFECTS_VERSION = 3  // 3: the dynamics rating retuned (2026-12-21)
+        const val EFFECTS_VERSION = 4  // 3: the dynamics rating retuned (2026-12-21); 4: + Bass Restoration
         /** The section the effects are measured on: from this share of the song, this long (s). */
         const val SECTION_FROM = 0.25f
         const val SECTION_SECONDS = 40f
@@ -112,7 +121,7 @@ data class SongAnalysis(
                 val opening = if (f[5] == "-") null else f[5].split(',').map { it.toFloat() }.toFloatArray()
                 if (opening != null && opening.size != OPENING_SIZE) return null
                 val effects = if (f[10] == "-") null else f[10].split(',').map { it.toFloat() }.toFloatArray()
-                if (effects != null && effects.size != EFFECTS_SIZE) return null
+                if (effects != null && effects.size != EFFECTS_SIZE && effects.size != EFFECTS_SIZE_3) return null
                 f[0] to SongAnalysis(
                     f[1].toLong(), f[2].toLong(), f[3].toFloat(), f[4].toFloat(), opening, f[6].toFloat(), f[7].toInt(), f[8].toFloat(),
                     f[9].toInt(), effects,
@@ -188,12 +197,12 @@ const val LOSSY_CLIFF_HZ = 20200f
 const val UPSAMPLED_CLIFF_HZ = 24500f
 
 /**
- * Auto settings per song: the sliders' Dynamics, Impact, Presence and Air corrected for what the
+ * Auto settings per song: the sliders' Dynamics, Impact, Bass, Presence and Air corrected for what the
  * engine measurably does to the song (SongAnalysis.effects, at [REFERENCE]). Tuned on the user's
  * songs (sweep of every setting per song, scored: more loudness range and punch; tone change over
  * 0.6 dB, cymbal emphasis over 1 dB, lost bass, limiting past -1 dB and width change cost): defaults
  * scored -0.44 in total, these rules +9.10, each song's own best +12.45; no song over 0.47 dB of
- * tone change. Pure, shared with the Windows app, unit-tested.
+ * tone change. Bass Restoration was added later, tuned on six more songs (2026-12-22). Pure, shared with the Windows app, unit-tested.
  */
 object AutoProfile {
     /** Cymbal emphasis the rules aim for (dB). */
@@ -206,6 +215,18 @@ object AutoProfile {
     const val MAX_DYNAMICS = 40f
 
     /**
+     * Bass Restoration trims the bass body (60-150 Hz) between hits: 0.07-0.35 dB at 50 % on the user's
+     * songs. Its amount is scaled to cost each song the same: the slider's own value for a song
+     * that loses this much at 50 % (their average), about 0.1 dB at the default 25 %.
+     */
+    const val BASS_BODY_DB = 0.18f
+    const val MIN_BASS = 5f
+    const val MAX_BASS = 60f
+
+    /** Songs restored less than this (already dynamic) play without Bass Restoration. */
+    const val BASS_MIN_RESTORE = 0.3f
+
+    /**
      * The settings a song's effects are measured at, once: the engine's defaults (what the rules
      * were tuned at), without the EQs and Volume, so a song's measurement never goes out of date.
      */
@@ -213,20 +234,68 @@ object AutoProfile {
     // (The Standard dynamics rating: one measurement serves both. With Gentle a song is restored less
     // than measured, so its corrections err on the mild side.)
 
-    /** [base] with [a]'s own Dynamics, Impact, Presence and Air; [base] itself until the song's effects are measured. */
-    fun apply(base: DspParams, a: SongAnalysis): DspParams {
-        val e = a.currentEffects ?: return base
-        return base.copy(
-            expansionPercent = dynamics(base.expansionPercent, e),
-            impactPercent = impact(base.impactPercent, e),
-            presencePercent = presence(base.presencePercent, e),
-            airPercent = air(base.airPercent, e),
-        )
+    /** [base] with [a]'s own Dynamics, Impact, Bass, Presence and Air; [base] itself until the song's effects are measured. */
+    fun apply(base: DspParams, a: SongAnalysis): DspParams = a.currentEffects?.let { apply(base, it) } ?: base
+
+    /** [base] corrected for a song's measured effects [e] (SongAnalysis.currentEffects). */
+    fun apply(base: DspParams, e: FloatArray): DspParams = base.copy(
+        expansionPercent = dynamics(base.expansionPercent, e),
+        impactPercent = impact(base.impactPercent, e),
+        presencePercent = presence(base.presencePercent, e),
+        airPercent = air(base.airPercent, e),
+        // Auto switches Bass Restoration on and off itself (an Amount of 0 keeps it off).
+        bassOn = if (decidesBass(e)) wantsBass(e) && base.bassPercent > 0f else base.bassOn,
+        bassPercent = if (wantsBass(e)) bass(base.bassPercent, e) else base.bassPercent,
+    )
+
+    /** The song's effects cover Bass Restoration (not in analyses from before it): auto decides, not its switch. */
+    fun decidesBass(e: FloatArray?): Boolean = e != null && e.size > SongAnalysis.E_BASS_BODY
+
+    /** The song has lost dynamics, so auto uses Bass Restoration on it. */
+    fun wantsBass(e: FloatArray?): Boolean = e != null && decidesBass(e) && e[SongAnalysis.E_RESTORE] >= BASS_MIN_RESTORE
+
+    // ---- Dragging a slider under auto settings per song -------------------------------------------
+    // The sliders show the song's own values. Dragging one to [v] changes the setting every song
+    // starts from so that this song (effects [e]) gets [v], as far as the rules allow; other songs
+    // move with it. Past this song's limit nothing more changes (the other songs would drift unseen).
+    // [e] null (auto off, or the song isn't analysed): the setting itself.
+
+    fun setDynamics(p: DspParams, v: Float, e: FloatArray?): DspParams {
+        if (e == null || v <= 0f) return p.copy(expansionPercent = v)  // (compression isn't corrected)
+        val base = (v.coerceIn(10f, MAX_DYNAMICS) / hiScale(e)).coerceIn(0f, 50f)
+        return if (same(dynamics(base, e), dynamics(p.expansionPercent, e))) p else p.copy(expansionPercent = base)
     }
 
-    /** "Dynamics 40 % · Impact 20 % · Presence 60 % · Air 0 %". */
+    fun setImpact(p: DspParams, v: Float, e: FloatArray?): DspParams {
+        if (e == null || v <= 0f) return p.copy(impactPercent = v)
+        val base = ((v / subScale(e)).coerceIn(10f, 45f) / hiScale(e)).coerceIn(0f, 100f)
+        return if (same(impact(base, e), impact(p.impactPercent, e))) p else p.copy(impactPercent = base)
+    }
+
+    fun setPresence(p: DspParams, v: Float, e: FloatArray?): DspParams {
+        if (e == null) return p.copy(presencePercent = v)
+        val base = (v.coerceIn(0f, 75f) + 60f * e[SongAnalysis.E_PRESENCE]).coerceIn(0f, 100f)
+        return if (same(presence(base, e), presence(p.presencePercent, e))) p else p.copy(presencePercent = base)
+    }
+
+    fun setAir(p: DspParams, v: Float, e: FloatArray?): DspParams {
+        if (e == null) return p.copy(airPercent = v)
+        val base = (v.coerceIn(0f, 15f) + 10f * (e[SongAnalysis.E_TOP] + 0.2f)).coerceIn(0f, 100f)
+        return if (same(air(base, e), air(p.airPercent, e))) p else p.copy(airPercent = base)
+    }
+
+    fun setBass(p: DspParams, v: Float, e: FloatArray?): DspParams {
+        if (e == null || !wantsBass(e) || v <= 0f) return p.copy(bassPercent = v)
+        val base = (v.coerceIn(MIN_BASS, MAX_BASS) / bassScale(e)).coerceIn(0f, 100f)
+        return if (same(bass(base, e), bass(p.bassPercent, e))) p else p.copy(bassPercent = base)
+    }
+
+    private fun same(a: Float, b: Float) = abs(a - b) < 0.01f
+
+    /** "Dynamics 40 % · Impact 20 % · Bass 25 % · Presence 60 % · Air 0 %" ("Bass off"). */
     fun label(p: DspParams): String =
         "Dynamics ${p.expansionPercent.roundToInt()} % · Impact ${p.impactPercent.roundToInt()} % · " +
+            (if (p.bassOn) "Bass ${p.bassPercent.roundToInt()} % · " else "Bass off · ") +
             "Presence ${p.presencePercent.roundToInt()} % · Air ${p.airPercent.roundToInt()} %"
 
     /** Expansion and Impact both sharpen cymbals: scaled to bring the emphasis to [TARGET_HI_DB]. */
@@ -243,11 +312,18 @@ object AutoProfile {
     internal fun impact(base: Float, e: FloatArray): Float {
         if (base <= 0f) return base
         var i = (base * hiScale(e)).coerceIn(10f, 45f)
-        // Sub-bass lifted (Impact's low band on kicks): less Impact.
-        val sub = e[SongAnalysis.E_SUB]
-        if (sub > 0.4f) i = max(10f, i * 0.4f / sub)
+        val k = subScale(e)
+        if (k < 1f) i = max(10f, i * k)
         return i
     }
+
+    /** Sub-bass lifted (Impact's low band on kicks): less Impact. */
+    private fun subScale(e: FloatArray): Float = e[SongAnalysis.E_SUB].let { if (it > 0.4f) 0.4f / it else 1f }
+
+    /** The more bass body it costs the song, the less Bass Restoration. */
+    internal fun bass(base: Float, e: FloatArray): Float = if (base <= 0f) base else (base * bassScale(e)).coerceIn(MIN_BASS, MAX_BASS)
+
+    private fun bassScale(e: FloatArray): Float = (BASS_BODY_DB / max(-e[SongAnalysis.E_BASS_BODY], 0.01f)).coerceIn(0.5f, 2f)
 
     /** The 2.5-6 kHz band raised: less Presence; lowered: more. */
     internal fun presence(base: Float, e: FloatArray): Float = (base - 60f * e[SongAnalysis.E_PRESENCE]).coerceIn(0f, 75f)
@@ -259,7 +335,7 @@ object AutoProfile {
 /**
  * Brings one song's analysis up to date (both apps' scanners): pass 1 ([measure], with the gain in
  * dB the meter sees) when the file or its ReplayGain [gain] changed; the effects at
- * [AutoProfile.REFERENCE] on a section ([play] with from / length in seconds), once; and with
+ * [AutoProfile.REFERENCE] on a section ([play] with from / length in seconds and effects = true), once; and with
  * [wantHold] (the playing and next songs), the limiter level over the whole song for the settings
  * it will play with. Returns the new analysis, or null if nothing new was learned (also when
  * cancelled: [measure] / [play] return null).
@@ -272,7 +348,7 @@ fun analyseSong(
     params: DspParams,
     wantHold: Boolean,
     measure: (gainDb: Float) -> FloatArray?,
-    play: (values: FloatArray, order: IntArray, gain: Float, opening: FloatArray?, fromSeconds: Float, seconds: Float) -> FloatArray?,
+    play: (values: FloatArray, order: IntArray, gain: Float, opening: FloatArray?, fromSeconds: Float, seconds: Float, effects: Boolean) -> FloatArray?,
     measuredGain: ((SongAnalysis) -> Float?)? = null,
 ): SongAnalysis? {
     val base = params.unheld
@@ -300,13 +376,13 @@ fun analyseSong(
         learned = true
     }
     if (!base.processes) return a.takeIf { learned }  // (the true resolution is shown with the engine off too)
-    if (base.autoPerSong && a.currentEffects == null) {
+    if (base.autoPerSong && a.needsEffects) {
         val ref = AutoProfile.REFERENCE
         val section = a.seconds >= 60f
         // Started fresh (as tuned): the section's own dynamics, not the song's intro.
         val r = play(
             ref.toNativeValues(a.clipped), ref.toNativeOrder(), g, null,
-            if (section) a.seconds * SongAnalysis.SECTION_FROM else 0f, if (section) SongAnalysis.SECTION_SECONDS else 0f,
+            if (section) a.seconds * SongAnalysis.SECTION_FROM else 0f, if (section) SongAnalysis.SECTION_SECONDS else 0f, true,
         ) ?: return if (learned) a else null
         a = a.copy(effectsKey = SongAnalysis.EFFECTS_VERSION, effects = r.copyOfRange(1, 1 + SongAnalysis.EFFECTS_SIZE))
         learned = true
@@ -316,7 +392,7 @@ fun analyseSong(
         val values = played.toNativeValues(a.clipped)
         val order = played.toNativeOrder()
         if (a.holdFor(values, order, g) == null) {
-            val hold = play(values, order, g, a.opening, 0f, 0f)?.get(0)
+            val hold = play(values, order, g, a.opening, 0f, 0f, false)?.get(0)
             if (hold != null && hold <= 0f) {
                 a = a.copy(holdKey = SongAnalysis.holdKey(values, order, g), holdDb = hold)
                 learned = true

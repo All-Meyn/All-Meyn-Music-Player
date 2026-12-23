@@ -124,6 +124,7 @@ private:
     void prepareGain(Source& s) const;
     /** The analysis for the song [info] describes (empty if none). */
     SongSeed seedFor(const SourceInfo& info) const;
+    static size_t songKey(const std::string& path);
     mutable std::mutex seedLock_;
     std::unordered_map<std::string, std::pair<SongSeed, float>> seeds_;  // path -> analysis, its input gain
     std::unordered_set<std::string> preEmphasis_;  // (seedLock_)

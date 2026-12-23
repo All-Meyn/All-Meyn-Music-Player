@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -101,8 +99,11 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
         }
     }
     val p = params
-    // This song's values under auto settings per song, shown on the sliders next to the user's own.
-    val song = meters?.songAuto?.takeIf { p.enabled && p.autoPerSong }
+    // Under auto settings per song the sliders sit at this song's own values (worked out here from its
+    // measured effects, so they follow a drag at once), and dragging one shifts every song (AutoProfile).
+    val effects = meters?.songEffects?.takeIf { p.enabled && p.autoPerSong }
+    val song = effects?.let { AutoProfile.apply(p, it) } ?: p
+    val autoBass = AutoProfile.decidesBass(effects)  // auto switches Bass Restoration, not its switch
     val listState = rememberLazyListState()
 
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = belowBars(16.dp, 16.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -156,11 +157,10 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                                 )
                             }
                         }
-                        val auto = meters?.songAuto
                         Text(
                             when {
                                 !p.autoPerSong -> "Every song uses the settings below."
-                                auto != null -> "This song: ${AutoProfile.label(auto)}"
+                                effects != null -> "This song: ${AutoProfile.label(song)}"
                                 else -> "This song isn't analysed yet: it uses the settings below."
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -175,10 +175,10 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
                             }
                             Text(
                                 "Songs are analysed ahead of playback (and the whole library while charging). Each one starts " +
-                                    "from the settings below, and its Dynamics, Impact, Presence and Air are corrected for what " +
-                                    "the engine measurably does to it: sharper cymbals, tone change, loudness range. Gentle rates every " +
-                                    "song as less squashed, so it's restored less. Those sliders show " +
-                                    "your setting → this song's, with a notch where this song's sits.",
+                                    "from your settings, and its Dynamics, Impact, Bass, Presence and Air are corrected for what " +
+                                    "the engine measurably does to it: sharper cymbals, tone change, thinner bass, loudness range. Gentle rates every " +
+                                    "song as less squashed, so it's restored less. Those sliders sit at this song's own values; " +
+                                    "drag one and other songs move to match.",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -203,8 +203,10 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 16.dp, end = 12.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${i + 2}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(24.dp))
-                    Text(proc.label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                    Switch(checked = isOn(p, proc), onCheckedChange = { v -> onChange { setOn(it, proc, v) } }, enabled = p.enabled)
+                    // (Bass Restoration: auto decides per song, so its switch only shows what this song gets.)
+                    val auto = autoBass && proc == DspProcessor.BASS
+                    Text(if (auto) proc.label + " (Auto)" else proc.label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Switch(checked = isOn(if (auto) song else p, proc), onCheckedChange = { v -> onChange { setOn(it, proc, v) } }, enabled = p.enabled && !auto)
                 }
             }
         }
@@ -249,9 +251,9 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
         }
         item(key = "vocal") {
             Section(DspProcessor.VOCAL.label, on = p.enabled && p.vocalOn) {
-                LabeledSlider("Presence", "${p.presencePercent.roundToInt()} %", p.presencePercent, 0f..100f, 1f, song?.presencePercent, song?.let { "${it.presencePercent.roundToInt()} %" }) { v -> onChange { it.copy(presencePercent = v) } }
+                LabeledSlider("Presence", "${song.presencePercent.roundToInt()} %", song.presencePercent, 0f..100f, 1f) { v -> onChange { AutoProfile.setPresence(it, v, effects) } }
                 LabeledSlider("Detail", "${p.detailPercent.roundToInt()} %", p.detailPercent, 0f..100f, 1f) { v -> onChange { it.copy(detailPercent = v) } }
-                LabeledSlider("Air", "${p.airPercent.roundToInt()} %", p.airPercent, 0f..100f, 1f, song?.airPercent, song?.let { "${it.airPercent.roundToInt()} %" }) { v -> onChange { it.copy(airPercent = v) } }
+                LabeledSlider("Air", "${song.airPercent.roundToInt()} %", song.airPercent, 0f..100f, 1f) { v -> onChange { AutoProfile.setAir(it, v, effects) } }
                 Text(
                     "Works on the centre of the mix, where vocals sit. Presence: crisper consonants and attacks. " +
                         "Detail: lifts quiet passages a little. Air: adds sparkle above 9 kHz, and on " +
@@ -271,15 +273,25 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
             }
         }
         item(key = "bass") {
-            Section(DspProcessor.BASS.label, on = p.enabled && p.bassOn) {
-                LabeledSlider("Amount", p.bassLabel, p.bassPercent, 0f..100f, 1f) { v -> onChange { it.copy(bassPercent = v) } }
+            Section(DspProcessor.BASS.label, on = p.enabled && song.bassOn) {
+                LabeledSlider("Amount", song.bassLabel, song.bassPercent, 0f..100f, 1f) { v -> onChange { AutoProfile.setBass(it, v, effects) } }
+                if (autoBass) {
+                    Text(
+                        when {
+                            song.bassOn -> "Auto turned this on for this song. Set Amount to 0 to keep it off in every song."
+                            p.bassPercent <= 0f -> "Off in every song: raise Amount to let auto use it."
+                            else -> "Auto left this off: the song is already dynamic. Amount is your setting for other songs."
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 LabeledSlider("Bass Transition", "${signed(p.bassTransitionDb)} dB from the song", p.bassTransitionDb, -12f..12f, 0.5f) { v -> onChange { it.copy(bassTransitionDb = v) } }
                 GainMeter("Bass", meters?.bassDb ?: 0f, -20f, 12f)
             }
         }
         item(key = "impact") {
             Section(DspProcessor.IMPACT.label, on = p.enabled && p.impactOn) {
-                LabeledSlider("Impact", p.impactLabel, p.impactPercent, 0f..100f, 1f, song?.impactPercent, song?.impactLabel) { v -> onChange { it.copy(impactPercent = v) } }
+                LabeledSlider("Impact", song.impactLabel, song.impactPercent, 0f..100f, 1f) { v -> onChange { AutoProfile.setImpact(it, v, effects) } }
                 LabeledSlider("Release", "${p.impactReleaseMs.roundToInt()} ms", p.impactReleaseMs, 25f..1500f, 5f) { v -> onChange { it.copy(impactReleaseMs = v) } }
                 BandMeters(meters?.impactDb, 0f, 12f)
             }
@@ -287,10 +299,10 @@ fun DspScreen(params: DspParams, onChange: ((DspParams) -> DspParams) -> Unit) {
         item(key = "compander") {
             Section(DspProcessor.COMPANDER.label, on = p.enabled && p.companderOn) {
                 LabeledSlider(
-                    "Dynamics", "${signed(p.expansionPercent)} % · ${p.ratioLabel}" +
-                        if (p.expansionPercent < 0) " (compress)" else if (p.expansionPercent > 0) " (expand)" else "",
-                    p.expansionPercent, -50f..50f, 1f, song?.expansionPercent, song?.let { "${signed(it.expansionPercent)} % · ${it.ratioLabel}" },
-                ) { v -> onChange { it.copy(expansionPercent = v) } }
+                    "Dynamics", "${signed(song.expansionPercent)} % · ${song.ratioLabel}" +
+                        if (song.expansionPercent < 0) " (compress)" else if (song.expansionPercent > 0) " (expand)" else "",
+                    song.expansionPercent, -50f..50f, 1f,
+                ) { v -> onChange { AutoProfile.setDynamics(it, v, effects) } }
                 LabeledSlider("Transition", "${signed(p.transitionDb)} dB from the song", p.transitionDb, -12f..12f, 0.5f) { v -> onChange { it.copy(transitionDb = v) } }
                 LabeledSlider("HF Trim", "${signed(p.hfTransitionDb)} dB", p.hfTransitionDb, -10f..10f, 0.5f) { v -> onChange { it.copy(hfTransitionDb = v) } }
                 BandMeters(meters?.companderDb, -20f, 12f)
@@ -532,42 +544,20 @@ private fun LabeledSlider(
     current: Float,
     range: ClosedFloatingPointRange<Float>,
     step: Float,
-    songValue: Float? = null,
-    songText: String? = null,
     onValue: (Float) -> Unit,
 ) {
     Column {
         Row {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Text(
-                if (songValue != null && songText != null) "$value → $songText" else value,
+                value,
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
             )
         }
-        // Your setting is the slider; this song's (auto settings per song) a notch under the thumb.
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-            if (songValue != null) SongNotch(songValue, range)
-            Slider(
-                value = current,
-                onValueChange = { v -> onValue((v / step).roundToInt() * step) },
-                valueRange = range,
-            )
-        }
-    }
-}
-
-/** liquidglass-material3 1.0.0's slider thumb width: its centre runs from half of it in from each end. */
-private val SLIDER_THUMB = 38.dp
-
-/** A notch on a slider's track at [value] (this song's, under auto settings per song). */
-@Composable
-private fun SongNotch(value: Float, range: ClosedFloatingPointRange<Float>) {
-    BoxWithConstraints(Modifier.fillMaxWidth().height(16.dp)) {
-        val f = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
-        val x = SLIDER_THUMB / 2 + (maxWidth - SLIDER_THUMB) * f
-        Box(
-            Modifier.offset(x = x - 2.dp).width(4.dp).fillMaxHeight()
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .7f), RoundedCornerShape(2.dp)),
+        Slider(
+            value = current,
+            onValueChange = { v -> onValue((v / step).roundToInt() * step) },
+            valueRange = range,
         )
     }
 }

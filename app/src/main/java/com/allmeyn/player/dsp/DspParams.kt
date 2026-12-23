@@ -32,8 +32,8 @@ data class DspParams(
      */
     val declipAuto: Boolean = false,
     /**
-     * Auto settings per song: each analysed song plays with its own Dynamics, Impact, Presence,
-     * Detail and Air ([AutoProfile]); songs not analysed yet use the sliders.
+     * Auto settings per song: each analysed song plays with its own Dynamics, Impact, Bass
+     * (switched on and off too), Presence and Air ([AutoProfile]); songs not analysed yet use the sliders.
      */
     val autoPerSong: Boolean = true,
     /**
@@ -121,7 +121,14 @@ data class DspParams(
 
     /** What Settings → Sound lists as on: the De-clipper, then the processors, in chain order. */
     val stagesOn: List<String> get() =
-        listOfNotNull(if (declipOn) DECLIPPER_LABEL else if (declipAuto) "$DECLIPPER_LABEL (Auto)" else null) + processorsOn.map { it.label }
+        listOfNotNull(if (declipOn) DECLIPPER_LABEL else if (declipAuto) "$DECLIPPER_LABEL (Auto)" else null) +
+            CHAIN.mapNotNull {
+                when {
+                    it == DspProcessor.BASS && autoPerSong -> if (bassPercent > 0f) "${it.label} (Auto)" else null
+                    it in processorsOn -> it.label
+                    else -> null
+                }
+            }
 
     /** The Restoration Engine changes the audio (on, with Pre-gain, the De-clipper, a processor or a volume change). */
     val restorationActive: Boolean get() = enabled && (preGainDb != 0f || declipOn || declipAuto || companderOn || bassOn || impactOn || vocalOn || volumeDb != 0f)
@@ -236,8 +243,8 @@ data class DspMeters(
     val restoreAmount: Float = 1f,
     /** Gain (dB) that brings the untouched music to the engine's loudness for hold-to-compare. */
     val compareDb: Float = 0f,
-    /** The settings the song heard plays with when Auto settings per song picked them (not native). */
-    val songAuto: DspParams? = null,
+    /** The measured effects of the song heard, when Auto settings per song corrects for them ([AutoProfile]; not native). */
+    val songEffects: FloatArray? = null,
 ) {
     companion object {
         fun from(m: FloatArray) = DspMeters(
