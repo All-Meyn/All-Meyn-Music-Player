@@ -127,7 +127,7 @@ class PlayerUi(private val controllerProvider: () -> MediaController?) {
         artPath = md.artworkUri?.takeIf { it.scheme == "file" }?.path.orEmpty()
         currentUri = item?.mediaId?.ifEmpty { null } ?: item?.localConfiguration?.uri?.toString().orEmpty()
         positionMs = p.currentPosition
-        durationMs = p.duration.coerceAtLeast(0)
+        durationMs = p.duration.takeIf { it > 0 } ?: md.durationMs ?: 0  // (a restored song isn't open yet: from its tags)
         shuffle = p.shuffleModeEnabled
         repeatMode = p.repeatMode
         if (p.playerError == null && p.playbackState != Player.STATE_IDLE) error = null
@@ -201,6 +201,7 @@ fun Track.toMediaItem(): MediaItem = MediaItem.Builder()
             .setAlbumArtist(albumArtist.ifBlank { null })
             .setTrackNumber(trackNo.takeIf { it > 0 })
             .setDiscNumber(discNo.takeIf { it > 0 })
+            .setDurationMs(durationMs.takeIf { it > 0 })
             .setArtworkUri(art.takeIf { it.isNotEmpty() }?.let { Uri.fromFile(File(it)) })
             .build(),
     )

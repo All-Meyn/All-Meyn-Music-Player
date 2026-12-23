@@ -75,4 +75,13 @@ class QueueShuffleOrderTest {
         val after = o.cloneAndMove(1, 2, 4).playOrder()
         assertEquals(before.map { newIndexOf[it] }, after)
     }
+
+    // The saved queue's own order comes back, and goes on working as usual.
+    @Test fun savedOrder() {
+        val o = QueueShuffleOrder.of(intArrayOf(2, 0, 3, 1))
+        assertEquals(listOf(2, 0, 3, 1), o.playOrder())
+        assertEquals(1, o.getLastIndex())
+        assertEquals(listOf(2, 0, 1, 4, 3).size, o.cloneAndInsert(1, 1).playOrder().size)
+        assertEquals(1, o.cloneAndInsert(1, 1).getNextIndex(0))  // "Play next" after song 0
+    }
 }

@@ -1,6 +1,7 @@
 package com.allmeyn.player
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.media3.common.util.UnstableApi
 import com.allmeyn.player.audio.AllMeynRenderersFactory
 import com.allmeyn.player.library.MusicLibrary
@@ -11,6 +12,7 @@ import com.allmeyn.player.playback.LibraryAnalysis
 import com.allmeyn.player.playback.SongAnalyses
 import com.allmeyn.player.playback.OutputMonitor
 import com.allmeyn.player.playback.ReplayGain
+import com.allmeyn.player.playback.SleepTimer
 import com.allmeyn.player.plugin.LevelMeterPlugin
 import com.allmeyn.player.plugin.PluginHost
 import com.allmeyn.player.usb.UsbAudioDriver
@@ -45,6 +47,7 @@ class AllMeynApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ReplayGain.init(this)
+        SleepTimer.clock = SystemClock::elapsedRealtime
         DspSettings.init(this)
         usbDac = UsbDacManager(this, AllMeynRenderersFactory.FLOAT_OUTPUT).also { it.start() }
         outputs = OutputMonitor(this, usbDriver).also { it.start() }
