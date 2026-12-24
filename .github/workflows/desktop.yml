@@ -7,6 +7,9 @@ on:
       - "app/src/main/cpp/**"
       - "app/src/main/java/com/allmeyn/player/library/Models.kt"   # compiled into the desktop app
       - "app/src/main/java/com/allmeyn/player/dsp/DspParams.kt"
+      - "app/src/main/java/com/allmeyn/player/library/Lyrics.kt"
+      - "app/src/main/java/com/allmeyn/player/library/ApeTag.kt"
+      - "app/src/main/java/com/allmeyn/player/ui/LyricsView.kt"
       - "app/src/main/java/com/allmeyn/player/dsp/SongAnalysis.kt"
       - "app/src/main/java/com/allmeyn/player/library/CueSheet.kt"
       - "app/src/main/java/com/allmeyn/player/library/SettingsBackup.kt"
@@ -44,6 +47,9 @@ on:
       - "app/src/main/cpp/**"
       - "app/src/main/java/com/allmeyn/player/library/Models.kt"   # compiled into the desktop app
       - "app/src/main/java/com/allmeyn/player/dsp/DspParams.kt"
+      - "app/src/main/java/com/allmeyn/player/library/Lyrics.kt"
+      - "app/src/main/java/com/allmeyn/player/library/ApeTag.kt"
+      - "app/src/main/java/com/allmeyn/player/ui/LyricsView.kt"
       - "app/src/main/java/com/allmeyn/player/dsp/SongAnalysis.kt"
       - "app/src/main/java/com/allmeyn/player/library/CueSheet.kt"
       - "app/src/main/java/com/allmeyn/player/library/SettingsBackup.kt"

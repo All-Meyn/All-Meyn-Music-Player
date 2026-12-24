@@ -1,5 +1,11 @@
 package com.allmeyn.desktop.ui
 
+import com.allmeyn.player.ui.LyricsView
+import com.allmeyn.player.ui.LyricsButton
+import com.allmeyn.desktop.library.SongLyrics
+import com.allmeyn.player.library.Lyrics
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -53,12 +59,17 @@ fun NowPlayingScreen(player: PlayerController, replayGain: ReplayGainMode, outpu
     LaunchedEffect(track?.uri) {
         while (true) { quality = track?.let { resolutionLabel(SongScan.analysis(it.uri)) }; delay(2000) }
     }
+    var lyrics by remember(track?.uri) { mutableStateOf<Lyrics?>(null) }
+    LaunchedEffect(track?.uri) { lyrics = withContext(Dispatchers.IO) { SongLyrics.find(track?.uri.orEmpty()) } }
+    // Kept from song to song: one without lyrics shows its cover meanwhile.
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(28.dp)) {
         ScreenTitle("Now playing", onBack = onBack)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val art = minOf(maxHeight - 16.dp, maxWidth * 0.48f).coerceAtLeast(120.dp)
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                Cover(track?.art.orEmpty(), art)
+                val words = lyrics.takeIf { showLyrics }
+                if (words != null) LyricsView(words, player.positionMs, player::seekTo, Modifier.size(art)) else Cover(track?.art.orEmpty(), art)
                 Column(Modifier.weight(1f).widthIn(max = 560.dp).verticalScroll(rememberScrollState())) {
                     Text(
                         track?.title ?: "Nothing playing", style = MaterialTheme.typography.headlineMedium,
@@ -72,7 +83,7 @@ fun NowPlayingScreen(player: PlayerController, replayGain: ReplayGainMode, outpu
                         if (track.year > 0) Text("${track.year}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(12.dp))
-                    if (track != null) Row { FavoriteButton(track.uri); SleepTimerButton() }
+                    if (track != null) Row { FavoriteButton(track.uri); SleepTimerButton(); LyricsButton(lyrics, showLyrics) { showLyrics = it } }
                     Spacer(Modifier.height(12.dp))
                     player.playing?.let { p ->
                         InfoLine("Source", p.formatLabel)
