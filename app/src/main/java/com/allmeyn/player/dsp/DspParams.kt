@@ -162,8 +162,8 @@ data class DspParams(
     /** Whether the chain changes the audio at all: the Restoration Engine or either EQ. */
     val processes: Boolean get() = restorationActive || eqActive || convActive || crossfeed > 0 || lowVolumeOn
 
-    /** How much stronger low-volume listening makes the bass now, dB: 0.5 per dB of volume at 100 %, 12 at most. */
-    val lowVolumeShelfDb: Float get() = if (lowVolumeOn) (0.5f * lowVolumePercent / 100f * lowVolumeDropDb).coerceIn(0f, 12f) else 0f
+    /** How much stronger low-volume listening makes the bass now, dB: 0.53 per dB of volume at 100 %, 12 at most. */
+    val lowVolumeShelfDb: Float get() = if (lowVolumeOn) (0.53f * lowVolumePercent / 100f * lowVolumeDropDb).coerceIn(0f, 12f) else 0f
 
     /** Without the hold buttons (compare, the changes) and the volume of the moment: what the settings are. */
     val unheld: DspParams get() = copy(compare = false, delta = false, lowVolumeDropDb = 0f)

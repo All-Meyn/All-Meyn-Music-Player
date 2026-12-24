@@ -278,11 +278,11 @@ class DspParamsTest {
         assertEquals("Dynamics 25 % · Impact 15 % · Bass off · Presence 50 % · Air 5 %", AutoProfile.label(sharp))
     }
 
-    // Low-volume listening: 0.5 dB of bass per dB of volume at 100 %, 12 dB at most; last in the native layout.
+    // Low-volume listening: 0.53 dB of bass per dB of volume at 100 %, 12 dB at most; last in the native layout.
     @Test fun lowVolume() {
         val p = DspParams(lowVolumeOn = true, lowVolumePercent = 100f, lowVolumeDropDb = 10f)
-        assertEquals(5f, p.toNativeValues().last(), 0.001f)
-        assertEquals(3.75f, p.copy(lowVolumePercent = 75f).toNativeValues().last(), 0.001f)
+        assertEquals(5.30f, p.toNativeValues().last(), 0.001f)
+        assertEquals(3.975f, p.copy(lowVolumePercent = 75f).toNativeValues().last(), 0.001f)
         assertEquals(12f, p.copy(lowVolumeDropDb = 40f).toNativeValues().last(), 0f)
         assertEquals(0f, p.copy(lowVolumeOn = false).toNativeValues().last(), 0f)
         assertTrue(p.processes); assertTrue(p.copy(lowVolumeDropDb = 0f).processes); assertFalse(p.copy(lowVolumeOn = false).processes)

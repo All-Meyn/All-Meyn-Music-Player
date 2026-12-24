@@ -34,6 +34,7 @@ constexpr float kBassCrossoverHz = 150.0f;   // Bass Restoration acts below 150 
 constexpr float kMaxBassExtraRatio = 0.5f;   // 100 % Bass = +0.5 on the ratio
 constexpr float kMaxExpansionPercent = 50.0f;
 constexpr float kMaxLowVolumeDb = 12.0f;
+constexpr double kLowVolumeSeconds = 0.3;  // (it moves the whole level: glides)
 constexpr float kMaxUpDb = 12.0f;
 constexpr float kMaxDownDb = -40.0f;
 constexpr float kMaxImpactDb = 12.0f;
@@ -1059,8 +1060,9 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
                         &bassRatio, &bassPivot, &impactAmount, &volumeDb, &preGainDb,
                         &vocalMix, &presence, &detail, &air, &eqMix, &eqPreamp, &convMix,
                         &declipMix, &limiterMix, &compareMix, &deltaMix, &crossfeedMix,
-                        &deepBassMix, &deepBassAmount, &harshMix, &harshAmount, &lowVolume})
+                        &deepBassMix, &deepBassAmount, &harshMix, &harshAmount})
         s->reset(sr, kSmoothingSeconds);
+    lowVolume.reset(sr, kLowVolumeSeconds);
     reset();
 }
 
@@ -1612,13 +1614,13 @@ void Chain::runCrossfeed(float x[kMaxChannels], int n) {
 }
 
 /**
- * One gentle low shelf: ISO 226:2003's equal-loudness curves, taken from 80 phon down, need 0.50 dB
- * more bass per dB of volume below that, shaped as a shelf at 122 Hz with Q 0.4 (within 0.6 dB from
- * 25 to 500 Hz down to 40 dB below; above 1 kHz they hardly change).
+ * One gentle low shelf: ISO 226:2003's equal-loudness curves, taken from 80 phon down, are a shelf at
+ * 155 Hz with Q 0.4 that rises 0.53 dB per dB of volume (within 0.3 dB of them from 30 Hz to 5 kHz down
+ * to 24 dB below; their small rise above 8 kHz is left out).
  */
 void Chain::designLowVolume(float db) {
     const float A = std::pow(10.0f, db / 40.0f), k = 1.0f / 0.4f;
-    const float g = (float) (std::tan(kPi * 122.0 / sr) / std::sqrt((double) A));
+    const float g = (float) (std::tan(kPi * 155.0 / sr) / std::sqrt((double) A));
     lvA1 = 1.0f / (1.0f + g * (g + k));
     lvA2 = g * lvA1;
     lvA3 = g * lvA2;

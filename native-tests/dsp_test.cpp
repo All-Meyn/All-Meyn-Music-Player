@@ -1654,12 +1654,12 @@ int main() {
             for (size_t i = (size_t) rate; i < v.size() / 2; i++) e += (double) v[2 * i] * v[2 * i];
             return 10 * std::log10(e / rate / 0.125);
         };
-        // 20 dB below the usual volume, in full (shelf 10 dB): against 1 kHz, the standard's 7.6 / 5.5 / 2.5 dB.
+        // 20 dB below the usual volume, in full: against 1 kHz, the standard's own values.
         for (double rate : {44100.0, 192000.0}) {
-            const double mid = gainAt(1000, 10, rate);
-            check(std::fabs(gainAt(63, 10, rate) - mid - 7.6) < 0.5, "low volume: 63 Hz as ISO 226 (dB)", gainAt(63, 10, rate) - mid);
-            check(std::fabs(gainAt(125, 10, rate) - mid - 5.5) < 0.6, "low volume: 125 Hz (dB)", gainAt(125, 10, rate) - mid);
-            check(std::fabs(gainAt(315, 10, rate) - mid - 2.5) < 0.7, "low volume: 315 Hz (dB)", gainAt(315, 10, rate) - mid);
+            const double mid = gainAt(1000, 10.6f, rate);
+            check(std::fabs(gainAt(63, 10.6f, rate) - mid - 7.6) < 0.35, "low volume: 63 Hz as ISO 226 (dB)", gainAt(63, 10.6f, rate) - mid);
+            check(std::fabs(gainAt(125, 10.6f, rate) - mid - 5.5) < 0.35, "low volume: 125 Hz (dB)", gainAt(125, 10.6f, rate) - mid);
+            check(std::fabs(gainAt(315, 10.6f, rate) - mid - 2.5) < 0.35, "low volume: 315 Hz (dB)", gainAt(315, 10.6f, rate) - mid);
         }
         double most = -100;
         for (double hz : {20.0, 40.0, 80.0, 160.0, 640.0, 2560.0, 10000.0, 18000.0}) most = std::fmax(most, gainAt(hz, 12, 48000));
