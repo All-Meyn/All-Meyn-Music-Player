@@ -27,6 +27,7 @@ object DspStore {
     // Convolution filters are read and built off the UI thread, one at a time (the last one wins).
     private val convWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "All-Meyn convolution").apply { isDaemon = true } }
     private var convKey: Any? = null  // UI thread
+    private var scanned: DspParams? = null  // UI thread
 
     fun load(): DspParams {
         val d = DspParams()
@@ -57,6 +58,8 @@ object DspStore {
             harshOn = prefs.getBoolean("harshOn", d.harshOn),
             harshPercent = prefs.getFloat("harshPercent", d.harshPercent),
             crossfeed = prefs.getInt("crossfeed", d.crossfeed),
+            lowVolumeOn = prefs.getBoolean("lowVolumeOn", d.lowVolumeOn),
+            lowVolumePercent = prefs.getFloat("lowVolumePercent", d.lowVolumePercent),
             limiterOn = prefs.getBoolean("limiterOn", d.limiterOn),  // replaced Soft Clip: on unless saved off
             eqOn = prefs.getBoolean("eqOn", d.eqOn),
             eq = prefs.get("eqProfile", null)?.let { EqLibrary.decode(it).firstOrNull() } ?: d.eq,
@@ -110,6 +113,8 @@ object DspStore {
         prefs.putBoolean("harshOn", p.harshOn)
         prefs.putFloat("harshPercent", p.harshPercent)
         prefs.putInt("crossfeed", p.crossfeed)
+        prefs.putBoolean("lowVolumeOn", p.lowVolumeOn)
+        prefs.putFloat("lowVolumePercent", p.lowVolumePercent)
         prefs.putBoolean("limiterOn", p.limiterOn)
         prefs.put("order", p.order.joinToString(",") { it.name })
         prefs.putBoolean("eqOn", p.eqOn)
@@ -130,7 +135,10 @@ object DspStore {
         // The engine's switch = anything processing (the Restoration Engine's own switch is applied in
         // toNativeValues; the EQs have their own).
         NativeEngine.playerSetDsp(p.processes, p.toNativeValues(), p.toNativeOrder(), p.autoPerSong)
-        SongScan.settingsChanged(p)  // limiter levels depend on the settings
+        if (p.unheld != scanned) {  // limiter levels depend on the settings (not on the volume of the moment)
+            scanned = p.unheld
+            SongScan.settingsChanged(p)
+        }
         val key = if (p.convActive) p.conv to p.convGainDb else null
         if (key != convKey) {
             convKey = key

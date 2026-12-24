@@ -1,5 +1,10 @@
 package com.allmeyn.desktop.ui
 
+import com.allmeyn.player.ui.lowVolumeLine
+import com.allmeyn.player.ui.LOW_VOLUME_NOTE
+import com.allmeyn.player.ui.LOW_VOLUME_LABEL
+import com.allmeyn.player.ui.OutputEngineCard
+import com.allmeyn.player.ui.OutputEngineUi
 import com.allmeyn.player.ui.AppGlass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -111,6 +116,7 @@ fun DspScreen(
     params: DspParams,
     /** Settings of its own for the song playing (given what it plays with now); null = nothing playing. */
     songSettings: (@Composable (asHeard: DspParams) -> SongSettingsUi)? = null,
+    perOutput: OutputEngineUi? = null,
     onChange: ((DspParams) -> DspParams) -> Unit,
 ) {
     ReleaseAbOnLeave(onChange)
@@ -156,6 +162,7 @@ fun DspScreen(
                     AbButton(p.delta, "Hear only the changes", "Back to the music") { v -> onChange { it.copy(delta = v) } }
                 }
                 if (p.processes) AbNote()
+                if (perOutput != null) OutputEngineCard(perOutput)
                 if (p.enabled && songSettings != null) SongSettingsCard(songSettings(song))
                 if (p.enabled && !p.ownSettings) {
                     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -379,7 +386,12 @@ fun DspScreen(
  * the Convolution EQ. Each has its own switch, independent of the Restoration Engine.
  */
 @Composable
-fun HeadphoneEqScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput: OutputId?, onChange: ((DspParams) -> DspParams) -> Unit) {
+fun HeadphoneEqScreen(
+    params: DspParams, outputEqs: OutputEqStore, currentOutput: OutputId?,
+    /** For low-volume listening: the output's volume can be read; the volume now is the usual one. */
+    volumeKnown: Boolean, onUsualVolume: () -> Unit,
+    onChange: ((DspParams) -> DspParams) -> Unit,
+) {
     ReleaseAbOnLeave(onChange)
     val p = params
     val eqStore = remember { DesktopEqProfiles() }
@@ -473,6 +485,18 @@ fun HeadphoneEqScreen(params: DspParams, outputEqs: OutputEqStore, currentOutput
                         "especially). Crossfeed sends some of each channel's bass to the other ear, as speakers do. Low is subtle, " +
                         "High the strongest. Leave it off for speakers. Works with or without the Restoration Engine.",
                 )
+            }
+            Section(LOW_VOLUME_LABEL, on = p.lowVolumeOn) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Stronger bass at low volume", Modifier.weight(1f))
+                    Switch(checked = p.lowVolumeOn, onCheckedChange = { v -> onChange { it.copy(lowVolumeOn = v) } })
+                }
+                if (p.lowVolumeOn) {
+                    LabeledSlider("Amount", "${p.lowVolumePercent.roundToInt()} %", p.lowVolumePercent, 0f..100f, 1f) { v -> onChange { it.copy(lowVolumePercent = v) } }
+                    Text(lowVolumeLine(p, volumeKnown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    if (volumeKnown) OutlinedButton(onClick = onUsualVolume, glass = AppGlass.regular) { Text("This is my usual volume") }
+                }
+                Note(LOW_VOLUME_NOTE)
             }
             Section("Per output", on = outputsOn) {
                 OutputEqSection(

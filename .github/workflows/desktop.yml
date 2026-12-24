@@ -7,6 +7,8 @@ on:
       - "app/src/main/cpp/**"
       - "app/src/main/java/com/allmeyn/player/library/Models.kt"   # compiled into the desktop app
       - "app/src/main/java/com/allmeyn/player/dsp/DspParams.kt"
+      - "app/src/main/java/com/allmeyn/player/dsp/OutputEngines.kt"
+      - "app/src/main/java/com/allmeyn/player/ui/OutputEngineCard.kt"
       - "app/src/main/java/com/allmeyn/player/library/M3u.kt"
       - "app/src/main/java/com/allmeyn/player/library/Lyrics.kt"
       - "app/src/main/java/com/allmeyn/player/library/ApeTag.kt"
@@ -48,6 +50,8 @@ on:
       - "app/src/main/cpp/**"
       - "app/src/main/java/com/allmeyn/player/library/Models.kt"   # compiled into the desktop app
       - "app/src/main/java/com/allmeyn/player/dsp/DspParams.kt"
+      - "app/src/main/java/com/allmeyn/player/dsp/OutputEngines.kt"
+      - "app/src/main/java/com/allmeyn/player/ui/OutputEngineCard.kt"
       - "app/src/main/java/com/allmeyn/player/library/M3u.kt"
       - "app/src/main/java/com/allmeyn/player/library/Lyrics.kt"
       - "app/src/main/java/com/allmeyn/player/library/ApeTag.kt"

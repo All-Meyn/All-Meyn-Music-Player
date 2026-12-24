@@ -52,6 +52,8 @@ object DspSettings {
             harshOn = p.getBoolean("harshOn", d.harshOn),
             harshPercent = p.getFloat("harshPercent", d.harshPercent),
             crossfeed = p.getInt("crossfeed", d.crossfeed),
+            lowVolumeOn = p.getBoolean("lowVolumeOn", d.lowVolumeOn),
+            lowVolumePercent = p.getFloat("lowVolumePercent", d.lowVolumePercent),
             limiterOn = p.getBoolean("limiterOn", d.limiterOn),  // replaced Soft Clip: on unless saved off
             eqOn = p.getBoolean("eqOn", d.eqOn),
             eq = p.getString("eqProfile", null)?.let { EqLibrary.decode(it).firstOrNull() } ?: d.eq,
@@ -111,6 +113,8 @@ object DspSettings {
             .putBoolean("harshOn", new.harshOn)
             .putFloat("harshPercent", new.harshPercent)
             .putInt("crossfeed", new.crossfeed)
+            .putBoolean("lowVolumeOn", new.lowVolumeOn)
+            .putFloat("lowVolumePercent", new.lowVolumePercent)
             .putBoolean("limiterOn", new.limiterOn)
             .putString("order", new.order.joinToString(",") { it.name })
             .putBoolean("eqOn", new.eqOn)

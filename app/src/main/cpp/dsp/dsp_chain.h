@@ -121,6 +121,9 @@ struct Params {
     // only the moments that stick out, sharp "s" sounds above all.
     bool  harshOn = false;
     float harshPercent = 50.0f;      // 0..100: how early it acts (0 = never)
+    // Low-volume listening (after the EQs and hold-to-compare, beside Volume; independent of the
+    // engine): how much stronger the bass is made against the rest, dB. The rest is lowered by it.
+    float lowVolumeDb = 0;           // 0..kMaxLowVolumeDb
     // Processing order of the processors (a permutation of 0..kNumProcessors-1). Vocal & Detail
     // Restoration always runs first: setParams moves it to the front whatever order is given.
     int   order[kNumProcessors] = {kVocal, kCompander, kBass, kImpact};
@@ -652,6 +655,15 @@ private:
     HarshnessControl harsh;
     Smoothed harshMix, harshAmount;
     bool harshFresh = true;
+    // Low-volume listening: a low shelf (trapezoidal state-variable filter: smooth while its gain
+    // moves), scaled so the bass keeps its level.
+    Smoothed lowVolume;
+    bool lowVolumeOn = false;
+    float lvA1 = 0, lvA2 = 0, lvA3 = 0, lvM1 = 0, lvM2 = 0, lvGain = 1;
+    float lvZ1[kMaxChannels] {}, lvZ2[kMaxChannels] {};
+    int lvCount = 0;
+    void designLowVolume(float db);
+    void runLowVolume(float x[kMaxChannels], int n);
     Smoothed crossfeedMix;
     int crossfeedLevel = 0;
     float xfA0Lo = 0, xfB1Lo = 0, xfA0Hi = 1, xfA1Hi = 0, xfB1Hi = 0, xfGain = 1;

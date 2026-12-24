@@ -1641,6 +1641,56 @@ int main() {
         check(c.meters().harshDb < -3, "harshness: the meter shows the cut (dB)", c.meters().harshDb);
     }
 
+    // Low-volume listening: the bass kept, the rest lowered, as ISO 226 asks; never louder.
+    {
+        auto gainAt = [](double hz, float shelf, double rate) {
+            Params p; p.companderOn = p.impactOn = p.bassOn = p.vocalOn = p.limiterOn = false; p.preGainDb = 0; p.lowVolumeDb = shelf;
+            Chain c(rate, 2);
+            c.setParams(p);
+            std::vector<float> v((size_t) (2 * rate) * 2);
+            for (size_t i = 0; i < v.size() / 2; i++) v[2 * i] = v[2 * i + 1] = (float) (0.5 * std::sin(2 * PI * hz * (double) i / rate));
+            c.process(v.data(), (int) v.size() / 2);
+            double e = 0;
+            for (size_t i = (size_t) rate; i < v.size() / 2; i++) e += (double) v[2 * i] * v[2 * i];
+            return 10 * std::log10(e / rate / 0.125);
+        };
+        // 20 dB below the usual volume, in full (shelf 10 dB): against 1 kHz, the standard's 7.6 / 5.5 / 2.5 dB.
+        for (double rate : {44100.0, 192000.0}) {
+            const double mid = gainAt(1000, 10, rate);
+            check(std::fabs(gainAt(63, 10, rate) - mid - 7.6) < 0.5, "low volume: 63 Hz as ISO 226 (dB)", gainAt(63, 10, rate) - mid);
+            check(std::fabs(gainAt(125, 10, rate) - mid - 5.5) < 0.6, "low volume: 125 Hz (dB)", gainAt(125, 10, rate) - mid);
+            check(std::fabs(gainAt(315, 10, rate) - mid - 2.5) < 0.7, "low volume: 315 Hz (dB)", gainAt(315, 10, rate) - mid);
+        }
+        double most = -100;
+        for (double hz : {20.0, 40.0, 80.0, 160.0, 640.0, 2560.0, 10000.0, 18000.0}) most = std::fmax(most, gainAt(hz, 12, 48000));
+        check(most <= 0.01, "low volume: nothing gets louder (dB)", most);
+        check(std::fabs(gainAt(10000, 12, 48000) + 12) < 0.3, "low volume: the rest is lowered by the shelf (dB)", gainAt(10000, 12, 48000));
+        check(gainAt(63, 0, 48000) == gainAt(63, -5, 48000) && std::fabs(gainAt(63, 0, 48000)) < 1e-6, "low volume: at the usual volume nothing changes", gainAt(63, 0, 48000));
+        // The volume turned while a low tone plays: no click (the steps between samples stay the tone's).
+        Params p; p.companderOn = p.impactOn = p.bassOn = p.vocalOn = p.limiterOn = false; p.preGainDb = 0;
+        Chain c(SR, 2);
+        c.setParams(p);
+        auto v = sine(60, -6, 3);
+        double step = 0, before = 0, last = 0;
+        const int block = 480, blocks = (int) (v.size() / 2) / block;
+        for (int b = 0; b < blocks; b++) {
+            if (b == 100) p.lowVolumeDb = 12;
+            if (b == 200) p.lowVolumeDb = 0;
+            c.setParams(p);
+            c.process(v.data() + (size_t) b * block * 2, block);
+            for (int i = 0; i < block; i++) {
+                const double y = v[((size_t) b * block + (size_t) i) * 2];
+                if (b > 0 || i > 0) (b < 100 ? before : step) = std::fmax(b < 100 ? before : step, std::fabs(y - last));
+                last = y;
+            }
+        }
+        check(step < before * 1.1, "low volume: turning the volume makes no click", step / before);
+        auto clean = sine(60, -6, 3);
+        double diff = 0;
+        for (size_t i = v.size() - 2 * (size_t) SR / 2; i < v.size(); i++) diff = std::fmax(diff, std::fabs(v[i] - clean[i]));
+        check(diff == 0, "low volume: back at the usual volume the music is untouched again", diff);
+    }
+
     std::printf(failures ? "%d DSP test(s) FAILED\n" : "DSP tests passed\n", failures);
     return failures ? 1 : 0;
 }

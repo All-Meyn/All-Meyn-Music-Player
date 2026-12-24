@@ -54,6 +54,8 @@ import com.allmeyn.desktop.engine.DspStore
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.OutputEq
 import com.allmeyn.player.dsp.OutputEqStore
+import com.allmeyn.player.dsp.OutputEngineStore
+import com.allmeyn.player.ui.OutputEngineUi
 import com.allmeyn.player.dsp.OutputId
 import java.io.File
 import com.allmeyn.desktop.engine.OutputSettings
@@ -108,18 +110,23 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
     LaunchedEffect(savedSettings) { SongScan.settingsChanged() }
     // The headphone EQ follows the output (each output keeps its own; output_eqs.txt).
     val outputEqs = remember { OutputEqStore(File(DesktopLibrary.defaultDataDir(), "output_eqs.txt")) }
+    // The Restoration Engine's settings per output (if switched on), and each output's usual volume.
+    val outputEngines = remember { OutputEngineStore(File(DesktopLibrary.defaultDataDir(), "output_engines.txt")) }
+    var enginesPerOutput by remember { mutableStateOf(outputEngines.enabled) }
+    var volumeDb by remember { mutableStateOf<Float?>(null) }  // the output's, while low-volume listening follows it
     var currentOutput by remember { mutableStateOf<OutputId?>(null) }
     fun setDsp(change: DspParams) {
         val old = dsp
         val new = change.sanitized()
         if (new == old) return
         dsp = new
-        DspStore.save(new)
+        if (new.unheld != old.unheld) DspStore.save(new)
         DspStore.apply(new)
         // Processing on/off changes how the song reaches the DAC (DSD as PCM, no bit-perfect
         // claim): reopen it, from the same spot.
         if (new.processes != old.processes) player.reopen()
         if (OutputEq.of(old) != OutputEq.of(new)) currentOutput?.let { outputEqs.remember(it, new) }
+        if (new.unheld != old.unheld) currentOutput?.let { outputEngines.remember(it, new) }
     }
     // Settings import (SettingsBackup, shared with Android): sound settings, saved EQs (same names
     // replaced), the EQ per output, playlists (same names replaced; songs matched by tags).
@@ -147,11 +154,26 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
             val id = withContext(Dispatchers.IO) { outputIdOf(output) }
             if (id != null && id != currentOutput) {
                 currentOutput = id
-                setDsp(outputEqs.switchTo(id, dsp))
+                setDsp(outputEngines.switchTo(id, outputEqs.switchTo(id, dsp)))
             }
             // A chosen device stays the same; "Windows' default" can change outside the app.
             if (output.deviceId.isNotEmpty()) break
             delay(5000)
+        }
+    }
+    // Low-volume listening: how far the volume is below the usual one (the first time: this one).
+    fun followVolume() {
+        val id = currentOutput ?: return
+        val db = volumeDb.takeIf { dsp.lowVolumeOn }
+        val drop = if (db == null) 0f else ((outputEngines.usualDb(id.key) ?: db.also { outputEngines.setUsualDb(id, it) }) - db).coerceIn(0f, 40f)
+        if (kotlin.math.abs(drop - dsp.lowVolumeDropDb) > 0.05f) setDsp(dsp.copy(lowVolumeDropDb = drop))
+    }
+    LaunchedEffect(output, currentOutput, dsp.lowVolumeOn) {
+        if (!dsp.lowVolumeOn) { followVolume(); return@LaunchedEffect }
+        while (true) {
+            val v = withContext(Dispatchers.IO) { DacVolume.read(output) }
+            if (v == null || !v.muted) { volumeDb = v?.db; followVolume() }
+            delay(300)
         }
     }
     val stack = remember { mutableStateListOf<Route>(Route.Albums) }
@@ -330,9 +352,13 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
                                         onSave = { SongSettings.save(song, it, asHeard) }, onRemove = { SongSettings.remove(song) },
                                     )
                                 }},
+                                perOutput = OutputEngineUi(enginesPerOutput, currentOutput?.label) { outputEngines.setEnabled(it, currentOutput, dsp); enginesPerOutput = it },
                             ) { change -> setDsp(SongSettings.edit(dsp, change(SongSettings.resolve(dsp, song)), song)) }
                         }
-                        Route.Eq -> HeadphoneEqScreen(dsp, outputEqs, currentOutput) { change -> setDsp(change(dsp)) }
+                        Route.Eq -> HeadphoneEqScreen(
+                            dsp, outputEqs, currentOutput, volumeKnown = volumeDb != null,
+                            onUsualVolume = { currentOutput?.let { id -> volumeDb?.let { outputEngines.setUsualDb(id, it) } }; followVolume() },
+                        ) { change -> setDsp(change(dsp)) }
                         Route.Dac -> DacScreen(output) { new ->
                             output = new
                             new.save()

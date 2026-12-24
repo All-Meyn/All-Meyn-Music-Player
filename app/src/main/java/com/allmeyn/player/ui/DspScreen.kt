@@ -105,6 +105,7 @@ fun DspScreen(
     params: DspParams,
     /** Settings of its own for the song playing (given what it plays with now); null = nothing playing. */
     songSettings: (@Composable (asHeard: DspParams) -> SongSettingsUi)? = null,
+    perOutput: OutputEngineUi? = null,
     onChange: ((DspParams) -> DspParams) -> Unit,
 ) {
     ReleaseAbOnLeave(onChange)
@@ -151,6 +152,7 @@ fun DspScreen(
                         AbButton(p.delta, "Hear only the changes", "Back to the music") { v -> onChange { it.copy(delta = v) } }
                     }
                     if (p.processes) AbNote()
+                    if (perOutput != null) OutputEngineCard(perOutput)
                     if (p.enabled && songSettings != null) SongSettingsCard(songSettings(song))
                     if (p.enabled && !p.ownSettings) {
                         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -443,6 +445,7 @@ fun HeadphoneEqScreen(params: DspParams, outputs: OutputMonitor, onChange: ((Dsp
         }
     }
     val currentOutput by outputs.current.collectAsState()
+    val volumeKnown = remember(currentOutput, p) { outputs.volumeKnown() }
     var outputsOn by remember { mutableStateOf(outputs.store.enabled) }
     var remembered by remember { mutableStateOf(outputs.store.outputs()) }
     LaunchedEffect(currentOutput, outputsOn) { remembered = outputs.store.outputs() }
@@ -511,6 +514,20 @@ fun HeadphoneEqScreen(params: DspParams, outputs: OutputMonitor, onChange: ((Dsp
                         "High the strongest. Leave it off for speakers. Works with or without the Restoration Engine.",
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
+        }
+        item(key = "lowVolume") {
+            Section(LOW_VOLUME_LABEL, on = p.lowVolumeOn) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Stronger bass at low volume", Modifier.weight(1f))
+                    Switch(checked = p.lowVolumeOn, onCheckedChange = { v -> onChange { it.copy(lowVolumeOn = v) } })
+                }
+                if (p.lowVolumeOn) {
+                    LabeledSlider("Amount", "${p.lowVolumePercent.roundToInt()} %", p.lowVolumePercent, 0f..100f, 1f) { v -> onChange { it.copy(lowVolumePercent = v) } }
+                    Text(lowVolumeLine(p, volumeKnown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    if (volumeKnown) OutlinedButton(onClick = { outputs.setUsualVolume() }, glass = AppGlass.regular) { Text("This is my usual volume") }
+                }
+                Text(LOW_VOLUME_NOTE, style = MaterialTheme.typography.bodySmall)
             }
         }
         item(key = "outputs") {
