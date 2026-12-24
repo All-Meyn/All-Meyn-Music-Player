@@ -365,7 +365,7 @@ JNIEXPORT jobjectArray JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_read
     return toJava(env, std::vector<std::string>{
         t.ok ? "1" : "0", t.title, t.artist, t.album, t.albumArtist, std::to_string(t.track), std::to_string(t.disc),
         std::to_string(t.year), std::to_string(t.durationMs), t.format, std::to_string(t.sampleRate), std::to_string(t.bits),
-        t.hasCover ? "1" : "0", t.error, t.work, t.movementName, t.movement, t.movementNumber, t.emphasis});
+        t.hasCover ? "1" : "0", t.error, t.work, t.movementName, t.movement, t.movementNumber, t.emphasis, t.genre, t.composer});
 }
 
 /** The embedded cover's bytes, or null. */

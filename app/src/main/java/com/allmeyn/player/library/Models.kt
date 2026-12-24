@@ -26,6 +26,9 @@ data class Track(
     val movementNo: Int = 0,
     /** Mastered with 50/15 µs pre-emphasis (CUE FLAGS PRE or a PRE_EMPHASIS tag): played de-emphasised. */
     val preEmphasis: Boolean = false,
+    /** As tagged; several in one tag are split by [LibraryIndex.genres] / [LibraryIndex.composers]. */
+    val genre: String = "",
+    val composer: String = "",
 ) {
     /** A CUE sheet's track: a stretch of one file (see [CueRef]); null for a file of its own. */
     val cue: CueRef? get() = CueRef.parse(uri)
@@ -84,6 +87,15 @@ data class Artist(val name: String, val albums: List<Album>) {
     val trackCount get() = albums.sumOf { it.tracks.size }
 }
 
+/** How a list of albums or songs is ordered. [id] is saved: don't rename. */
+enum class LibrarySort(val id: String, val label: String) {
+    TITLE("title", "Title"), ARTIST("artist", "Artist"), YEAR("year", "Year, newest first"), ADDED("added", "Recently added");
+
+    companion object {
+        fun of(id: String?, default: LibrarySort) = entries.firstOrNull { it.id == id } ?: default
+    }
+}
+
 /** A folder in the Folders tab: sub-folders by name and the tracks directly inside it. */
 data class FolderNode(
     val path: String,
@@ -123,6 +135,72 @@ object LibraryIndex {
         albums.groupBy { it.artist.lowercase() }
             .map { (_, list) -> Artist(list.first().artist, list.sortedWith(compareBy<Album> { it.year }.thenBy(byName) { it.title })) }
             .sortedWith(compareBy(byName) { it.name })
+
+    /** [albums] (in the library's order: by artist) as [sort] has them; [added] = when a song came into the library. */
+    fun sortAlbums(albums: List<Album>, sort: LibrarySort, added: (String) -> Long): List<Album> = when (sort) {
+        LibrarySort.ARTIST -> albums
+        LibrarySort.TITLE -> albums.sortedWith(compareBy(byName) { it.title })
+        LibrarySort.YEAR -> albums.sortedByDescending { it.year }  // (unknown = 0: last)
+        LibrarySort.ADDED -> albums.map { a -> a to a.tracks.maxOf { added(it.uri) } / DAY_MS }.sortedByDescending { it.second }.map { it.first }
+    }
+
+    /** Songs in [sort]'s order; within an artist, year or day in album order. */
+    fun sortTracks(tracks: List<Track>, sort: LibrarySort, added: (String) -> Long): List<Track> {
+        if (sort == LibrarySort.TITLE) return tracksByTitle(tracks)
+        val inAlbums = albums(tracks).flatMap { it.tracks }
+        return when (sort) {
+            LibrarySort.ARTIST -> inAlbums.sortedWith(compareBy(byName) { it.artist.ifBlank { it.albumArtistOrArtist } })
+            LibrarySort.YEAR -> inAlbums.sortedByDescending { it.year }
+            else -> inAlbums.map { it to added(it.uri) / DAY_MS }.sortedByDescending { it.second }.map { it.first }
+        }
+    }
+
+    private const val DAY_MS = 24 * 3_600_000L
+
+    /**
+     * The library by genre or composer ([namesOf] a song): each name with its albums, holding only
+     * the songs that have it. As [Artist]s, so they're shown and played the same way.
+     */
+    fun groups(albums: List<Album>, namesOf: (Track) -> List<String>): List<Artist> {
+        val names = HashMap<String, String>()  // folded -> as first tagged
+        val found = LinkedHashMap<String, LinkedHashMap<Album, MutableList<Track>>>()
+        for (a in albums) for (t in a.tracks) for (n in namesOf(t)) {
+            val key = fold(n)
+            names.putIfAbsent(key, n)
+            found.getOrPut(key) { LinkedHashMap() }.getOrPut(a) { mutableListOf() } += t
+        }
+        return found.map { (key, of) -> Artist(names.getValue(key), of.map { (a, own) -> if (own.size == a.tracks.size) a else a.copy(tracks = own) }) }
+            .sortedWith(compareBy(byName) { it.name })
+    }
+
+    fun genres(albums: List<Album>): List<Artist> = groups(albums) { genres(it.genre) }
+    fun composers(albums: List<Album>): List<Artist> = groups(albums) { composers(it.composer) }
+
+    /**
+     * "Rock; Pop", "Rock, Pop" and "Rock / Pop" are two genres, "Singer/Songwriter" is one. ID3's
+     * numbers ("(17)", "17") are named, "(4)Eurodisco" is Eurodisco.
+     */
+    fun genres(tag: String): List<String> = names(tag, Regex("[;,\u0000]| / ")).map { g ->
+        val m = Regex("^\\((\\d+)\\)(.*)$").find(g)
+        val number = (m?.groupValues?.get(1) ?: g).toIntOrNull()
+        m?.groupValues?.get(2)?.trim()?.ifEmpty { null } ?: number?.let { ID3_GENRES.getOrNull(it) } ?: g
+    }.distinctBy(::fold)
+
+    /** Several composers are split at ";" and " / " (a comma can be "Bach, Johann Sebastian"). */
+    fun composers(tag: String): List<String> = names(tag, Regex("[;\u0000]| / "))
+
+    private fun names(tag: String, split: Regex): List<String> =
+        if (tag.isBlank()) emptyList() else tag.split(split).map { it.trim() }.filter { it.isNotEmpty() }.distinctBy(::fold)
+
+    /** ID3v1's genres, by number. */
+    private val ID3_GENRES = (
+        "Blues|Classic Rock|Country|Dance|Disco|Funk|Grunge|Hip-Hop|Jazz|Metal|New Age|Oldies|Other|Pop|R&B|Rap|Reggae|Rock|Techno|" +
+            "Industrial|Alternative|Ska|Death Metal|Pranks|Soundtrack|Euro-Techno|Ambient|Trip-Hop|Vocal|Jazz+Funk|Fusion|Trance|Classical|" +
+            "Instrumental|Acid|House|Game|Sound Clip|Gospel|Noise|Alternative Rock|Bass|Soul|Punk|Space|Meditative|Instrumental Pop|" +
+            "Instrumental Rock|Ethnic|Gothic|Darkwave|Techno-Industrial|Electronic|Pop-Folk|Eurodance|Dream|Southern Rock|Comedy|Cult|" +
+            "Gangsta|Top 40|Christian Rap|Pop/Funk|Jungle|Native American|Cabaret|New Wave|Psychedelic|Rave|Showtunes|Trailer|Lo-Fi|" +
+            "Tribal|Acid Punk|Acid Jazz|Polka|Retro|Musical|Rock & Roll|Hard Rock"
+        ).split('|')
 
     /**
      * Classical albums: the work [t] starts, if it's the first track of a new one in [album]'s order
@@ -202,7 +280,7 @@ object LibraryIndex {
     class SearchIndex(artists: List<Artist>, albums: List<Album>, tracks: List<Track>) {
         private val artists = artists.map { it to fold(it.name) }
         private val albums = albums.map { it to fold("${it.title} ${it.artist} ${it.year.takeIf { y -> y > 0 } ?: ""}") }
-        private val tracks = tracksByTitle(tracks).map { it to fold("${it.title} ${it.artist} ${it.album} ${it.albumArtist}") }
+        private val tracks = tracksByTitle(tracks).map { it to fold("${it.title} ${it.artist} ${it.album} ${it.albumArtist} ${it.composer}") }
 
         fun find(query: String): SearchResults {
             val words = fold(query).split(Regex("\\s+")).filter { it.isNotEmpty() }

@@ -37,6 +37,8 @@ class MusicLibrary(private val context: Context, /** Each time the songs are kno
         val tracks: List<Track> = emptyList(),
         val albums: List<Album> = emptyList(),
         val artists: List<Artist> = emptyList(),
+        val genres: List<Artist> = emptyList(),
+        val composers: List<Artist> = emptyList(),
         val folderTree: List<FolderNode> = emptyList(),
         val scanning: Boolean = false,
         val progress: String = "",
@@ -220,7 +222,7 @@ class MusicLibrary(private val context: Context, /** Each time the songs are kno
             artist = tags.artist, album = tags.album, albumArtist = tags.albumArtist,
             trackNo = tags.trackNo, discNo = tags.discNo, year = tags.year, durationMs = tags.durationMs,
             format = tags.format.ifBlank { ext.uppercase() }, sampleRate = tags.sampleRate, bits = tags.bits,
-            art = "", modified = f.modified, size = f.size,
+            art = "", modified = f.modified, size = f.size, genre = tags.genre, composer = tags.composer,
         ).let { t ->
             val x = LibraryIndex.extras(tags.extra)
             t.copy(work = x.work, movement = x.movement, movementNo = x.movementNo, preEmphasis = x.preEmphasis)
@@ -258,6 +260,8 @@ class MusicLibrary(private val context: Context, /** Each time the songs are kno
                 tracks = tracks,
                 albums = albums,
                 artists = LibraryIndex.artists(albums),
+                genres = LibraryIndex.genres(albums),
+                composers = LibraryIndex.composers(albums),
                 folderTree = LibraryIndex.folderTree(tracks),
                 loaded = loaded || it.loaded,
             )
@@ -275,9 +279,11 @@ class MusicLibrary(private val context: Context, /** Each time the songs are kno
                     album = o.getString("album"), albumArtist = o.getString("albumArtist"), trackNo = o.getInt("trackNo"),
                     discNo = o.getInt("discNo"), year = o.getInt("year"), durationMs = o.getLong("durationMs"),
                     format = o.getString("format"), sampleRate = o.getInt("sampleRate"), bits = o.getInt("bits"),
-                    art = o.getString("art"), modified = o.getLong("modified"), size = o.getLong("size"),
+                    art = o.getString("art"), modified = o.getLong("modified"),
+                    // (saved before genres and composers were read: no size, so the scan reads the file again)
+                    size = if (o.has("genre")) o.getLong("size") else -1,
                     work = o.optString("work"), movement = o.optString("movement"), movementNo = o.optInt("movementNo"),
-                    preEmphasis = o.optBoolean("preEmphasis"),
+                    preEmphasis = o.optBoolean("preEmphasis"), genre = o.optString("genre"), composer = o.optString("composer"),
                 )
             }
         }
@@ -296,7 +302,8 @@ class MusicLibrary(private val context: Context, /** Each time the songs are kno
                     .put("trackNo", t.trackNo).put("discNo", t.discNo).put("year", t.year).put("durationMs", t.durationMs)
                     .put("format", t.format).put("sampleRate", t.sampleRate).put("bits", t.bits).put("art", t.art)
                     .put("modified", t.modified).put("size", t.size)
-                    .put("work", t.work).put("movement", t.movement).put("movementNo", t.movementNo).put("preEmphasis", t.preEmphasis),
+                    .put("work", t.work).put("movement", t.movement).put("movementNo", t.movementNo).put("preEmphasis", t.preEmphasis)
+                    .put("genre", t.genre).put("composer", t.composer),
             )
         }
         val tmp = File(cacheFile.path + ".tmp")

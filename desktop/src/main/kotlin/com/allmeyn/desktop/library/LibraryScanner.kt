@@ -17,18 +17,20 @@ data class FileTags(
     val format: String, val sampleRate: Int, val bits: Int, val hasCover: Boolean,
     /** Free-form tags by lower-case name (classical, pre-emphasis), as LibraryIndex.extras reads them. */
     val extra: Map<String, String> = emptyMap(),
+    val genre: String = "", val composer: String = "",
 ) {
     companion object {
-        /** The engine's fields (14, or 19 with the classical / pre-emphasis ones); null if the file couldn't be read. */
+        /** The engine's fields (14; 19 with the classical / pre-emphasis ones; 21 with genre and composer); null if the file couldn't be read. */
         fun from(f: Array<String>): FileTags? {
-            if ((f.size != 14 && f.size != 19) || f[0] != "1") return null
+            if ((f.size != 14 && f.size != 19 && f.size != 21) || f[0] != "1") return null
             return FileTags(
                 title = f[1], artist = f[2], album = f[3], albumArtist = f[4],
                 track = f[5].toIntOrNull() ?: 0, disc = f[6].toIntOrNull() ?: 0, year = f[7].toIntOrNull() ?: 0,
                 durationMs = f[8].toLongOrNull() ?: 0, format = f[9], sampleRate = f[10].toIntOrNull() ?: 0,
                 bits = f[11].toIntOrNull() ?: 0, hasCover = f[12] == "1",
-                extra = if (f.size == 19) mapOf("work" to f[14], "movementname" to f[15], "movement" to f[16], "movementnumber" to f[17], "pre_emphasis" to f[18])
+                extra = if (f.size >= 19) mapOf("work" to f[14], "movementname" to f[15], "movement" to f[16], "movementnumber" to f[17], "pre_emphasis" to f[18])
                     .filterValues { it.isNotBlank() } else emptyMap(),
+                genre = f.getOrElse(19) { "" }, composer = f.getOrElse(20) { "" },
             )
         }
     }
@@ -120,6 +122,7 @@ class LibraryScanner(
             format = tags.format.ifBlank { ext.uppercase() }, sampleRate = tags.sampleRate, bits = tags.bits,
             art = "", modified = file.lastModified(), size = file.length(),
             work = x.work, movement = x.movement, movementNo = x.movementNo, preEmphasis = x.preEmphasis,
+            genre = tags.genre, composer = tags.composer,
         )
     }
 

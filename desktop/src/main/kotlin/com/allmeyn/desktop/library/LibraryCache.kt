@@ -10,8 +10,9 @@ import java.io.File
  */
 object LibraryCache {
     const val HEADER = "allmeyn-library\t1"
-    private const val FIELDS = 22
-    private const val OLD_FIELDS = 18
+    private const val FIELDS = 24
+    /** From before genre and composer (22), before the classical fields (18). */
+    private val OLD_FIELDS = setOf(18, 22)
 
     fun write(file: File, tracks: List<Track>) {
         file.parentFile?.mkdirs()
@@ -44,20 +45,22 @@ object LibraryCache {
         t.uri, t.root, t.folder, t.fileName, t.title, t.artist, t.album, t.albumArtist,
         t.trackNo.toString(), t.discNo.toString(), t.year.toString(), t.durationMs.toString(),
         t.format, t.sampleRate.toString(), t.bits.toString(), t.art, t.modified.toString(), t.size.toString(),
-        t.work, t.movement, t.movementNo.toString(), if (t.preEmphasis) "1" else "0",
+        t.work, t.movement, t.movementNo.toString(), if (t.preEmphasis) "1" else "0", t.genre, t.composer,
     ).joinToString("\t") { escape(it) }
 
     fun decode(line: String): Track? {
         val f = line.split('\t').map(::unescape)
-        if (f.size != FIELDS && f.size != OLD_FIELDS) return null  // (18: from before the classical fields)
+        if (f.size != FIELDS && f.size !in OLD_FIELDS) return null
         return try {
             Track(
                 uri = f[0], root = f[1], folder = f[2], fileName = f[3], title = f[4], artist = f[5], album = f[6],
                 albumArtist = f[7], trackNo = f[8].toInt(), discNo = f[9].toInt(), year = f[10].toInt(),
                 durationMs = f[11].toLong(), format = f[12], sampleRate = f[13].toInt(), bits = f[14].toInt(),
-                art = f[15], modified = f[16].toLong(), size = f[17].toLong(),
+                art = f[15], modified = f[16].toLong(),
+                // (an older line: no size, so the scan reads the file's new fields)
+                size = if (f.size == FIELDS) f[17].toLong() else -1,
                 work = f.getOrElse(18) { "" }, movement = f.getOrElse(19) { "" }, movementNo = f.getOrNull(20)?.toIntOrNull() ?: 0,
-                preEmphasis = f.getOrNull(21) == "1",
+                preEmphasis = f.getOrNull(21) == "1", genre = f.getOrElse(22) { "" }, composer = f.getOrElse(23) { "" },
             )
         } catch (e: NumberFormatException) {
             null

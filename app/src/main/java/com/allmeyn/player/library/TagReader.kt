@@ -36,6 +36,8 @@ object TagReader {
         var sampleRate = 0
         var bits = 0
         var cover: ByteArray? = null
+        var genre = ""
+        var composer = ""
         /** Other text tags by lower-case name (ID3 TXXX descriptions, APEv2 keys), e.g. ReplayGain. */
         val extra = HashMap<String, String>()
     }
@@ -76,6 +78,8 @@ object TagReader {
                 "flac" -> {
                     retriever(pfd, t, extension)
                     flacComments(pfd, t)  // (the retriever has no WORK, MOVEMENT, PRE_EMPHASIS)
+                    t.extra["genre"]?.let { t.genre = it }
+                    t.extra["composer"]?.let { t.composer = it }
                 }
                 else -> retriever(pfd, t, extension)
             }
@@ -169,6 +173,8 @@ object TagReader {
                         "TALB", "TAL" -> t.album = v
                         "TPE2", "TP2" -> t.albumArtist = v
                         "TRCK", "TRK" -> t.trackNo = LibraryIndex.parseNumber(v)
+                        "TCON", "TCO" -> t.genre = e.values.joinToString(";") { it.trim() }
+                        "TCOM", "TCM" -> t.composer = e.values.joinToString(";") { it.trim() }
                         "TPOS", "TPA" -> t.discNo = LibraryIndex.parseNumber(v)
                         "TDRC", "TYER", "TYE", "TDRL" -> if (t.year == 0) t.year = LibraryIndex.parseYear(v)
                         "TXXX" -> e.description?.let { d -> t.extra[d.lowercase()] = v }
@@ -207,7 +213,12 @@ object TagReader {
                     val c = String(b, p, n, Charsets.UTF_8)
                     p += n
                     val eq = c.indexOf('=')
-                    if (eq > 0) t.extra.putIfAbsent(c.substring(0, eq).lowercase(), c.substring(eq + 1))
+                    if (eq > 0) {
+                        val key = c.substring(0, eq).lowercase()
+                        // (one comment per genre / composer is usual: all of them)
+                        if (key == "genre" || key == "composer") t.extra.merge(key, c.substring(eq + 1)) { a, b -> "$a;$b" }
+                        else t.extra.putIfAbsent(key, c.substring(eq + 1))
+                    }
                 }
                 return
             }
@@ -233,6 +244,8 @@ object TagReader {
         t.trackNo = LibraryIndex.parseNumber(r.text["track"])
         t.discNo = LibraryIndex.parseNumber(r.text["disc"])
         t.year = LibraryIndex.parseYear(r.text["year"] ?: r.text["date"])
+        t.genre = r.text["genre"].orEmpty()
+        t.composer = r.text["composer"].orEmpty()
         t.cover = r.cover
     }
 
@@ -248,6 +261,8 @@ object TagReader {
             t.trackNo = LibraryIndex.parseNumber(key(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER))
             t.discNo = LibraryIndex.parseNumber(key(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER))
             t.year = LibraryIndex.parseYear(key(MediaMetadataRetriever.METADATA_KEY_YEAR).ifBlank { key(MediaMetadataRetriever.METADATA_KEY_DATE) })
+            t.genre = key(MediaMetadataRetriever.METADATA_KEY_GENRE)
+            t.composer = key(MediaMetadataRetriever.METADATA_KEY_COMPOSER)
             t.durationMs = key(MediaMetadataRetriever.METADATA_KEY_DURATION).toLongOrNull() ?: 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 t.sampleRate = key(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE).toIntOrNull() ?: 0

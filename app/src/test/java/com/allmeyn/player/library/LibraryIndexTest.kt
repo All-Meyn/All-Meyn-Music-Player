@@ -106,4 +106,49 @@ class LibraryIndexTest {
         val a = LibraryIndex.search("BEYONCE", LibraryIndex.artists(albums), albums, tracks)
         assertEquals(listOf("Beyoncé"), a.artists.map { it.name })
     }
+
+    @Test fun splitsGenresAndComposers() {
+        assertEquals(listOf("Rock", "Pop"), LibraryIndex.genres("Rock; Pop;rock"))
+        assertEquals(listOf("Classical", "Baroque"), LibraryIndex.genres("Classical, Baroque"))
+        assertEquals(listOf("Singer/Songwriter"), LibraryIndex.genres("Singer/Songwriter"))
+        assertEquals(listOf("Rock"), LibraryIndex.genres("(17)"))
+        assertEquals(listOf("Hard Rock"), LibraryIndex.genres("79"))
+        assertEquals(listOf("Eurodisco"), LibraryIndex.genres("(4)Eurodisco"))
+        assertEquals(emptyList<String>(), LibraryIndex.genres(" "))
+        assertEquals(listOf("Bach, Johann Sebastian", "Busoni"), LibraryIndex.composers("Bach, Johann Sebastian; Busoni"))
+        assertEquals(listOf("Lennon", "McCartney"), LibraryIndex.composers("Lennon / McCartney"))
+    }
+
+    @Test fun groupsByGenre() {
+        val tracks = listOf(
+            t("a", track = 1).copy(genre = "Rock"), t("b", track = 2).copy(genre = "rock; Pop"),
+            t("c", artist = "Abba", album = "Gold").copy(genre = "Pop"), t("d", album = "90125"),
+        )
+        val g = LibraryIndex.genres(LibraryIndex.albums(tracks))
+        assertEquals(listOf("Pop", "Rock"), g.map { it.name })
+        // Only the songs that have it, under their album's own key.
+        assertEquals(listOf("c", "b"), g[0].albums.flatMap { it.tracks }.map { it.title })
+        assertEquals(LibraryIndex.albumKey(tracks[1]), g[0].albums[1].key)
+        assertEquals(2, g[1].trackCount)
+    }
+
+    @Test fun sorts() {
+        val tracks = listOf(
+            t("Zebra", artist = "Abba", album = "Gold", year = 1992, track = 1), t("Apple", artist = "Abba", album = "Gold", year = 1992, track = 2),
+            t("Mango", artist = "Yes", album = "Close", year = 1972), t("Kiwi", artist = "Cream", album = "Wheels", year = 0),
+        )
+        val day = 24 * 3_600_000L
+        val added = mapOf(tracks[0].uri to day, tracks[1].uri to day + 5, tracks[2].uri to 9 * day, tracks[3].uri to 3 * day)
+        fun songs(s: LibrarySort) = LibraryIndex.sortTracks(tracks, s) { added[it] ?: 0 }.map { it.title }
+        assertEquals(listOf("Apple", "Kiwi", "Mango", "Zebra"), songs(LibrarySort.TITLE))
+        assertEquals(listOf("Zebra", "Apple", "Kiwi", "Mango"), songs(LibrarySort.ARTIST))
+        assertEquals(listOf("Zebra", "Apple", "Mango", "Kiwi"), songs(LibrarySort.YEAR))
+        assertEquals(listOf("Mango", "Kiwi", "Zebra", "Apple"), songs(LibrarySort.ADDED))
+        fun albums(s: LibrarySort) = LibraryIndex.sortAlbums(LibraryIndex.albums(tracks), s) { added[it] ?: 0 }.map { it.title }
+        assertEquals(listOf("Gold", "Wheels", "Close"), albums(LibrarySort.ARTIST))
+        assertEquals(listOf("Close", "Gold", "Wheels"), albums(LibrarySort.TITLE))
+        assertEquals(listOf("Gold", "Close", "Wheels"), albums(LibrarySort.YEAR))
+        assertEquals(listOf("Close", "Wheels", "Gold"), albums(LibrarySort.ADDED))
+        assertEquals(LibrarySort.YEAR, LibrarySort.of("year", LibrarySort.TITLE)); assertEquals(LibrarySort.TITLE, LibrarySort.of("x", LibrarySort.TITLE))
+    }
 }

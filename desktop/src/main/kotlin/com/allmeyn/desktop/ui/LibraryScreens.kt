@@ -23,6 +23,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +49,9 @@ import com.allmeyn.player.library.Album
 import com.allmeyn.player.library.Artist
 import com.allmeyn.player.library.FolderNode
 import com.allmeyn.player.library.LibraryIndex
+import com.allmeyn.player.library.LibrarySort
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import com.allmeyn.player.library.SmartList
 import com.allmeyn.player.ui.LocalSongHistory
 import com.allmeyn.player.library.Track
@@ -56,6 +62,10 @@ sealed interface Route {
     data class AlbumPage(val key: String) : Route
     data object Artists : Route
     data class ArtistPage(val name: String) : Route
+    data object Genres : Route
+    data class GenrePage(val name: String) : Route
+    data object Composers : Route
+    data class ComposerPage(val name: String) : Route
     data object Songs : Route
     data class Folders(val path: String = "") : Route
     data object Queue : Route
@@ -112,7 +122,7 @@ fun EmptyLibrary(library: DesktopLibrary, onChooseFolder: () -> Unit) {
 // ---- albums ------------------------------------------------------------------------------------------------
 
 @Composable
-fun AlbumGrid(albums: List<Album>, title: String, onOpen: (Album) -> Unit, onBack: (() -> Unit)? = null) {
+fun AlbumGrid(albums: List<Album>, title: String, onOpen: (Album) -> Unit, onBack: (() -> Unit)? = null, below: @Composable () -> Unit = {}) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(176.dp),
         contentPadding = CONTENT_PADDING,
@@ -120,7 +130,7 @@ fun AlbumGrid(albums: List<Album>, title: String, onOpen: (Album) -> Unit, onBac
         verticalArrangement = Arrangement.spacedBy(20.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { ScreenTitle(title, onBack) }
+        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Column { ScreenTitle(title, onBack); below() } }
         items(albums, key = { it.key }) { album ->
             Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable { onOpen(album) }.padding(4.dp)) {
                 Cover(album.art, 168.dp)
@@ -173,12 +183,27 @@ fun PlayShuffle(tracks: List<Track>, player: PlayerController) {
     }
 }
 
+/** "Sort: Title", at the top of a list; clicking it offers the other orders. */
+@Composable
+fun SortButton(sort: LibrarySort, onSort: (LibrarySort) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { menu = true }) { Text("Sort: ${sort.label}  ▾") }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            LibrarySort.entries.forEach { s -> DropdownMenuItem(text = { Text(s.label) }, onClick = { menu = false; onSort(s) }) }
+        }
+    }
+}
+
 // ---- artists -----------------------------------------------------------------------------------------------
 
 @Composable
-fun ArtistList(artists: List<Artist>, onOpen: (Artist) -> Unit) {
+fun ArtistList(artists: List<Artist>, onOpen: (Artist) -> Unit, title: String = "Artists", empty: String = "") {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = CONTENT_PADDING) {
-        item { ScreenTitle("Artists") }
+        item {
+            ScreenTitle(title)
+            if (artists.isEmpty()) Text(empty, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         itemsIndexed(artists, key = { _, a -> a.name }) { i, artist ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
@@ -202,11 +227,12 @@ fun ArtistList(artists: List<Artist>, onOpen: (Artist) -> Unit) {
 // ---- songs / folders / queue ------------------------------------------------------------------------------
 
 @Composable
-fun SongList(songs: List<Track>, player: PlayerController) {
+fun SongList(songs: List<Track>, player: PlayerController, sort: LibrarySort, onSort: (LibrarySort) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = CONTENT_PADDING) {
         item {
             ScreenTitle("Songs")
             PlayShuffle(songs, player)
+            SortButton(sort, onSort)
             Spacer(Modifier.height(12.dp))
         }
         trackList(songs, player, showAlbum = true, numbered = false)

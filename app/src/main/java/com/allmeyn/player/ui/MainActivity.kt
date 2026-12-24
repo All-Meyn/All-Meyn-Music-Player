@@ -97,6 +97,8 @@ import androidx.compose.runtime.collectAsState
 import com.allmeyn.player.dsp.SongSettings
 import com.allmeyn.player.library.CueRef
 import com.allmeyn.player.library.SmartList
+import com.allmeyn.player.library.LibrarySort
+import com.allmeyn.player.library.LibraryIndex
 import com.allmeyn.player.playback.SongAnalyses
 import com.allmeyn.player.dsp.resolutionLabel
 
@@ -232,6 +234,15 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
     fun added(name: String, n: Int) = Toast.makeText(context, "Added ${countOf(n, "song")} to $name", Toast.LENGTH_SHORT).show()
 
     var tab by rememberSaveable { mutableStateOf(Tab.Albums) }
+    var people by rememberSaveable { mutableStateOf(PeopleView.ARTISTS) }
+    // The order of the Albums and Songs tabs, remembered.
+    val libraryPrefs = remember { app.getSharedPreferences("library", android.content.Context.MODE_PRIVATE) }
+    var albumSort by remember { mutableStateOf(LibrarySort.of(libraryPrefs.getString("albumSort", null), LibrarySort.ARTIST)) }
+    var songSort by remember { mutableStateOf(LibrarySort.of(libraryPrefs.getString("songSort", null), LibrarySort.TITLE)) }
+    // (when songs were added only matters to that order: plays and favorites don't sort again)
+    val addedFor = history.takeIf { albumSort == LibrarySort.ADDED || songSort == LibrarySort.ADDED }
+    val albums = remember(library.albums, albumSort, addedFor?.size) { LibraryIndex.sortAlbums(library.albums, albumSort) { history[it]?.added ?: 0 } }
+    val songs = remember(library.tracks, songSort, addedFor?.size) { LibraryIndex.sortTracks(library.tracks, songSort) { history[it]?.added ?: 0 } }
     // Saved, so folding, unfolding or rotating keeps the open screen; each screen (and each tab)
     // keeps its own scroll position and dialogs in the state holder while it is on the stack.
     val stack = rememberSaveable(saver = RouteStackSaver) { mutableStateListOf<Route>() }
@@ -406,6 +417,8 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                         when (top) {
                             is Route.AlbumRoute -> library.albums.firstOrNull { it.key == top.key }?.title.orEmpty()
                             is Route.ArtistRoute -> top.name
+                            is Route.GenreRoute -> top.name
+                            is Route.ComposerRoute -> top.name
                             is Route.FolderRoute -> top.path.substringAfterLast('/')
                             is Route.PlaylistRoute -> playlists.firstOrNull { it.id == top.id }?.name.orEmpty()
                             is Route.SmartRoute -> SmartList.entries.firstOrNull { it.id == top.id }?.title.orEmpty()
@@ -520,6 +533,10 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                             ?.let { AlbumDetail(it, playing, player) } ?: missing("album")
                         is Route.ArtistRoute -> library.artists.firstOrNull { it.name == top.name }
                             ?.let { a -> ArtistDetail(a, { stack.add(Route.AlbumRoute(it.key)) }, player) } ?: missing("artist")
+                        is Route.GenreRoute -> library.genres.firstOrNull { it.name == top.name }
+                            ?.let { a -> ArtistDetail(a, { stack.add(Route.AlbumRoute(it.key)) }, player) } ?: missing("genre")
+                        is Route.ComposerRoute -> library.composers.firstOrNull { it.name == top.name }
+                            ?.let { a -> ArtistDetail(a, { stack.add(Route.AlbumRoute(it.key)) }, player) } ?: missing("composer")
                         is Route.FolderRoute -> FolderBrowser(library.folderTree, top.path, { stack.add(Route.FolderRoute(it)) }, playing, player)
                         Route.QueueRoute -> QueueScreen(player) { name, uris ->
                             app.playlists.create(name, uris)
@@ -614,9 +631,27 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                                     LinearProgressIndicator(Modifier.fillMaxWidth())
                                 }
                                 when (tab) {
-                                    Tab.Albums -> AlbumsGrid(library.albums) { stack.add(Route.AlbumRoute(it.key)) }
-                                    Tab.Artists -> ArtistsList(library.artists) { stack.add(Route.ArtistRoute(it.name)) }
-                                    Tab.Songs -> TracksList(library.tracks, playing, player)
+                                    Tab.Albums -> AlbumsGrid(
+                                        albums,
+                                        header = { SortButton(albumSort, { albumSort = it; libraryPrefs.edit().putString("albumSort", it.id).apply() }) },
+                                    ) { stack.add(Route.AlbumRoute(it.key)) }
+                                    Tab.Artists -> PeopleList(
+                                        people, { people = it },
+                                        when (people) {
+                                            PeopleView.ARTISTS -> library.artists
+                                            PeopleView.COMPOSERS -> library.composers
+                                            PeopleView.GENRES -> library.genres
+                                        },
+                                    ) {
+                                        stack.add(
+                                            when (people) {
+                                                PeopleView.ARTISTS -> Route.ArtistRoute(it.name)
+                                                PeopleView.COMPOSERS -> Route.ComposerRoute(it.name)
+                                                PeopleView.GENRES -> Route.GenreRoute(it.name)
+                                            },
+                                        )
+                                    }
+                                    Tab.Songs -> TracksList(songs, playing, player, songSort) { songSort = it; libraryPrefs.edit().putString("songSort", it.id).apply() }
                                     Tab.Playlists -> PlaylistsList(playlists, byUri, history, { stack.add(Route.SmartRoute(it.id)) }, { stack.add(Route.PlaylistRoute(it.id)) }) { name ->
                                         stack.add(Route.PlaylistRoute(app.playlists.create(name)))
                                     }
