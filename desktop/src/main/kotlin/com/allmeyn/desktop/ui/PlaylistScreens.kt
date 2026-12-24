@@ -1,5 +1,14 @@
 package com.allmeyn.desktop.ui
 
+import java.io.File
+import java.awt.Frame
+import java.awt.FileDialog
+import com.allmeyn.player.library.M3u
+import com.allmeyn.player.library.CueSheet
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import com.allmeyn.player.ui.AppGlass
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.clickable
@@ -53,12 +62,29 @@ val LocalAddToPlaylist = staticCompositionLocalOf<(List<Track>) -> Unit> { {} }
 @Composable
 fun PlaylistsScreen(playlists: DesktopPlaylists, view: LibraryView, history: Map<String, SongRecord>, onOpenSmart: (SmartList) -> Unit, onOpen: (Playlist) -> Unit) {
     var naming by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun importM3u() {
+        val d = FileDialog(null as Frame?, "Import a playlist (M3U)", FileDialog.LOAD).apply { file = "*.m3u;*.m3u8"; isVisible = true }
+        val f = d.file?.let { File(d.directory, it) } ?: return
+        scope.launch {
+            note = withContext(Dispatchers.IO) { runCatching { f.takeIf { it.length() <= 8_000_000 }?.readBytes() }.getOrNull() }?.let { bytes ->
+                val c = M3u.parse(CueSheet.decode(bytes))
+                val songs = withContext(Dispatchers.Default) { M3u.match(c.entries, view.tracks) }.filterNotNull()
+                val name = c.name.ifEmpty { f.nameWithoutExtension }
+                if (songs.isNotEmpty()) playlists.create(name, songs.map { it.uri })
+                M3u.report(name, songs.size, c.entries.size)
+            } ?: "Couldn't read that file."
+        }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = CONTENT_PADDING) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { ScreenTitle("Playlists") }
+                TextButton(onClick = ::importM3u) { Text("Import M3U…") }
                 Button(onClick = { naming = true }, glass = AppGlass.prominent()) { Text("New playlist") }
             }
+            note?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         }
         // The lists that fill themselves.
         items(SmartList.entries, key = { "smart:" + it.id }) { list ->
@@ -127,6 +153,8 @@ fun SmartListPage(list: SmartList, history: Map<String, SongRecord>, view: Libra
 fun PlaylistPage(playlist: Playlist, playlists: DesktopPlaylists, view: LibraryView, player: PlayerController, onBack: () -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     val addTo = LocalAddToPlaylist.current
     // Rows by position in the playlist (songs missing from the library are skipped, not removed).
     val rows = playlist.uris.mapIndexedNotNull { i, uri -> view.byUri[uri]?.let { i to it } }
@@ -145,8 +173,18 @@ fun PlaylistPage(playlist: Playlist, playlists: DesktopPlaylists, view: LibraryV
                 Button(onClick = { player.play(songs) }, enabled = songs.isNotEmpty(), glass = AppGlass.prominent()) { Text("Play") }
                 OutlinedButton(onClick = { player.play(songs, shuffle = true) }, enabled = songs.isNotEmpty(), glass = AppGlass.regular) { Text("Shuffle") }
                 TextButton(onClick = { renaming = true }) { Text("Rename") }
+                TextButton(onClick = {
+                    val d = FileDialog(null as Frame?, "Export as M3U", FileDialog.SAVE).apply { file = M3u.fileName(playlist.name); isVisible = true }
+                    val f = d.file?.let { File(d.directory, it) } ?: return@TextButton
+                    scope.launch {
+                        note = withContext(Dispatchers.IO) {
+                            runCatching { f.writeText(M3u.write(playlist.name, songs) { it.fileUri }); "Saved ${f.name}." }.getOrElse { "Couldn't save: ${it.message}" }
+                        }
+                    }
+                }) { Text("Export as M3U…") }
                 TextButton(onClick = { deleting = true }) { Text("Delete") }
             }
+            note?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             if (playlist.uris.isEmpty()) Text("Empty. Right-click any song → Add to playlist.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         items(reorder.rows, key = { (at, t) -> "p$at:${t.uri}" }) { row ->

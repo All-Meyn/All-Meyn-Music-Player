@@ -1,5 +1,11 @@
 package com.allmeyn.player.ui
 
+import com.allmeyn.player.library.M3u
+import com.allmeyn.player.library.PlaylistTransfer
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import android.Manifest
@@ -296,6 +302,19 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) app.library.addFolder(uri)
     }
+    // Playlists from and to .m3u files. (Their types vary by device: any file can be picked.)
+    val transfers = rememberCoroutineScope()
+    fun transfer(work: () -> String) {
+        transfers.launch { Toast.makeText(context, withContext(Dispatchers.IO) { work() }, Toast.LENGTH_LONG).show() }
+    }
+    val importM3u = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) transfer { PlaylistTransfer.import(app, uri) }
+    }
+    var exporting by rememberSaveable { mutableStateOf("") }  // the playlist's id, while its file is picked
+    val exportM3u = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val list = app.playlists.state.value.firstOrNull { it.id == exporting }
+        if (uri != null && list != null) transfer { PlaylistTransfer.export(app, list, uri) }
+    }
     // "Add folder" first explains, in our style, the system picker that comes next.
     var choosingFolder by rememberSaveable { mutableStateOf(false) }
     val addFolder = { choosingFolder = true }
@@ -548,6 +567,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                                 onRemove = { app.playlists.removeAt(p.id, it) },
                                 onMove = { from, to -> app.playlists.move(p.id, from, to) },
                                 onRename = { app.playlists.rename(p.id, it) },
+                                onExport = { exporting = p.id; exportM3u.launch(M3u.fileName(p.name)) },
                                 onDelete = { app.playlists.delete(p.id); pop() },
                             )
                         } ?: missing("playlist")
@@ -652,7 +672,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                                         )
                                     }
                                     Tab.Songs -> TracksList(songs, playing, player, songSort) { songSort = it; libraryPrefs.edit().putString("songSort", it.id).apply() }
-                                    Tab.Playlists -> PlaylistsList(playlists, byUri, history, { stack.add(Route.SmartRoute(it.id)) }, { stack.add(Route.PlaylistRoute(it.id)) }) { name ->
+                                    Tab.Playlists -> PlaylistsList(playlists, byUri, history, { stack.add(Route.SmartRoute(it.id)) }, { stack.add(Route.PlaylistRoute(it.id)) }, onImport = { importM3u.launch(arrayOf("*/*")) }) { name ->
                                         stack.add(Route.PlaylistRoute(app.playlists.create(name)))
                                     }
                                     Tab.Folders -> FolderBrowser(library.folderTree, null, { stack.add(Route.FolderRoute(it)) }, playing, player)

@@ -20,7 +20,7 @@ dependencies {
 // The library model (Track, Album, Artist, folders, sorting, search) is the Android app's own pure
 // Kotlin file, compiled here as well: both apps group, sort and search the library the same way.
 val sharedSources = tasks.register<Sync>("sharedSources") {
-    from("../app/src/main/java") { include("com/allmeyn/player/library/Models.kt", "com/allmeyn/player/library/Lyrics.kt", "com/allmeyn/player/library/ApeTag.kt", "com/allmeyn/player/ui/LyricsView.kt", "com/allmeyn/player/dsp/DspParams.kt", "com/allmeyn/player/library/PlaylistOps.kt",
+    from("../app/src/main/java") { include("com/allmeyn/player/library/Models.kt", "com/allmeyn/player/library/M3u.kt", "com/allmeyn/player/library/Lyrics.kt", "com/allmeyn/player/library/ApeTag.kt", "com/allmeyn/player/ui/LyricsView.kt", "com/allmeyn/player/dsp/DspParams.kt", "com/allmeyn/player/library/PlaylistOps.kt",
         "com/allmeyn/player/dsp/EqProfile.kt", "com/allmeyn/player/ui/HeadphoneEqEditor.kt",
         "com/allmeyn/player/dsp/ConvolutionEq.kt", "com/allmeyn/player/dsp/ConvolutionFiles.kt",
         "com/allmeyn/player/dsp/OpraPresets.kt", "com/allmeyn/player/ui/OpraPresetPicker.kt",
