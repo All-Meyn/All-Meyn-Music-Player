@@ -10,4 +10,9 @@
     <string name="widget_pause">Pause</string>
     <string name="widget_previous">Previous</string>
     <string name="widget_next">Next</string>
+    <!-- Library analysis (auto settings per song) while plugged in -->
+    <string name="analysis_channel">Library analysis</string>
+    <string name="analysis_title">Analysing your library</string>
+    <string name="analysis_progress">%1$d of %2$d songs</string>
+    <string name="analysis_until">Until it\'s done or unplugged</string>
 </resources>

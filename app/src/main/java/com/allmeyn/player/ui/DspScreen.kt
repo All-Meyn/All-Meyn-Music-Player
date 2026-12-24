@@ -1,6 +1,14 @@
 package com.allmeyn.player.ui
 
 import android.content.Context
+import com.allmeyn.player.AllMeynApp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.core.net.toUri
+import android.provider.Settings
+import android.os.PowerManager
+import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.annotation.SuppressLint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -179,12 +187,13 @@ fun DspScreen(
                         if (p.autoPerSong) {
                             LibraryAnalysis.progress?.let { (done, total) ->
                                 Text(
-                                    if (done >= total) "Library: all $total songs analysed" else "Library: $done of $total songs analysed (continues while charging)",
+                                    if (done >= total) "Library: all $total songs analysed" else "Library: $done of $total songs analysed (continues while plugged in)",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
+                            AnalysisStaysOn()
                             Text(
-                                "Songs are analysed ahead of playback (and the whole library while charging). Each one starts " +
+                                "Songs are analysed ahead of playback (and the whole library while plugged in). Each one starts " +
                                     "from your settings, and its Dynamics, Impact, Bass, Presence and Air are corrected for what " +
                                     "the engine measurably does to it: sharper cymbals, tone change, thinner bass, loudness range. Release follows its beat, and the Transitions keep its loudness and bass level. Gentle rates every " +
                                     "song as less squashed, so it's restored less. Those sliders sit at this song's own values; " +
@@ -572,6 +581,37 @@ private fun setOn(p: DspParams, proc: DspProcessor, on: Boolean) = when (proc) {
 }
 
 private fun signed(v: Float) = if (v > 0f) "+%.1f".format(v).removeSuffix(".0") else "%.1f".format(v).removeSuffix(".0")
+
+/**
+ * While songs are left to analyse: lets it go on with the app closed and the battery full or at its
+ * limit. Android only allows that to apps that may use the battery freely, which it asks the user.
+ */
+@SuppressLint("BatteryLife")
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)  // (AllMeynApp)
+@Composable
+private fun AnalysisStaysOn() {
+    val context = LocalContext.current
+    var ask by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        val power = context.getSystemService(PowerManager::class.java)
+        ask = !power.isIgnoringBatteryOptimizations(context.packageName) && LibraryAnalysis.left(context.applicationContext as AllMeynApp) > 0
+        onPauseOrDispose { }
+    }
+    if (!ask) return
+    Text(
+        "With the app closed, Android stops this when the battery is full or at its limit. Allow it to run in the " +
+            "background and it goes on for as long as the phone is plugged in.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    OutlinedButton(onClick = {
+        val asks = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())
+        try {
+            context.startActivity(asks)
+        } catch (e: ActivityNotFoundException) {
+            context.startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
+    }) { Text("Keep going when the battery is full") }
+}
 
 @Composable
 private fun Section(title: String, on: Boolean, content: @Composable () -> Unit) {

@@ -2,6 +2,7 @@ package com.allmeyn.player.library
 
 import com.allmeyn.player.dsp.MeasuredGain
 import com.allmeyn.player.dsp.SongSettings
+import com.allmeyn.player.AllMeynApp
 import com.allmeyn.player.playback.LibraryAnalysis
 import android.content.Context
 import android.content.Intent
@@ -127,7 +128,8 @@ class MusicLibrary(private val context: Context, /** Each time the songs are kno
                 if (isActive) {
                     publish(found)
                     saveCache(found)
-                    LibraryAnalysis.schedule(context)  // new songs: analysed the next time the phone charges
+                    LibraryAnalysis.schedule(context)  // new songs: analysed while the phone is plugged in
+                    LibraryAnalysis.check(context.applicationContext as AllMeynApp)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "scan failed", e)
