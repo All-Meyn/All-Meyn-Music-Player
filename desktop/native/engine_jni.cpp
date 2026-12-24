@@ -433,9 +433,9 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analy
     const auto& i = a->source->info();
     const auto e = allmeyn::dsp::playThrough(*a, i.sampleRate, i.channels, p, inputGain, known ? &s : nullptr, &a->stop, fromSeconds, seconds, effects == JNI_TRUE);
     if (!e.ok) return nullptr;
-    const jfloat v[8] = {e.holdDb, e.hiDb, e.subDb, e.presenceDb, e.topDb, e.lraDb, e.restore, e.bassBodyDb};
-    jfloatArray out = env->NewFloatArray(8);
-    if (out) env->SetFloatArrayRegion(out, 0, 8, v);
+    const jfloat v[10] = {e.holdDb, e.hiDb, e.subDb, e.presenceDb, e.topDb, e.lraDb, e.restore, e.bassBodyDb, e.levelDb, e.hitGapMs};
+    jfloatArray out = env->NewFloatArray(10);
+    if (out) env->SetFloatArrayRegion(out, 0, 10, v);
     return out;
 }
 
@@ -445,7 +445,7 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_analysisClos
 
 /**
  * [path]'s analysis for the player (see Player::setSongSeed); [holdDb] > 0 = none for these settings;
- * [profile]: [expansion%, impact%, presence%, air%, Bass Restoration on (0 / 1), bass%] for auto settings per song, or null;
+ * [profile]: [expansion%, impact%, presence%, air%, Bass Restoration on (0 / 1), bass%, transition dB, bass transition dB, Impact release ms] for auto settings per song, or null;
  * [ownValues] / [ownOrder] (as playerSetDsp's): settings saved for this song or its album, or null.
  */
 JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetSongSeed(JNIEnv* env, jclass, jstring path, jfloatArray opening,
@@ -454,9 +454,9 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetSon
     allmeyn::SongSeed seed;
     seed.hasOwn = ownValues && paramsFrom(env, ownValues, ownOrder, seed.own);
     seed.hasOpening = openingFrom(env, opening, seed.opening);
-    if (profile && env->GetArrayLength(profile) >= 6) {
-        jfloat v[6];
-        env->GetFloatArrayRegion(profile, 0, 6, v);
+    if (profile && env->GetArrayLength(profile) >= 9) {
+        jfloat v[9];
+        env->GetFloatArrayRegion(profile, 0, 9, v);
         seed.hasProfile = true;
         seed.expansionPercent = v[0];
         seed.impactPercent = v[1];
@@ -464,6 +464,9 @@ JNIEXPORT void JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_playerSetSon
         seed.airPercent = v[3];
         seed.bassOn = v[4] != 0;
         seed.bassPercent = v[5];
+        seed.transitionDb = v[6];
+        seed.bassTransitionDb = v[7];
+        seed.impactReleaseMs = v[8];
     }
     seed.holdDb = holdDb;
     seed.clipped = clipped == JNI_TRUE;

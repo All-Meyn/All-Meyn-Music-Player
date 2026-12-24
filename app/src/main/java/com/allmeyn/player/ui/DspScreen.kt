@@ -186,7 +186,7 @@ fun DspScreen(
                             Text(
                                 "Songs are analysed ahead of playback (and the whole library while charging). Each one starts " +
                                     "from your settings, and its Dynamics, Impact, Bass, Presence and Air are corrected for what " +
-                                    "the engine measurably does to it: sharper cymbals, tone change, thinner bass, loudness range. Gentle rates every " +
+                                    "the engine measurably does to it: sharper cymbals, tone change, thinner bass, loudness range. Release follows its beat, and the Transitions keep its loudness and bass level. Gentle rates every " +
                                     "song as less squashed, so it's restored less. Those sliders sit at this song's own values; " +
                                     "drag one and other songs move to match.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -313,14 +313,14 @@ fun DspScreen(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                LabeledSlider("Bass Transition", "${signed(p.bassTransitionDb)} dB from the song", p.bassTransitionDb, -12f..12f, 0.5f) { v -> onChange { it.copy(bassTransitionDb = v) } }
+                LabeledSlider("Bass Transition", "${signed(song.bassTransitionDb)} dB from the song", song.bassTransitionDb, -12f..12f, 0.5f) { v -> onChange { AutoProfile.setBassTransition(it, v, effects) } }
                 GainMeter("Bass", meters?.bassDb ?: 0f, -20f, 12f)
             }
         }
         item(key = "impact") {
             Section(DspProcessor.IMPACT.label, on = p.enabled && p.impactOn) {
                 LabeledSlider("Impact", song.impactLabel, song.impactPercent, 0f..100f, 1f) { v -> onChange { AutoProfile.setImpact(it, v, effects) } }
-                LabeledSlider("Release", "${p.impactReleaseMs.roundToInt()} ms", p.impactReleaseMs, 25f..1500f, 5f) { v -> onChange { it.copy(impactReleaseMs = v) } }
+                LabeledSlider("Release", "${song.impactReleaseMs.roundToInt()} ms", song.impactReleaseMs, 25f..1500f, 5f) { v -> onChange { AutoProfile.setRelease(it, v, effects) } }
                 BandMeters(meters?.impactDb, 0f, 12f)
             }
         }
@@ -331,7 +331,7 @@ fun DspScreen(
                         if (song.expansionPercent < 0) " (compress)" else if (song.expansionPercent > 0) " (expand)" else "",
                     song.expansionPercent, -50f..50f, 1f,
                 ) { v -> onChange { AutoProfile.setDynamics(it, v, effects) } }
-                LabeledSlider("Transition", "${signed(p.transitionDb)} dB from the song", p.transitionDb, -12f..12f, 0.5f) { v -> onChange { it.copy(transitionDb = v) } }
+                LabeledSlider("Transition", "${signed(song.transitionDb)} dB from the song", song.transitionDb, -12f..12f, 0.5f) { v -> onChange { AutoProfile.setTransition(it, v, effects) } }
                 LabeledSlider("HF Trim", "${signed(p.hfTransitionDb)} dB", p.hfTransitionDb, -10f..10f, 0.5f) { v -> onChange { it.copy(hfTransitionDb = v) } }
                 BandMeters(meters?.companderDb, -20f, 12f)
             }

@@ -50,6 +50,27 @@ constexpr double kSkipSeconds = 3.0;  // the start, left out (the tuning measure
 constexpr float kHistLowDb = -80.0f, kHistStepDb = 0.1f;
 constexpr int kHistBins = 900;  // -80 .. +10 dB
 
+/**
+ * The median time between a song's hits, from its 10 ms levels: a jump of 4 dB over the 50 ms before,
+ * within 25 dB of the loudest, 100 ms apart at least. 0 with fewer than 8 (nothing to go by).
+ */
+float hitGap(const std::vector<float>& level) {
+    if (level.empty()) return 0;
+    const float top = *std::max_element(level.begin(), level.end());
+    std::vector<int> gaps;
+    int last = -1;
+    for (int i = 5; i < (int) level.size(); i++) {
+        float before = 0;
+        for (int k = 1; k <= 5; k++) before += level[(size_t) (i - k)] / 5.0f;
+        if (level[(size_t) i] <= before + 4.0f || level[(size_t) i] <= top - 25.0f || (last >= 0 && i - last < 10)) continue;
+        if (last >= 0) gaps.push_back(i - last);
+        last = i;
+    }
+    if (gaps.size() < 7) return 0;
+    std::nth_element(gaps.begin(), gaps.begin() + (long) (gaps.size() / 2), gaps.end());
+    return 10.0f * (float) gaps[gaps.size() / 2];
+}
+
 float histPercentile(const std::vector<long>& h, double q) {
     long total = 0;
     for (long c : h) total += c;
@@ -74,7 +95,8 @@ struct Side {
     Band sub, body, presence, top, hi;
     double total = 0;
     std::vector<long> hiHist = std::vector<long>(kHistBins, 0);  // 10 ms levels above 2 kHz
-    double hiPower = 0;
+    double hiPower = 0, power = 0;
+    std::vector<float> levels;  // 10 ms levels, dB
     long hiCount = 0, hiFrames = 1;
     std::vector<double> loud;  // 400 ms levels every 100 ms
     std::vector<double> ring;  // 100 ms powers (4 = 400 ms)
@@ -98,10 +120,13 @@ struct Side {
         top.power += t * t;
         total += x * x;
         hiPower += h * h;
+        power += x * x;
         if (++hiCount == hiFrames) {
             const double db = 10.0 * std::log10(hiPower / (double) hiFrames + 1e-20);
             if (db > kHistLowDb) hiHist[(size_t) std::min(kHistBins - 1, (int) ((db - kHistLowDb) / kHistStepDb))]++;
+            levels.push_back((float) (10.0 * std::log10(power / (double) hiFrames + 1e-20)));
             hiPower = 0;
+            power = 0;
             hiCount = 0;
         }
         hopPower += x * x;
@@ -385,6 +410,8 @@ SongEffects playThrough(SongReader& reader, double sampleRate, int channels, con
         auto change = [&](const Band& a, const Band& b) {
             return (float) (10.0 * std::log10((b.power + 1e-30) / (a.power + 1e-30)) - level);
         };
+        e.levelDb = (float) level - p.preGainDb;
+        e.hitGapMs = hitGap(in.levels);
         e.subDb = change(in.sub, out.sub);
         e.presenceDb = change(in.presence, out.presence);
         e.topDb = change(in.top, out.top);

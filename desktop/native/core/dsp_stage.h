@@ -57,13 +57,14 @@ struct SongSeed {
     dsp::DynamicsMeter::Start opening {};
     float holdDb = 1;      // > 0 = not measured for these settings / this ReplayGain
     bool clipped = false;
-    // Auto settings per song: the song's own Dynamics, Impact, Bass, Presence and Air (used while the
+    // Auto settings per song: the song's own Dynamics, Impact, Bass, Presence, Air, Transitions and Release (used while the
     // settings' autoProfile is on).
     size_t songKey = 0;    // which song (Player::songKey), so a changed profile finds it while it plays
     bool hasProfile = false;
     float expansionPercent = 0, impactPercent = 0, presencePercent = 0, airPercent = 0;
     bool bassOn = false;   // (off with the Restoration Engine off)
     float bassPercent = 0;
+    float transitionDb = 0, bassTransitionDb = 0, impactReleaseMs = 200;
     // Settings saved for this song or its album: the engine's stages from here, whatever autoProfile says.
     bool hasOwn = false;
     dsp::Params own;

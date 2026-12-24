@@ -297,9 +297,9 @@ JNIEXPORT jfloatArray JNICALL Java_com_allmeyn_player_dsp_NativeDsp_analysisPlay
     }
     const auto e = allmeyn::dsp::playThrough(*a, a->d->info.sample_rate, a->d->info.channels, p, inputGain, known ? &s : nullptr, &a->stop, fromSeconds, seconds, effects == JNI_TRUE);
     if (!e.ok) return nullptr;
-    const jfloat v[8] = {e.holdDb, e.hiDb, e.subDb, e.presenceDb, e.topDb, e.lraDb, e.restore, e.bassBodyDb};
-    jfloatArray out = env->NewFloatArray(8);
-    if (out) env->SetFloatArrayRegion(out, 0, 8, v);
+    const jfloat v[10] = {e.holdDb, e.hiDb, e.subDb, e.presenceDb, e.topDb, e.lraDb, e.restore, e.bassBodyDb, e.levelDb, e.hitGapMs};
+    jfloatArray out = env->NewFloatArray(10);
+    if (out) env->SetFloatArrayRegion(out, 0, 10, v);
     return out;
 }
 

@@ -101,7 +101,7 @@ object NativeEngine {
      * [path]'s analysis (SongAnalysis), used when that song opens or joins gaplessly: the meter's
      * [opening] (null = unknown), the limiter level for the current settings ([holdDb] > 0 = none),
      * De-clipper Auto ([clipped]), the ReplayGain it was measured with ([inputGain], linear), and its
-     * auto settings ([profile]: Dynamics, Impact, Presence, Air %; null = none yet).
+     * auto settings ([profile]: Dynamics, Impact, Presence, Air %, Bass on, Bass %, Transition, Bass Transition dB, Release ms; null = none yet).
      */
     @JvmStatic external fun playerSetSongSeed(
         path: String, opening: FloatArray?, holdDb: Float, clipped: Boolean, inputGain: Float, profile: FloatArray?, dsdGainDb: Float,

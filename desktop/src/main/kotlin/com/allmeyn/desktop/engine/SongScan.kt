@@ -96,7 +96,7 @@ object SongScan {
         val played = if (base.autoPerSong) AutoProfile.apply(base, a) else base  // as the song will play
         val hold = a.holdFor(played.toNativeValues(a.clipped), played.toNativeOrder(), a.inputGain)
         val auto = AutoProfile.apply(base, a).takeIf { a.currentEffects != null && !base.ownSettings }
-            ?.let { floatArrayOf(it.expansionPercent, it.impactPercent, it.presencePercent, it.airPercent, if (it.enabled && it.bassOn) 1f else 0f, it.bassPercent) }
+            ?.let { floatArrayOf(it.expansionPercent, it.impactPercent, it.presencePercent, it.airPercent, if (it.enabled && it.bassOn) 1f else 0f, it.bassPercent, it.transitionDb, it.bassTransitionDb, it.impactReleaseMs) }
         // A file without ReplayGain tags: the gain from its measured loudness (NaN = none).
         val measuredDb = if (replayGainMode == ReplayGainMode.OFF) Float.NaN
         else MeasuredGain.db(path, a, replayGainMode == ReplayGainMode.ALBUM, ::analysis) ?: Float.NaN

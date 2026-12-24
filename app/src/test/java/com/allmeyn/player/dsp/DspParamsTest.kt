@@ -336,6 +336,44 @@ class DspParamsTest {
         assertEquals(0f, AutoProfile.setBass(base, 0f, e(-0.36f)).bassPercent, 0f)
     }
 
+    // Transition keeps the song's level, Bass Transition its bass body, Release follows its hits.
+    @Test fun autoTransitionAndRelease() {
+        val base = DspParams(enabled = true)
+        // Dynamics 40 % (hi 0.8) at restore 0.5: Transition works at 0.2 dB per dB.
+        fun e(level: Float, gap: Float, body: Float = -0.1f, restore: Float = 0.5f) = floatArrayOf(0.8f, 0f, 0f, -0.2f, 1f, restore, body, level, gap)
+        assertEquals(1f, AutoProfile.apply(base, e(0.2f, 0f)).transitionDb, 0.01f)
+        assertEquals(1.5f, AutoProfile.apply(base, e(2f, 0f)).transitionDb, 0.01f)   // 1.5 dB at most
+        assertEquals(-1f, AutoProfile.apply(base, e(-2f, 0f)).transitionDb, 0.01f)   // louder: 1 dB at most
+        assertEquals(0f, AutoProfile.apply(base, e(0.4f, 0f, restore = 0f)).transitionDb, 0f)
+        assertEquals(0f, AutoProfile.apply(base.copy(expansionPercent = -20f), e(0.4f, 0f)).transitionDb, 0f)
+        assertEquals(-0.8f, AutoProfile.apply(base, e(0f, 0f)).bassTransitionDb, 0.01f)
+        assertEquals(0f, AutoProfile.apply(base, e(0f, 0f, body = 0.1f)).bassTransitionDb, 0f)
+        assertEquals(0f, AutoProfile.apply(base, e(0f, 0f, restore = 0.1f)).bassTransitionDb, 0f)  // no Bass Restoration
+        assertEquals(80f, AutoProfile.apply(base, e(0f, 400f)).impactReleaseMs, 0.01f)
+        assertEquals(40f, AutoProfile.apply(base, e(0f, 110f)).impactReleaseMs, 0.01f)
+        assertEquals(200f, AutoProfile.apply(base, e(0f, 5000f)).impactReleaseMs, 0.01f)
+        assertEquals(200f, AutoProfile.apply(base, e(0f, 0f)).impactReleaseMs, 0f)   // hardly any hits: as set
+        // The user's own settings shift every song.
+        val mine = AutoProfile.apply(base.copy(transitionDb = -3f, bassTransitionDb = 2f, impactReleaseMs = 400f), e(0.2f, 400f))
+        assertEquals(-2f, mine.transitionDb, 0.01f); assertEquals(1.2f, mine.bassTransitionDb, 0.01f); assertEquals(160f, mine.impactReleaseMs, 0.01f)
+        // Measured before the level and the hits: as set.
+        val old = AutoProfile.apply(base, e(2f, 400f).copyOf(7))
+        assertEquals(0f, old.transitionDb, 0f); assertEquals(0f, old.bassTransitionDb, 0f); assertEquals(200f, old.impactReleaseMs, 0f)
+        // Dragging: the song gets what was dragged to, within the settings' range.
+        val x = e(0.2f, 400f)
+        for (v in listOf(-6f, 0f, 5f)) {
+            assertEquals(v, AutoProfile.apply(AutoProfile.setTransition(base, v, x), x).transitionDb, 0.01f)
+            assertEquals(v, AutoProfile.apply(AutoProfile.setBassTransition(base, v, x), x).bassTransitionDb, 0.01f)
+        }
+        for (v in listOf(25f, 100f, 500f)) assertEquals(v, AutoProfile.apply(AutoProfile.setRelease(base, v, x), x).impactReleaseMs, 0.01f)
+        for (v in listOf(-12f, 12f)) {
+            val p = AutoProfile.setBassTransition(AutoProfile.setTransition(base, v, x), v, x)
+            assertEquals(p, p.sanitized()); assertEquals(AutoProfile.apply(p, x), AutoProfile.apply(p, x).sanitized())
+        }
+        assertEquals(7f, AutoProfile.setTransition(base, 7f, null).transitionDb, 0f)
+        assertEquals(300f, AutoProfile.setRelease(base, 300f, null).impactReleaseMs, 0f)
+    }
+
     // Dragging a slider that shows the song's own value: the song gets what was dragged to.
     @Test fun autoProfileDrag() {
         val base = DspParams(enabled = true)
@@ -372,13 +410,18 @@ class DspParamsTest {
         val measure = { _: Float -> calls += "measure"; floatArrayOf(200f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f, -1f, -12f) }
         val play = { v: FloatArray, _: IntArray, _: Float, _: FloatArray?, from: Float, seconds: Float, effects: Boolean ->
             calls += "play ${v[1].toInt()} from ${from.toInt()} for ${seconds.toInt()}" + if (effects) " +effects" else ""
-            floatArrayOf(-0.3f * (v[1] / 50f), 1.6f, 0f, 0f, -0.2f, 1f, 1f, -0.36f)  // limiter level; cymbals +1.6
+            // limiter level; cymbals +1.6; the level at the song's own Dynamics (25 %) is what counts
+            floatArrayOf(-0.3f * (v[1] / 50f), 1.6f, 0f, 0f, -0.2f, 1f, 1f, -0.36f, if (v[1] == 25f) 0.5f else 9f, 400f)
         }
         // The library: no limiter level.
         val lib = analyseSong(null, 10, 20, 1f, base, false, measure, play)!!
-        assertEquals(listOf("measure", "play 50 from 50 for 40 +effects"), calls)
+        assertEquals(listOf("measure", "play 50 from 50 for 40 +effects", "play 25 from 50 for 40"), calls)
+        assertEquals(0.5f, lib.effects!![SongAnalysis.E_LEVEL], 0f); assertEquals(400f, lib.effects!![SongAnalysis.E_HIT_GAP], 0f)
         assertEquals(SongAnalysis.EFFECTS_VERSION, lib.effectsKey)
         assertFalse(lib.hasHold)
+        // Held down by the limiter: it isn't turned up for that; only by itself is.
+        fun levelWith(hold: Float) = analyseSong(null, 10, 20, 1f, base, false, measure, { _, _, _, _, _, _, _ -> floatArrayOf(hold, 0.8f, 0f, 0f, 0f, 1f, 1f, 0f, -0.4f, 0f) })!!.effects!![SongAnalysis.E_LEVEL]
+        assertEquals(0f, levelWith(-2f), 0f); assertEquals(-0.4f, levelWith(0f), 0f)
         // Changed sliders / EQ / Volume don't make it out of date.
         calls.clear()
         assertEquals(null, analyseSong(lib, 10, 20, 1f, base.copy(impactPercent = 45f, eqOn = true, volumeDb = -6f), false, measure, play))
@@ -394,7 +437,7 @@ class DspParamsTest {
         // A short song: the whole of it. Auto off: no effects.
         calls.clear()
         analyseSong(null, 10, 20, 1f, base, false, { _: Float -> floatArrayOf(45f, 0f, 1f, 13f, -20f, 4f, 1f, 1f, 24f, 0f, 24f, 96000f, -1f, -12f) }, play)
-        assertEquals(listOf("play 50 from 0 for 0 +effects"), calls)
+        assertEquals(listOf("play 50 from 0 for 0 +effects", "play 25 from 0 for 0"), calls)
         calls.clear()
         val manual = analyseSong(null, 10, 20, 1f, base.copy(autoPerSong = false), false, measure, play)!!
         assertEquals(listOf("measure"), calls)
@@ -406,7 +449,12 @@ class DspParamsTest {
         assertEquals(6, before.currentEffects!!.size)
         calls.clear()
         assertEquals(lib, analyseSong(before, 10, 20, 1f, base, false, measure, play))
-        assertEquals(listOf("play 50 from 50 for 40 +effects"), calls)
+        assertEquals(listOf("play 50 from 50 for 40 +effects", "play 25 from 50 for 40"), calls)
+        // So are those from before the level and the hits.
+        val four = lib.copy(effectsKey = 4, effects = lib.effects!!.copyOf(7))
+        assertEquals(four, SongAnalysis.fromLine(four.toLine("k"))!!.second)
+        assertEquals(7, four.currentEffects!!.size); assertTrue(four.needsEffects)
+        assertEquals(lib, SongAnalysis.fromLine(lib.toLine("k"))!!.second)
     }
 
     // ReplayGain from the measured loudness (files without tags): -18 LUFS reference, album = power mean.

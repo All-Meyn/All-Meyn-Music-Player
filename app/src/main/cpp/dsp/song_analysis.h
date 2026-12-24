@@ -97,6 +97,8 @@ struct SongEffects {
     float lraDb = 0;       // loudness range change (400 ms levels, gated, 95th minus 10th percentile)
     float restore = 1;     // the chain's average restore amount over the song
     float bassBodyDb = 0;  // tone change at 60-150 Hz from Bass Restoration alone, at kBassProbePercent (withBass)
+    float levelDb = 0;     // the whole song's level change, Pre-gain aside
+    float hitGapMs = 0;    // the usual time between the song's hits (its beat or faster); 0 = hardly any
 };
 
 /**

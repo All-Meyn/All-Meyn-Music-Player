@@ -88,6 +88,9 @@ void copyProfile(SongSeed& to, const SongSeed& from) {
     to.airPercent = from.airPercent;
     to.bassOn = from.bassOn;
     to.bassPercent = from.bassPercent;
+    to.transitionDb = from.transitionDb;
+    to.bassTransitionDb = from.bassTransitionDb;
+    to.impactReleaseMs = from.impactReleaseMs;
 }
 
 /** The Restoration Engine's stages (not Volume, the limiter, crossfeed, the EQs or the held buttons). */
@@ -186,6 +189,9 @@ void DspStage::process(float* data, int frames, int64_t firstFrame) {
                 p.airPercent = song_.airPercent;
                 p.bassOn = song_.bassOn;
                 p.bassPercent = song_.bassPercent;
+                p.transitionDb = song_.transitionDb;
+                p.bassTransitionDb = song_.bassTransitionDb;
+                p.impactReleaseMs = song_.impactReleaseMs;
             }
             chain_->setParams(p);
         }
