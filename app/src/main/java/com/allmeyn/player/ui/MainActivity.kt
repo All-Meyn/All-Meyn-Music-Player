@@ -331,6 +331,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
     var libraryLeft by remember { mutableStateOf(BackdropSettings.libraryLeft(app)) }
     var dspParams by remember { mutableStateOf(DspSettings.live) }
     var enginesPerOutput by remember { mutableStateOf(app.outputs.engines.enabled) }
+    LaunchedEffect(stack.size) { enginesPerOutput = app.outputs.engines.enabled }  // (a settings import can change it)
     // The EQ can also change without the DSP screen (it follows the output): keep the screen current.
     DisposableEffect(Unit) {
         val l: (DspParams, DspParams) -> Unit = { _, new -> dspParams = new }

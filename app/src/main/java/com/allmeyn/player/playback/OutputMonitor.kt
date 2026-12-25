@@ -57,7 +57,7 @@ class OutputMonitor(private val context: Context, private val usbDriver: UsbAudi
         if (OutputEq.of(old) != OutputEq.of(new)) _current.value?.let { store.remember(it, new) }
         if (old.unheld != new.unheld) _current.value?.let { engines.remember(it, new) }
         // (after this change has reached every listener)
-        if (old.lowVolumeOn != new.lowVolumeOn) scope.launch { followVolume() }
+        if (old.lowVolumeOn != new.lowVolumeOn || (new.lowVolumeOn && new.lowVolumeDropDb == 0f && old.lowVolumeDropDb > 0f)) scope.launch { followVolume() }
     }
 
     // Low-volume listening follows the volume in use: Android's for music on this output, or the DAC's own.
