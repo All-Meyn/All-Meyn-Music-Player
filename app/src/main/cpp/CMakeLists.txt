@@ -41,7 +41,7 @@ if(EXISTS ${FFMPEG_DIR}/lib/libavformat.a AND EXISTS ${FFMPEG_DIR}/lib/libswresa
     endforeach()
     target_compile_definitions(allmeyn_usb PRIVATE HAVE_FFMPEG=1)
     target_include_directories(allmeyn_usb PRIVATE ${FFMPEG_DIR}/include)
-    target_link_libraries(allmeyn_usb PRIVATE avformat avcodec avutil)
+    target_link_libraries(allmeyn_usb PRIVATE avformat avcodec swresample avutil)
     # Keep FFmpeg's symbols private to each library.
     target_link_options(allmeyn_usb PRIVATE "-Wl,--exclude-libs,ALL")
 
