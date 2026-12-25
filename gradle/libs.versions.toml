@@ -1,11 +1,11 @@
 [versions]
-# AGP 9: the LiquidGlass library (1.0) needs it, and compileSdk 37.
+# AGP 9: the LiquidGlass library (1.0) needs it.
 agp = "9.5.3"
 kotlin = "2.5.0"
-coreKtx = "1.16.0"
-activityCompose = "1.10.1"
-lifecycle = "2.9.1"
-composeBom = "2026.04.01"
+coreKtx = "1.20.0"
+activityCompose = "1.13.1"
+lifecycle = "2.11.1"
+composeBom = "2026.12.00"
 # The vendored FFmpeg decoder (app/src/main/cpp/media3_ffmpeg) must come from this same version.
 # 1.9.1 hardened session Bundles sent by other apps.
 media3 = "1.11.2"

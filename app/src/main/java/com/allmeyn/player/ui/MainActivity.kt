@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.SoundEffectOnInteraction
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import android.Manifest
@@ -140,7 +141,10 @@ class MainActivity : ComponentActivity() {
             // drawn over everything else inside LiquidGlassTheme, so inside it the glass buttons
             // and bars showed through the intro.
             AllMeynTheme(overlay = { StartupOverlay() }) {
-                ProvideWindowSize { AppRoot(controller, app, openNowPlaying) }
+                // Compose 1.13 plays Android's tap sound on every button by default: not over the music.
+                SoundEffectOnInteraction(enabled = false) {
+                    ProvideWindowSize { AppRoot(controller, app, openNowPlaying) }
+                }
             }
         }
     }

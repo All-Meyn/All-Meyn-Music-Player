@@ -12,7 +12,7 @@ val appVersionCode: Int = appVersion.split('.').map { it.toInt() }.let { (a, b, 
 
 android {
     namespace = "com.allmeyn.player"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }  // 37.1: Compose 1.13 needs it
     // Pinned: scripts/build-ffmpeg.sh and CI build FFmpeg with the same NDK.
     ndkVersion = "27.0.12077973"
 
