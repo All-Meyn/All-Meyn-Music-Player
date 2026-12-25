@@ -9,7 +9,7 @@
 # building the engine (desktop/native). Both targets get the same components.
 set -euo pipefail
 
-FFMPEG_TAG="n7.1.6"  # keep in step with scripts/build-ffmpeg.sh (Android)
+FFMPEG_TAG="n9.1"  # keep in step with scripts/build-ffmpeg.sh (Android)
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET="${1:?usage: build-ffmpeg-desktop.sh windows|linux [ffmpeg-source-dir]}"
 SRC="${2:-$ROOT/build/ffmpeg-src}"
@@ -38,7 +38,7 @@ rm -rf "$WORK" && mkdir -p "$WORK"
   "$SRC/configure" --prefix="$OUT" \
     "${TARGET_FLAGS[@]}" \
     --disable-everything --disable-programs --disable-doc --disable-network --disable-autodetect \
-    --disable-avdevice --disable-swscale --disable-avfilter --disable-postproc --disable-x86asm \
+    --disable-avdevice --disable-swscale --disable-avfilter --disable-x86asm \
     --enable-avformat --enable-avcodec --enable-avutil --enable-swresample \
     --enable-protocol=file --enable-demuxer=$DEMUXERS --enable-decoder=$DECODERS --enable-parser=$PARSERS \
     --enable-static --disable-shared --extra-cflags=-O2

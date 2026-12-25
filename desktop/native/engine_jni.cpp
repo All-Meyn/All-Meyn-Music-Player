@@ -138,7 +138,7 @@ namespace allmeyn { int startMediaKeys(); void stopMediaKeys(); int pollMediaKey
 
 extern "C" {
 
-/** "Lavc61.19.101" style libavcodec ident (same as the Android decoder reports). */
+/** "Lavc63.24.100" style libavcodec ident (same as the Android decoder reports). */
 JNIEXPORT jstring JNICALL Java_com_allmeyn_desktop_engine_NativeEngine_ffmpegVersion(JNIEnv* env, jclass) {
     return toJava(env, LIBAVCODEC_IDENT);
 }

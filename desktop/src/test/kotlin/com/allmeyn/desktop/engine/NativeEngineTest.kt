@@ -18,7 +18,7 @@ class NativeEngineTest {
         assumeTrue(dllPresent(), "engine DLL not built / not on Windows")
         val s = NativeEngine.status
         assertTrue(s is NativeEngine.Status.Ready, "engine didn't load: $s")
-        assertTrue(s.ffmpeg.startsWith("Lavc61."), s.ffmpeg)
+        assertTrue(s.ffmpeg.startsWith("Lavc63."), s.ffmpeg)
         for (f in listOf("FLAC", "ALAC", "APE", "WavPack", "MP3", "AAC", "Ogg Vorbis", "Opus", "WAV / AIFF", "DSD (DSF/DFF)")) {
             assertTrue(f in s.formats, "missing $f in ${s.formats}")
         }

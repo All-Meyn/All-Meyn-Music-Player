@@ -10,7 +10,7 @@
 set -euo pipefail
 
 NDK="${1:?usage: build-ffmpeg.sh <android-ndk-dir> [ffmpeg-source-dir]}"
-FFMPEG_TAG="n7.1.6"  # latest 7.1 maintenance release (security fixes); bump with each point release
+FFMPEG_TAG="n9.1"  # latest release; bump with each new one (security fixes)
 API=26
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_ROOT="$ROOT/app/src/main/cpp/ffmpeg"
@@ -38,7 +38,7 @@ ANALYSIS_DEMUXERS=flac,mov,mp3,wav,w64,aiff,aac
 ANALYSIS_DECODERS=pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_f64le,pcm_u8
 COMMON_FLAGS=(
   --disable-everything --disable-programs --disable-doc --disable-network --disable-autodetect
-  --disable-avdevice --disable-swscale --disable-avfilter --disable-postproc --disable-symver
+  --disable-avdevice --disable-swscale --disable-avfilter --disable-symver
   --enable-avformat --enable-avcodec --enable-avutil --enable-swresample
   --enable-demuxer=ape,wv,$ANALYSIS_DEMUXERS --enable-decoder=ape,wavpack,$MEDIA3_DECODERS,$ANALYSIS_DECODERS
   --enable-parser=flac,mpegaudio,aac
