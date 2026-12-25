@@ -91,6 +91,9 @@ kotlin {
     }
 }
 
+// The Compose BOM asks for a newer Material 3 than Liquid Glass works with (see libs.versions.toml).
+configurations.configureEach { resolutionStrategy.force(libs.androidx.compose.material3) }
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

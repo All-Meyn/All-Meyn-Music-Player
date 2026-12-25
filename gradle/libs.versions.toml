@@ -7,8 +7,8 @@ activityCompose = "1.13.1"
 lifecycle = "2.11.1"
 composeBom = "2026.12.00"
 # Not the BOM's (1.5.0): Liquid Glass 1.0.0 is built for 1.4, and its slider calls a function that 1.5
-# removed (a crash when drawn). Raise it together with liquidglass; ScreensTest checks.
-material3 = { strictly = "1.4.0" }
+# removed (a crash when drawn). Raise it together with liquidglass; ScreensTest checks. (Forced in app/build.gradle.kts.)
+material3 = "1.4.0"
 # The vendored FFmpeg decoder (app/src/main/cpp/media3_ffmpeg) must come from this same version.
 # 1.9.1 hardened session Bundles sent by other apps.
 media3 = "1.11.2"
