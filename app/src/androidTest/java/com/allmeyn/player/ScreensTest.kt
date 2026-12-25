@@ -62,7 +62,7 @@ class ScreensTest {
             val f = MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java))).buildAsync()
             f.addListener({ controller = f.get(); connected.countDown() }, { main.post(it) })
         }
-        assertTrue("no controller", connected.await(20, TimeUnit.SECONDS))
+        assertTrue("no controller", connected.await(60, TimeUnit.SECONDS))
         try {
             sync {
                 controller.setMediaItem(MediaItem.Builder().setMediaId("t").setUri(Uri.fromFile(file))
@@ -113,7 +113,7 @@ class ScreensTest {
 
     /** Presses what's described as [name] (null: the mini player's title) and lets the next screen draw. */
     private fun press(name: String?, action: Int) {
-        val end = System.currentTimeMillis() + 15_000
+        val end = System.currentTimeMillis() + 60_000
         while (System.currentTimeMillis() < end) {
             find(instrumentation.uiAutomation.rootInActiveWindow, name, action)?.let {
                 if (it.performAction(action)) { Thread.sleep(2500); return }
@@ -152,7 +152,8 @@ class ScreensTest {
         val done = CountDownLatch(1)
         var failure: Throwable? = null
         main.post { try { block() } catch (t: Throwable) { failure = t } finally { done.countDown() } }
-        if (!done.await(20, TimeUnit.SECONDS)) {
+        // (the emulator has no GPU: one frame of glass can take several seconds)
+        if (!done.await(60, TimeUnit.SECONDS)) {
             // (a few looks: where it is each time tells a freeze from slow drawing)
             val at = (1..3).joinToString("\n--\n") { Thread.sleep(700); Looper.getMainLooper().thread.stackTrace.take(30).joinToString("\n") }
             throw AssertionError("the main thread is stuck (now done: ${done.count == 0L}) at\n$at")
