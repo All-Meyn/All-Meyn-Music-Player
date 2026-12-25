@@ -47,6 +47,9 @@ class DesktopPlaylists(dataDir: File) {
         io.execute { write(file, next) }
     }
 
+    /** Waits until what's been changed is written (the app is closing). */
+    fun flush() { runCatching { io.submit {}.get() } }
+
     companion object {
         const val HEADER = "allmeyn-playlists\t1"
 

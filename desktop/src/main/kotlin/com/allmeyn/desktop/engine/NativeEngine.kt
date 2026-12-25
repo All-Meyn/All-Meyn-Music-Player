@@ -8,7 +8,7 @@ import java.io.File
  */
 object NativeEngine {
     sealed interface Status {
-        /** Loaded: libavcodec ident ("Lavc61.19.101") and the formats it can play. */
+        /** Loaded: libavcodec ident ("Lavc63.24.100") and the formats it can play. */
         data class Ready(val ffmpeg: String, val formats: List<String>) : Status
         data class Unavailable(val reason: String) : Status
     }

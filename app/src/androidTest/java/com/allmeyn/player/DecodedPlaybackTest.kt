@@ -79,7 +79,7 @@ class DecodedPlaybackTest {
         assertTrue("FFmpeg decoder library not available", androidx.media3.decoder.ffmpeg.FfmpegLibrary.isAvailable())
         val version = androidx.media3.decoder.ffmpeg.FfmpegLibrary.getVersion().orEmpty()
         // libavcodec 61 = FFmpeg 7.x (the old Jellyfin build was FFmpeg 6.0 = libavcodec 60).
-        assertTrue("FFmpeg version '$version' isn't our 7.1 build", version.startsWith("Lavc61."))
+        assertTrue("FFmpeg version '$version' isn't our 9.1 build", version.startsWith("Lavc63."))
         val captured = java.io.ByteArrayOutputStream()
         var encoding = -1
         val want = 11025 * 2 // frames x channels
