@@ -234,6 +234,7 @@ fun SettingsScreen(
                 steps = 19,
             )
             GlassFrostSetting(glassFrost, onGlassFrost)
+            GlassTrialSetting()
             Text("Library side", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
             Text(
                 "On an open Fold or a tablet, Now playing takes 60 % of the screen while music plays and " +

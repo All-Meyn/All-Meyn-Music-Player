@@ -13,6 +13,7 @@ material3 = "1.4.0"
 # 1.9.1 hardened session Bundles sent by other apps.
 media3 = "1.11.2"
 liquidglass = "1.0.0"
+haze = "2.3.0"  # trial
 # Compile-time nullness annotations the vendored Media3 FFmpeg decoder uses (Media3's own version).
 checkerQual = "3.13.0"
 junit = "4.13.2"
@@ -35,6 +36,8 @@ media3-session = { group = "androidx.media3", name = "media3-session", version.r
 liquidglass = { group = "dev.shayxo.liquidglass", name = "liquidglass", version.ref = "liquidglass" }
 liquidglass-material3 = { group = "dev.shayxo.liquidglass", name = "liquidglass-material3", version.ref = "liquidglass" }
 
+haze = { group = "dev.chrisbanes.haze", name = "haze", version.ref = "haze" }
+haze-glass = { group = "dev.chrisbanes.haze", name = "haze-glass", version.ref = "haze" }
 checker-qual = { group = "org.checkerframework", name = "checker-qual", version.ref = "checkerQual" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }

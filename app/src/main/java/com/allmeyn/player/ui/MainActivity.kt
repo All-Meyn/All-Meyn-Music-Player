@@ -95,9 +95,11 @@ import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.usb.UsbAudioDriver
 import com.google.common.util.concurrent.ListenableFuture
 import com.wexpa.liquidglass.LiquidGlassTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.wexpa.liquidglass.material3.NavigationBar
 import com.wexpa.liquidglass.material3.NavigationBarItem
-import com.wexpa.liquidglass.material3.TopAppBar
 import com.wexpa.liquidglass.material3.Surface as GlassSurface
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
@@ -127,6 +129,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         GlassFrost.level = BackdropSettings.frost(this)
+        GlassTrial.load(this)
+        FrameStats.watch(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -223,6 +227,15 @@ private fun Intent?.opensNowPlaying() =
     this?.action == ACTION_OPEN_NOW_PLAYING && flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
 
 private enum class Tab(val label: String) { Albums("Albums"), Artists("Artists"), Songs("Songs"), Playlists("Playlists"), Folders("Folders") }
+
+@Composable
+private fun Tab.icon(): ImageVector = when (this) {
+    Tab.Albums -> PlayerIcons.Album
+    Tab.Artists -> Icons.Filled.Person
+    Tab.Songs -> Icons.AutoMirrored.Filled.List
+    Tab.Playlists -> PlayerIcons.Playlist
+    Tab.Folders -> PlayerIcons.Folder
+}
 
 @UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
@@ -401,7 +414,9 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
     }
     val route = driverStatus.lineSequence().firstOrNull { it.startsWith("Player output:") }?.substringAfter(": ").orEmpty()
 
-    ArtBackdrop(player.artPath, backdropStrength, playing = player.isPlaying)
+    // Haze's glass samples the background and the page (Liquid Glass records the screen itself).
+    val haze = rememberHazeState()
+    ArtBackdrop(player.artPath, backdropStrength, playing = player.isPlaying, modifier = if (GlassTrial.haze) Modifier.hazeSource(haze, zIndex = 0f) else Modifier)
 
     if (choosingFolder) {
         ChooseFolderSheet(
@@ -436,7 +451,8 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
     Scaffold(
         containerColor = Color.Transparent, // the blurred cover (or the plain surface) shows through
         topBar = {
-            TopAppBar(
+            TrialTopBar(
+                haze,
                 title = {
                     Text(
                         when (top) {
@@ -495,22 +511,14 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
         bottomBar = { key(barsKey) {
             val showMini = player.hasMedia && top != Route.NowPlayingRoute && !split
             val showTabs = top == null
+            val tabList = Tab.entries.map { it.label to it.icon() }
             val tabItems: @Composable RowScope.() -> Unit = {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(
                         selected = tab == t,
                         onClick = { tab = t },
                         icon = {
-                            Icon(
-                                when (t) {
-                                    Tab.Albums -> PlayerIcons.Album
-                                    Tab.Artists -> Icons.Filled.Person
-                                    Tab.Songs -> Icons.AutoMirrored.Filled.List
-                                    Tab.Playlists -> PlayerIcons.Playlist
-                                    Tab.Folders -> PlayerIcons.Folder
-                                },
-                                t.label,
-                            )
+                            Icon(t.icon(), t.label)
                         },
                         label = { Text(t.label) },
                     )
@@ -519,8 +527,9 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
             if (showMini && showTabs && window.short && window.wide) {
                 // Phone turned sideways: mini player and tabs share one row, saving ~76 dp of height.
                 Row(Modifier.navigationBarsPadding().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MiniPlayer(player, Modifier.weight(1f), dspParams.enabled, toggleRestoration, openRestoration) { stack.add(Route.NowPlayingRoute) }
-                    NavigationBar(Modifier.weight(1f), windowInsets = WindowInsets(0), content = tabItems)
+                    MiniPlayer(haze, player, Modifier.weight(1f), dspParams.enabled, toggleRestoration, openRestoration) { stack.add(Route.NowPlayingRoute) }
+                    if (GlassTrial.haze) HazeTabBar(haze, tab.ordinal, tabList, { tab = Tab.entries[it] }, Modifier.weight(1f), WindowInsets(0))
+                    else NavigationBar(Modifier.weight(1f), windowInsets = WindowInsets(0), content = tabItems)
                 }
             } else {
                 // The glass tab bar keeps clear of the system navigation bar itself; alone, the mini player must.
@@ -529,8 +538,9 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                     if (showTabs) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().navigationBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (showMini) MiniPlayer(player, Modifier.widthIn(max = MaxContentWidth), dspParams.enabled, toggleRestoration, openRestoration) { stack.add(Route.NowPlayingRoute) }
-                    if (showTabs) NavigationBar(Modifier.widthIn(max = 560.dp), content = tabItems)
+                    if (showMini) MiniPlayer(haze, player, Modifier.widthIn(max = MaxContentWidth), dspParams.enabled, toggleRestoration, openRestoration) { stack.add(Route.NowPlayingRoute) }
+                    if (showTabs && GlassTrial.haze) HazeTabBar(haze, tab.ordinal, tabList, { tab = Tab.entries[it] }, Modifier.widthIn(max = 560.dp))
+                    else if (showTabs) NavigationBar(Modifier.widthIn(max = 560.dp), content = tabItems)
                 }
             }
         } },
@@ -539,7 +549,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
         val dir = LocalLayoutDirection.current
         val above = PaddingValues(start = padding.calculateStartPadding(dir), top = padding.calculateTopPadding(), end = padding.calculateEndPadding(dir))
         CompositionLocalProvider(LocalBottomBarPadding provides padding.calculateBottomPadding()) {
-        Column(Modifier.padding(above).fillMaxSize()) {
+        Column(Modifier.padding(above).fillMaxSize().then(if (GlassTrial.haze) Modifier.hazeSource(haze, zIndex = 1f) else Modifier)) {
             val problem = listOfNotNull(player.error, decoderError?.let { "Decoder: $it" }).joinToString("\n")
             if (problem.isNotEmpty()) ErrorBanner(problem) {
                 player.error = null
@@ -698,6 +708,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
 
 @Composable
 private fun MiniPlayer(
+    haze: HazeState,
     player: PlayerUi,
     modifier: Modifier = Modifier,
     restorationOn: Boolean,
@@ -706,7 +717,8 @@ private fun MiniPlayer(
     onOpen: () -> Unit,
 ) {
     // A floating glass panel; tapping it opens Now playing.
-    GlassSurface(onClick = onOpen, modifier = modifier.padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(22.dp), glass = AppGlass.panel) {
+    val panel = modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+    val content: @Composable () -> Unit = {
         Column {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -734,6 +746,8 @@ private fun MiniPlayer(
             )
         }
     }
+    if (GlassTrial.haze) HazePanel(haze, onOpen, panel, content)
+    else GlassSurface(onClick = onOpen, modifier = panel, shape = RoundedCornerShape(22.dp), glass = AppGlass.panel, content = content)
 }
 
 @Composable

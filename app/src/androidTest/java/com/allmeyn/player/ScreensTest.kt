@@ -39,14 +39,20 @@ class ScreensTest {
     private val context: Context = instrumentation.targetContext
     private val main = Handler(Looper.getMainLooper())
 
-    @Test fun screensOpenAndEngineSwitchesWhilePlaying() {
+    @Test fun screensOpenAndEngineSwitchesWhilePlaying() = screensOpen(haze = false)
+
+    /** The trial's Haze look. */
+    @Test fun screensOpenWithHaze() = screensOpen(haze = true)
+
+    private fun screensOpen(haze: Boolean) {
+        sync { com.allmeyn.player.ui.GlassTrial.set(context, haze) }
         // (Android's own question would cover the app.)
         if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(context.packageName, "android.permission.POST_NOTIFICATIONS")
         val file = File(context.filesDir, "clip24.flac")
         instrumentation.context.assets.open(file.name).use { i -> file.outputStream().use { i.copyTo(it) } }
         DspSettings.update(context) { DspParams() }
         // (not startActivitySync: it waits for the screen to stop moving, which a slow emulator may not manage)
-        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         lateinit var controller: MediaController
         val connected = CountDownLatch(1)
         main.post {

@@ -128,7 +128,7 @@ private fun NowPlayingDetails(
         // Seek: preview while dragging, seek on release.
         var dragging by remember { mutableStateOf<Float?>(null) }
         val duration = player.durationMs.coerceAtLeast(1)
-        Slider(
+        TrialSlider(
             value = dragging ?: (player.positionMs.toFloat() / duration).coerceIn(0f, 1f),
             onValueChange = { dragging = it },
             onValueChangeFinished = {
