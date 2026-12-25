@@ -115,6 +115,7 @@ dependencies {
     implementation(libs.liquidglass.material3)
     implementation(libs.haze)
     implementation(libs.haze.glass)
+    implementation(libs.prismal)
 
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)

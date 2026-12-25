@@ -95,6 +95,7 @@ import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.usb.UsbAudioDriver
 import com.google.common.util.concurrent.ListenableFuture
 import com.wexpa.liquidglass.LiquidGlassTheme
+import com.styropyr0.prismal.sources.prismalGlassLayer
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -416,7 +417,9 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
 
     // Haze's glass samples the background and the page (Liquid Glass records the screen itself).
     val haze = rememberHazeState()
-    ArtBackdrop(player.artPath, backdropStrength, playing = player.isPlaying, modifier = if (GlassTrial.haze) Modifier.hazeSource(haze, zIndex = 0f) else Modifier)
+    val prismal = rememberPrismalLayers()
+    if (GlassTrial.prismal) Box(Modifier.fillMaxSize().prismalGlassLayer(prismal.background)) { ArtBackdrop(player.artPath, backdropStrength, playing = player.isPlaying) }
+    else ArtBackdrop(player.artPath, backdropStrength, playing = player.isPlaying, modifier = if (GlassTrial.haze) Modifier.hazeSource(haze, zIndex = 0f) else Modifier)
 
     if (choosingFolder) {
         ChooseFolderSheet(
@@ -446,7 +449,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
         }
     }
 
-    CompositionLocalProvider(LocalSongHistory provides app.history, LocalAddToPlaylist provides { songs -> pendingAddUris = songs.joinToString("\n") { it.uri } }) {
+    CompositionLocalProvider(LocalPrismalLayers provides prismal, LocalSongHistory provides app.history, LocalAddToPlaylist provides { songs -> pendingAddUris = songs.joinToString("\n") { it.uri } }) {
     SplitLayout(split, libraryLeft, nowPlaying) {
     Scaffold(
         containerColor = Color.Transparent, // the blurred cover (or the plain surface) shows through
@@ -508,7 +511,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                 expandedHeight = if (window.short) 56.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
             )
         },
-        bottomBar = { key(barsKey) {
+        bottomBar = { key(if (GlassTrial.look == GlassLook.CURRENT) barsKey else 0) {
             val showMini = player.hasMedia && top != Route.NowPlayingRoute && !split
             val showTabs = top == null
             val tabList = Tab.entries.map { it.label to it.icon() }
@@ -528,7 +531,8 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                 // Phone turned sideways: mini player and tabs share one row, saving ~76 dp of height.
                 Row(Modifier.navigationBarsPadding().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     MiniPlayer(haze, player, Modifier.weight(1f), dspParams.enabled, toggleRestoration, openRestoration) { stack.add(Route.NowPlayingRoute) }
-                    if (GlassTrial.haze) HazeTabBar(haze, tab.ordinal, tabList, { tab = Tab.entries[it] }, Modifier.weight(1f), WindowInsets(0))
+                    if (GlassTrial.prismal) PrismalTabBar(tab.ordinal, tabList, { tab = Tab.entries[it] }, Modifier.weight(1f), WindowInsets(0))
+                    else if (GlassTrial.haze) HazeTabBar(haze, tab.ordinal, tabList, { tab = Tab.entries[it] }, Modifier.weight(1f), WindowInsets(0))
                     else NavigationBar(Modifier.weight(1f), windowInsets = WindowInsets(0), content = tabItems)
                 }
             } else {
@@ -539,7 +543,8 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (showMini) MiniPlayer(haze, player, Modifier.widthIn(max = MaxContentWidth), dspParams.enabled, toggleRestoration, openRestoration) { stack.add(Route.NowPlayingRoute) }
-                    if (showTabs && GlassTrial.haze) HazeTabBar(haze, tab.ordinal, tabList, { tab = Tab.entries[it] }, Modifier.widthIn(max = 560.dp))
+                    if (showTabs && GlassTrial.prismal) PrismalTabBar(tab.ordinal, tabList, { tab = Tab.entries[it] }, Modifier.widthIn(max = 560.dp))
+                    else if (showTabs && GlassTrial.haze) HazeTabBar(haze, tab.ordinal, tabList, { tab = Tab.entries[it] }, Modifier.widthIn(max = 560.dp))
                     else if (showTabs) NavigationBar(Modifier.widthIn(max = 560.dp), content = tabItems)
                 }
             }
@@ -549,7 +554,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
         val dir = LocalLayoutDirection.current
         val above = PaddingValues(start = padding.calculateStartPadding(dir), top = padding.calculateTopPadding(), end = padding.calculateEndPadding(dir))
         CompositionLocalProvider(LocalBottomBarPadding provides padding.calculateBottomPadding()) {
-        Column(Modifier.padding(above).fillMaxSize().then(if (GlassTrial.haze) Modifier.hazeSource(haze, zIndex = 1f) else Modifier)) {
+        Column(Modifier.padding(above).fillMaxSize().then(if (GlassTrial.haze) Modifier.hazeSource(haze, zIndex = 1f) else if (GlassTrial.prismal) Modifier.prismalGlassLayer(prismal.page) else Modifier)) {
             val problem = listOfNotNull(player.error, decoderError?.let { "Decoder: $it" }).joinToString("\n")
             if (problem.isNotEmpty()) ErrorBanner(problem) {
                 player.error = null
@@ -746,7 +751,8 @@ private fun MiniPlayer(
             )
         }
     }
-    if (GlassTrial.haze) HazePanel(haze, onOpen, panel, content)
+    if (GlassTrial.prismal) PrismalPanel(onOpen, panel, content)
+    else if (GlassTrial.haze) HazePanel(haze, onOpen, panel, content)
     else GlassSurface(onClick = onOpen, modifier = panel, shape = RoundedCornerShape(22.dp), glass = AppGlass.panel, content = content)
 }
 

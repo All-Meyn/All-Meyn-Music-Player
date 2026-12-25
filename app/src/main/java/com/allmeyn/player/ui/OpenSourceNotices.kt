@@ -21,6 +21,7 @@ object OpenSourceNotices {
         Notice("Tetra-Expand", "GPL-3.0", "The Restoration Engine's expander maths and constants are ported from it.", "https://github.com/All-Meyn/Tri-Expand"),
         Notice("FFmpeg", "LGPL-2.1 or later", "Audio decoding (APE, WavPack, and the formats the system can't play). Built without GPL parts.", "https://ffmpeg.org"),
         Notice("OPRA", "CC BY-SA 4.0 (data)", "Headphone EQ presets; each preset's creator is shown with it.", "https://github.com/opra-project/OPRA"),
+        Notice("PrismalAGSL", "MIT", "The other trial glass look.", "https://github.com/styropyr0/PrismalAGSL"),
         Notice("Haze", "Apache-2.0", "The trial glass look.", "https://github.com/chrisbanes/haze"),
         Notice("Liquid Glass for Compose", "Apache-2.0", "The glass look of the interface.", "https://github.com/shayann07/liquidglass"),
     )

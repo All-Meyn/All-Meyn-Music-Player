@@ -94,14 +94,18 @@ import kotlin.math.roundToInt
 import com.wexpa.liquidglass.material3.TopAppBar as LiquidTopAppBar
 
 /** Which glass the trial's parts use; remembered. */
+enum class GlassLook(val label: String) { CURRENT("Current"), HAZE("Haze"), PRISMAL("Prismal") }
+
 object GlassTrial {
-    private const val KEY = "trial_haze_glass"
-    var haze by mutableStateOf(false)
+    private const val KEY = "trial_glass_look"
+    var look by mutableStateOf(GlassLook.CURRENT)
         private set
+    val haze get() = look == GlassLook.HAZE
+    val prismal get() = look == GlassLook.PRISMAL
 
     private fun prefs(c: Context) = c.getSharedPreferences("appearance", Context.MODE_PRIVATE)
-    fun load(c: Context) { haze = prefs(c).getBoolean(KEY, true) }
-    fun set(c: Context, on: Boolean) { haze = on; prefs(c).edit().putBoolean(KEY, on).apply() }
+    fun load(c: Context) { look = GlassLook.entries.firstOrNull { it.name == prefs(c).getString(KEY, null) } ?: GlassLook.PRISMAL }
+    fun set(c: Context, l: GlassLook) { look = l; prefs(c).edit().putString(KEY, l.name).apply() }
 }
 
 /**
@@ -109,7 +113,7 @@ object GlassTrial {
  * finished by its deadline. Android 12 and later (earlier versions don't tell the deadline).
  */
 object FrameStats {
-    private val counts = AtomicLongArray(4)  // [Liquid all, late, Haze all, late]
+    private val counts = AtomicLongArray(GlassLook.entries.size * 2)  // per look: all, late
     private val thread by lazy { HandlerThread("frame-stats").apply { start() } }
 
     fun watch(activity: Activity) {
@@ -120,16 +124,16 @@ object FrameStats {
     private val listener by lazy {
         Window.OnFrameMetricsAvailableListener { _, m, _ ->
             if (m.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return@OnFrameMetricsAvailableListener
-            val at = if (GlassTrial.haze) 2 else 0
+            val at = GlassTrial.look.ordinal * 2
             counts.incrementAndGet(at)
             if (m.getMetric(FrameMetrics.TOTAL_DURATION) > m.getMetric(FrameMetrics.DEADLINE)) counts.incrementAndGet(at + 1)
         }
     }
 
-    fun reset() { for (i in 0 until 4) counts.set(i, 0) }
+    fun reset() { for (i in 0 until counts.length()) counts.set(i, 0) }
 
-    fun label(haze: Boolean): String {
-        val at = if (haze) 2 else 0
+    fun label(look: GlassLook): String {
+        val at = look.ordinal * 2
         val all = counts.get(at)
         if (all < 60) return "not enough frames yet"
         return "%.1f %% on time (%d frames)".format(100.0 * (all - counts.get(at + 1)) / all, all)
@@ -148,29 +152,28 @@ fun GlassTrialSetting() {
             style = MaterialTheme.typography.bodySmall,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(false to "Current", true to "Haze").forEach { (haze, label) ->
+            GlassLook.entries.forEach { look ->
                 FilterChip(
-                    selected = GlassTrial.haze == haze,
+                    selected = GlassTrial.look == look,
                     onClick = {
-                        if (GlassTrial.haze != haze) {
-                            GlassTrial.set(context, haze)
+                        if (GlassTrial.look != look) {
+                            GlassTrial.set(context, look)
                             // Start the screen afresh (it comes back here): Liquid Glass elements added to a
                             // screen that's already up stay missing or misplaced until something moves.
                             activity?.recreate()
                         }
                     },
-                    glass = if (GlassTrial.haze == haze) AppGlass.prominent() else AppGlass.regular,
-                    label = { Text(label) },
+                    glass = if (GlassTrial.look == look) AppGlass.prominent() else AppGlass.regular,
+                    label = { Text(look.label) },
                 )
             }
         }
         if (Build.VERSION.SDK_INT >= 31) {
-            var shown by remember { mutableStateOf(FrameStats.label(false) to FrameStats.label(true)) }
-            LaunchedEffect(Unit) { while (true) { shown = FrameStats.label(false) to FrameStats.label(true); delay(1_000) } }
+            var shown by remember { mutableStateOf(GlassLook.entries.map(FrameStats::label)) }
+            LaunchedEffect(Unit) { while (true) { shown = GlassLook.entries.map(FrameStats::label); delay(1_000) } }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Current: ${shown.first}", style = MaterialTheme.typography.bodySmall)
-                    Text("Haze: ${shown.second}", style = MaterialTheme.typography.bodySmall)
+                    GlassLook.entries.forEach { Text("${it.label}: ${shown[it.ordinal]}", style = MaterialTheme.typography.bodySmall) }
                 }
                 TextButton(onClick = { FrameStats.reset() }) { Text("Start over") }
             }
@@ -213,6 +216,7 @@ fun TrialTopBar(
     actions: (@Composable RowScope.() -> Unit)?,
     expandedHeight: Dp,
 ) {
+    if (GlassTrial.prismal) return PrismalTopBar(title, navigationIcon, actions, expandedHeight)
     if (!GlassTrial.haze) {
         LiquidTopAppBar(title = title, navigationIcon = navigationIcon, actions = actions, expandedHeight = expandedHeight)
         return
@@ -291,9 +295,17 @@ fun HazeTabBar(
     }
 }
 
+/** Tells screen readers it's a slider (0..1) and lets them move it. */
+fun Modifier.seekSemantics(value: Float, enabled: Boolean, onSet: (Float) -> Unit) = semantics {
+    progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(0f, 1f), 0f..1f)
+    if (!enabled) disabled()
+    setProgress { v -> if (enabled) onSet(v.coerceIn(0f, 1f)); enabled }
+}
+
 /** The seek slider (0..1): Liquid Glass's, or (Haze) a white thumb that turns to clear glass while held. */
 @Composable
 fun TrialSlider(value: Float, onValueChange: (Float) -> Unit, onValueChangeFinished: () -> Unit, enabled: Boolean) {
+    if (GlassTrial.prismal) return PrismalSeekSlider(value, onValueChange, onValueChangeFinished, enabled)
     if (!GlassTrial.haze) {
         Slider(value = value, onValueChange = onValueChange, onValueChangeFinished = onValueChangeFinished, enabled = enabled)
         return
@@ -312,11 +324,7 @@ fun TrialSlider(value: Float, onValueChange: (Float) -> Unit, onValueChangeFinis
     Box(
         Modifier.fillMaxWidth().height(48.dp)
             .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
-            .semantics {
-                progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
-                if (!enabled) disabled()
-                setProgress { v -> if (enabled) { change(v.coerceIn(0f, 1f)); finish() }; enabled }
-            }
+            .seekSemantics(value, enabled) { change(it); finish() }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 try {

@@ -18,6 +18,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.playback.PlaybackService
+import com.allmeyn.player.ui.GlassLook
+import com.allmeyn.player.ui.GlassTrial
 import com.allmeyn.player.ui.MainActivity
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -39,13 +41,14 @@ class ScreensTest {
     private val context: Context = instrumentation.targetContext
     private val main = Handler(Looper.getMainLooper())
 
-    @Test fun screensOpenAndEngineSwitchesWhilePlaying() = screensOpen(haze = false)
+    @Test fun screensOpenAndEngineSwitchesWhilePlaying() = screensOpen(GlassLook.CURRENT)
 
-    /** The trial's Haze look. */
-    @Test fun screensOpenWithHaze() = screensOpen(haze = true)
+    /** The trial's other looks. */
+    @Test fun screensOpenWithHaze() = screensOpen(GlassLook.HAZE)
+    @Test fun screensOpenWithPrismal() = screensOpen(GlassLook.PRISMAL)
 
-    private fun screensOpen(haze: Boolean) {
-        sync { com.allmeyn.player.ui.GlassTrial.set(context, haze) }
+    private fun screensOpen(look: GlassLook) {
+        sync { GlassTrial.set(context, look) }
         // (Android's own question would cover the app.)
         if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(context.packageName, "android.permission.POST_NOTIFICATIONS")
         val file = File(context.filesDir, "clip24.flac")
