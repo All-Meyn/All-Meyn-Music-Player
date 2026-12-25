@@ -51,6 +51,8 @@ import com.allmeyn.player.library.Album
 import com.allmeyn.player.library.Artist
 import com.allmeyn.player.library.FolderNode
 import com.allmeyn.player.library.LibraryIndex
+import com.allmeyn.player.library.LibrarySort
+import com.wexpa.liquidglass.material3.FilterChip
 import com.allmeyn.player.library.Track
 
 @Composable
@@ -178,9 +180,44 @@ fun AlbumDetail(album: Album, playingUri: String, player: PlayerUi) {
     }
 }
 
+/** "Sort: Title", at the top of a list; tapping it offers the other orders. */
 @Composable
-fun ArtistsList(artists: List<Artist>, onOpen: (Artist) -> Unit) {
+fun SortButton(sort: LibrarySort, onSort: (LibrarySort) -> Unit, modifier: Modifier = Modifier) {
+    var menu by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Text(
+            "Sort: ${sort.label}  ▾",
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Change the order") { menu = true }.padding(horizontal = 4.dp, vertical = 12.dp),
+        )
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, glass = AppGlass.panel) {
+            LibrarySort.entries.forEach { s -> DropdownMenuItem(text = { Text(s.label) }, onClick = { menu = false; onSort(s) }) }
+        }
+    }
+}
+
+/** What the Artists tab lists. */
+enum class PeopleView(val label: String, val empty: String) {
+    ARTISTS("Artists", "No artists"),
+    COMPOSERS("Composers", "No song in your library has a composer tag"),
+    GENRES("Genres", "No song in your library has a genre tag"),
+}
+
+/** The Artists tab: artists, composers or genres. */
+@Composable
+fun PeopleList(view: PeopleView, onView: (PeopleView) -> Unit, list: List<Artist>, onOpen: (Artist) -> Unit) {
+    ArtistsList(list, header = {
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PeopleView.entries.forEach { v -> FilterChip(selected = v == view, onClick = { onView(v) }, label = { Text(v.label) }) }
+        }
+        if (list.isEmpty()) Text(view.empty, Modifier.padding(16.dp))
+    }, onOpen = onOpen)
+}
+
+@Composable
+fun ArtistsList(artists: List<Artist>, header: (@Composable () -> Unit)? = null, onOpen: (Artist) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
+        if (header != null) item(key = "\u0000header") { Column { header() } }
         items(artists, key = { it.name.lowercase() }) { a ->
             Row(
                 Modifier.fillMaxWidth().clickable { onOpen(a) }.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -217,9 +254,9 @@ fun ArtistDetail(artist: Artist, onOpen: (Album) -> Unit, player: PlayerUi) {
 }
 
 @Composable
-fun TracksList(tracks: List<Track>, playingUri: String, player: PlayerUi) {
-    val sorted = LibraryIndex.tracksByTitle(tracks)
+fun TracksList(sorted: List<Track>, playingUri: String, player: PlayerUi, sort: LibrarySort, onSort: (LibrarySort) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
+        item(key = "\u0000sort") { SortButton(sort, onSort, Modifier.padding(horizontal = 12.dp)) }
         itemsIndexed(sorted, key = { _, t -> t.uri }) { i, t ->
             TrackRow(
                 t, playing = t.uri == playingUri,

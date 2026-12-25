@@ -67,6 +67,11 @@ import com.allmeyn.desktop.library.QueueStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.allmeyn.player.library.Track
+import com.allmeyn.player.library.Album
+import com.allmeyn.player.library.Artist
+import com.allmeyn.player.library.LibraryIndex
+import com.allmeyn.player.library.LibrarySort
+import com.allmeyn.player.library.SongRecord
 import com.allmeyn.player.playback.SleepTimer
 import com.allmeyn.player.ui.LocalSongHistory
 import com.allmeyn.player.ui.SongSettingsUi
@@ -79,7 +84,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val SECTIONS = listOf(
-    "Albums" to Route.Albums, "Artists" to Route.Artists, "Songs" to Route.Songs,
+    "Albums" to Route.Albums, "Artists" to Route.Artists, "Composers" to Route.Composers, "Genres" to Route.Genres, "Songs" to Route.Songs,
     "Folders" to Route.Folders(), "Playlists" to Route.Playlists, "Queue" to Route.Queue,
     "Restoration Engine" to Route.Dsp, "Headphone EQ" to Route.Eq, "DAC" to Route.Dac, "Settings" to Route.Settings,
 )
@@ -287,13 +292,25 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
                     )
                     needsMusic && view.isEmpty -> if (library.loaded) EmptyLibrary(library, chooseFolder) else Box(Modifier.fillMaxSize())
                     else -> screenStates.SaveableStateProvider(screenKey(stack.size, route)) { when (route) {
-                        Route.Albums -> AlbumGrid(view.albums, "Albums", onOpen = { push(Route.AlbumPage(it.key)) })
+                        Route.Albums -> {
+                            val sort = library.albumSort
+                            val albums = remember(view, sort, addedFor(sort, history)) { LibraryIndex.sortAlbums(view.albums, sort) { history[it]?.added ?: 0 } }
+                            AlbumGrid(albums, "Albums", onOpen = { push(Route.AlbumPage(it.key)) }) { SortButton(sort, library::sortAlbumsBy) }
+                        }
                         is Route.AlbumPage -> view.albums.firstOrNull { it.key == route.key }
                             ?.let { AlbumPage(it, player, onBack = ::back) } ?: Missing(::back)
                         Route.Artists -> ArtistList(view.artists, onOpen = { push(Route.ArtistPage(it.name)) })
                         is Route.ArtistPage -> view.artists.firstOrNull { it.name == route.name }
                             ?.let { a -> AlbumGrid(a.albums, a.name, onOpen = { push(Route.AlbumPage(it.key)) }, onBack = ::back) } ?: Missing(::back)
-                        Route.Songs -> SongList(view.songs, player)
+                        Route.Genres -> ArtistList(view.genres, onOpen = { push(Route.GenrePage(it.name)) }, "Genres", "No song in your library has a genre tag.")
+                        is Route.GenrePage -> view.genres.firstOrNull { it.name == route.name }?.let { GroupPage(it, player, ::back) { a -> push(Route.AlbumPage(a.key)) } } ?: Missing(::back)
+                        Route.Composers -> ArtistList(view.composers, onOpen = { push(Route.ComposerPage(it.name)) }, "Composers", "No song in your library has a composer tag.")
+                        is Route.ComposerPage -> view.composers.firstOrNull { it.name == route.name }?.let { GroupPage(it, player, ::back) { a -> push(Route.AlbumPage(a.key)) } } ?: Missing(::back)
+                        Route.Songs -> {
+                            val sort = library.songSort
+                            val songs = remember(view, sort, addedFor(sort, history)) { LibraryIndex.sortTracks(view.tracks, sort) { history[it]?.added ?: 0 } }
+                            SongList(songs, player, sort, library::sortSongsBy)
+                        }
                         is Route.Folders -> FolderBrowser(view.folders, route.path, player, onOpen = { push(Route.Folders(it)) }, onBack = if (stack.size > 1) ::back else null)
                         Route.Queue -> QueueScreen(player)
                         Route.Playlists -> PlaylistsScreen(library.playlists, view, history, onOpenSmart = { push(Route.SmartPage(it)) }, onOpen = { push(Route.PlaylistPage(it.id)) })
@@ -372,6 +389,16 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
     }
     addingToPlaylist?.let { tracks -> AddToPlaylistDialog(tracks, library.playlists) { addingToPlaylist = null } }
     }
+}
+
+/** When songs were added only matters to that order (plays and favorites don't sort again). */
+private fun addedFor(sort: LibrarySort, history: Map<String, SongRecord>): Int = if (sort == LibrarySort.ADDED) history.size else 0
+
+/** A genre's or composer's albums, and its songs to play. */
+@Composable
+private fun GroupPage(group: Artist, player: PlayerController, onBack: () -> Unit, onOpen: (Album) -> Unit) {
+    val songs = remember(group) { group.albums.flatMap { it.tracks } }
+    AlbumGrid(group.albums, group.name, onOpen, onBack) { PlayShuffle(songs, player) }
 }
 
 @Composable

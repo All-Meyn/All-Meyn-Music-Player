@@ -11,6 +11,7 @@ import com.allmeyn.player.library.Album
 import com.allmeyn.player.library.Artist
 import com.allmeyn.player.library.FolderNode
 import com.allmeyn.player.library.LibraryIndex
+import com.allmeyn.player.library.LibrarySort
 import com.allmeyn.player.library.SongHistory
 import com.allmeyn.player.library.Track
 import java.io.File
@@ -22,6 +23,8 @@ import kotlinx.coroutines.withContext
 class LibraryView(val tracks: List<Track>) {
     val albums: List<Album> = LibraryIndex.albums(tracks)
     val artists: List<Artist> = LibraryIndex.artists(albums)
+    val genres: List<Artist> = LibraryIndex.genres(albums)
+    val composers: List<Artist> = LibraryIndex.composers(albums)
     val songs: List<Track> = LibraryIndex.tracksByTitle(tracks)
     val folders: List<FolderNode> = LibraryIndex.folderTree(tracks)
     val search = LibraryIndex.SearchIndex(artists, albums, tracks)
@@ -39,6 +42,14 @@ class DesktopLibrary(private val dataDir: File = defaultDataDir()) {
     val history = SongHistory(File(dataDir, "song_history.tsv"))
     /** The queue saved between runs (QueueStore). */
     val queueFile = File(dataDir, "queue.tsv")
+
+    /** The order of the Albums and Songs lists. */
+    var albumSort by mutableStateOf(LibrarySort.of(prefs.get("albumSort", null), LibrarySort.ARTIST))
+        private set
+    var songSort by mutableStateOf(LibrarySort.of(prefs.get("songSort", null), LibrarySort.TITLE))
+        private set
+    fun sortAlbumsBy(s: LibrarySort) { albumSort = s; prefs.put("albumSort", s.id) }
+    fun sortSongsBy(s: LibrarySort) { songSort = s; prefs.put("songSort", s.id) }
 
     var folders by mutableStateOf(prefs.get(KEY_FOLDERS, "").split('\n').filter { it.isNotBlank() })
         private set

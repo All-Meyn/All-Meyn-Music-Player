@@ -18,7 +18,7 @@ struct TagInfo {
     int bits = 0;         // 0 if not meaningful (lossy); 1 for DSD, as on Android
     bool hasCover = false;
     // Classical and pre-emphasis tags, raw (the app maps them, as on Android: LibraryIndex.extras).
-    std::string work, movementName, movement, movementNumber, emphasis;
+    std::string work, movementName, movement, movementNumber, emphasis, genre, composer;
 };
 
 TagInfo readTags(const std::string& utf8Path);

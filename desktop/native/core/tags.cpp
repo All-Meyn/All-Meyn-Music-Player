@@ -85,6 +85,8 @@ TagInfo readTags(const std::string& path) {
     t.movementName = tag(f, st, {"movementname", "movement name", "MVNM", "\xC2\xA9mvn"});
     t.movement = tag(f, st, {"movement", "MVIN", "\xC2\xA9mvi"});
     t.movementNumber = tag(f, st, {"movementnumber"});
+    t.genre = tag(f, st, {"genre"});
+    t.composer = tag(f, st, {"composer"});
     t.emphasis = tag(f, st, {"pre_emphasis", "preemphasis", "emphasis"});
 
     if (st->duration != AV_NOPTS_VALUE && st->duration > 0) {
