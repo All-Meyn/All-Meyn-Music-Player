@@ -1,5 +1,12 @@
 package com.allmeyn.player.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.allmeyn.player.playback.SongLyrics
+import com.allmeyn.player.library.Lyrics
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -53,8 +60,19 @@ fun NowPlaying(
     onDacVolume: (Int) -> Unit,
     restorationButton: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    var lyrics by remember(player.currentUri) { mutableStateOf<Lyrics?>(null) }
+    LaunchedEffect(player.currentUri) { lyrics = withContext(Dispatchers.IO) { SongLyrics.find(context, player.currentUri) } }
+    // Kept from song to song: one without lyrics shows its cover meanwhile.
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
     val details: @Composable () -> Unit = {
-        NowPlayingDetails(player, sourceLabel, peak, driver, driverRoute, gainLabel, dspOn, bluetoothLabel, qualityLabel, onDacVolume, restorationButton)
+        NowPlayingDetails(player, sourceLabel, peak, driver, driverRoute, gainLabel, dspOn, bluetoothLabel, qualityLabel, onDacVolume, restorationButton) {
+            LyricsButton(lyrics, showLyrics) { showLyrics = it }
+        }
+    }
+    val cover: @Composable (Modifier) -> Unit = { m ->
+        val words = lyrics.takeIf { showLyrics }
+        if (words != null) LyricsView(words, player.positionMs, player::seekTo, m) else Artwork(player.artPath, m, corner = 16.dp)
     }
     val wide = LocalWindowSize.current.wide
     BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = LocalBottomBarPadding.current)) {
@@ -62,7 +80,7 @@ fun NowPlaying(
             // Sideways phone or open Fold: the cover on the left, everything else beside it.
             val art = minOf(maxHeight - 24.dp, maxWidth * 0.45f)
             Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                Artwork(player.artPath, Modifier.size(art), corner = 16.dp)
+                cover(Modifier.size(art))
                 Box(Modifier.weight(1f).fillMaxHeight().padding(start = 24.dp), contentAlignment = Alignment.Center) {
                     Column(Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) { details() }
                 }
@@ -72,7 +90,7 @@ fun NowPlaying(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Artwork(player.artPath, Modifier.widthIn(max = if (wide) 480.dp else 380.dp).fillMaxWidth().aspectRatio(1f), corner = 16.dp)
+                cover(Modifier.widthIn(max = if (wide) 480.dp else 380.dp).fillMaxWidth().aspectRatio(1f))
                 Spacer(Modifier.height(20.dp))
                 Column(Modifier.widthIn(max = 560.dp)) { details() }
             }
@@ -94,6 +112,7 @@ private fun NowPlayingDetails(
     qualityLabel: String?,
     onDacVolume: (Int) -> Unit,
     restorationButton: @Composable () -> Unit,
+    lyricsButton: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
@@ -151,6 +170,7 @@ private fun NowPlayingDetails(
         Row(verticalAlignment = Alignment.CenterVertically) {
             FavoriteButton(player.currentUri)
             SleepTimerButton()
+            lyricsButton()
         }
 
         // Where the sound comes from and where it goes.
