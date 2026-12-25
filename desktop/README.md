@@ -4,6 +4,7 @@ Compose Desktop app (Kotlin) with a native audio engine (`native/`, C++), sharin
 app's C/C++ audio code and logo. Built by `.github/workflows/desktop.yml`, which uploads the MSI
 installer as the `all-meyn-player-windows` artifact.
 
+## Build
 Build locally (Linux, cross-compiling the engine; needs `g++-mingw-w64-x86-64-posix`, CMake, a JDK):
 
     scripts/build-ffmpeg-desktop.sh windows
@@ -17,14 +18,31 @@ Core tests on Linux: `scripts/build-ffmpeg-desktop.sh linux`, then
 
 Then on Windows: `gradlew -p desktop run` (or `test`, `packageMsi`).
 
-Kotlin shared with the Android app (DSP settings, headphone EQ, convolution EQ, OPRA presets,
-EQ per output, glass styles, playlists, library models) is copied in by the `sharedSources` Gradle
-task; CI's desktop path filter lists those files.
+## What's in it
+- **Output:** WASAPI shared and exclusive (bit-perfect PCM, DoP) and ASIO (bit-perfect PCM, native DSD,
+  each driver's control panel); gapless playback; DAC volume; a DAC screen for the outputs.
+- **Library:** albums, artists, composers, genres, songs, folders, search, sorting, CUE sheets, lyrics,
+  playlists (M3U import and export), favorites and history, and a queue that's remembered.
+- **Sound:** the same Restoration Engine as on Android, with auto settings per song and settings for a song,
+  album or output (see the [root README](../README.md#restoration-engine)); Headphone EQ (parametric, OPRA
+  presets, convolution), with its own switch; crossfeed, low-volume listening, ReplayGain.
+- **Windows:** mini player, sleep timer, media keys, Liquid Glass with a light theme that follows Windows,
+  settings export and import, and an MSI installer versioned from `version.txt`.
 
-What's in it: WASAPI shared and exclusive (bit-perfect PCM, DoP) and ASIO (bit-perfect PCM, native
-DSD, each driver's control panel); gapless playback; library, search, queue, playlists, shuffle and
-repeat, ReplayGain; the Restoration Engine (the Android DSP chain: De-clipper, Vocal & Detail, Bass, Impact,
-Compressor / Expander and a true-peak limiter, which bring back detail, air and dynamics lost in mastering and lossy encoding;
-see the root README) with the RE button on the player bar, Headphone EQ (parametric + OPRA
-presets, Convolution EQ, EQ per output; its own switch) and a DAC screen for the outputs; DAC volume; media keys and shortcuts; Liquid Glass with a light theme that
-follows Windows; MSI installer, versioned from `version.txt` (see the root README for releases).
+## Keyboard shortcuts
+| Keys | |
+|---|---|
+| Space | Play / pause |
+| Ctrl + → / ← | Next / previous song |
+| Shift + → / ← | Forward / back 10 s |
+| Ctrl + ↑ / ↓ | Volume up / down |
+| Ctrl + M | Mute |
+| Ctrl + S / Ctrl + R | Shuffle / repeat |
+| Ctrl + F | Search |
+| Esc | Back |
+
+## Shared code
+Kotlin shared with the Android app (engine settings, song analysis rules, EQs, playlists, lyrics, history,
+library models and more) is copied in by the `sharedSources` task in `build.gradle.kts`. When you add a file
+there, also add it to both path filters in `.github/workflows/desktop.yml`, or changes to it won't build the
+Windows app.
