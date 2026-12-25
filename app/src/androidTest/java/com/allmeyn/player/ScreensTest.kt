@@ -62,6 +62,20 @@ class ScreensTest {
                 controller.prepare()
                 controller.play()
             }
+            // (a slow emulator may take a while to start the first song)
+            val until = System.currentTimeMillis() + 30_000
+            var state = ""
+            while (System.currentTimeMillis() < until) {
+                var playing = false
+                sync {
+                    playing = controller.isPlaying
+                    state = "items ${controller.mediaItemCount}, state ${controller.playbackState}, playWhenReady ${controller.playWhenReady}, " +
+                        "suppressed ${controller.playbackSuppressionReason}, connected ${controller.isConnected}, error ${controller.playerError?.cause}"
+                }
+                if (playing) break
+                Thread.sleep(300)
+            }
+            sync { assertTrue("the song didn't start: $state", controller.isPlaying) }
             press("Restoration Engine", AccessibilityNodeInfo.ACTION_CLICK)  // the mini player's button: on
             Thread.sleep(4000)
             assertTrue("the button didn't switch the engine on", DspSettings.live.enabled)
@@ -129,7 +143,7 @@ class ScreensTest {
         val done = CountDownLatch(1)
         var failure: Throwable? = null
         main.post { try { block() } catch (t: Throwable) { failure = t } finally { done.countDown() } }
-        done.await(10, TimeUnit.SECONDS)
+        assertTrue("the main thread is stuck", done.await(20, TimeUnit.SECONDS))
         failure?.let { throw it }
     }
 }
