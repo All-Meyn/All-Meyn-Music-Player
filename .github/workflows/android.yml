@@ -112,7 +112,7 @@ jobs:
           target: google_apis
           disable-animations: true
           disk-size: 3000M
-          script: ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.allmeyn.player.EngineSwitchTest || (adb logcat -d -b crash -b main | grep -E 'FATAL|AndroidRuntime|DEBUG|ExoPlayer|All-Meyn|TestRunner|libc' | tail -250; exit 1)
+          script: ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.allmeyn.player.ScreensTest || (adb logcat -d -b crash -b main | grep -E 'FATAL|AndroidRuntime|DEBUG|Caused|\sat |ExoPlayer|All-Meyn|TestRunner|libc' | tail -250; exit 1)
 
       - uses: actions/upload-artifact@v6
         if: always()
