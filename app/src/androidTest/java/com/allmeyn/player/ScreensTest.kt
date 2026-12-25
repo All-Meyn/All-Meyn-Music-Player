@@ -152,7 +152,11 @@ class ScreensTest {
         val done = CountDownLatch(1)
         var failure: Throwable? = null
         main.post { try { block() } catch (t: Throwable) { failure = t } finally { done.countDown() } }
-        assertTrue("the main thread is stuck", done.await(20, TimeUnit.SECONDS))
+        if (!done.await(20, TimeUnit.SECONDS)) {
+            // (a few looks: where it is each time tells a freeze from slow drawing)
+            val at = (1..3).joinToString("\n--\n") { Thread.sleep(700); Looper.getMainLooper().thread.stackTrace.take(30).joinToString("\n") }
+            throw AssertionError("the main thread is stuck (now done: ${done.count == 0L}) at\n$at")
+        }
         failure?.let { throw it }
     }
 }
