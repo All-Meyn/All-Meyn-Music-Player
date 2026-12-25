@@ -38,7 +38,7 @@ SHA-256 checksums in `SHA256SUMS.txt`, and the [release notes](docs/release-note
 
 ## Features
 **Playback**
-- Lossless and high-res: FLAC, ALAC, WAV/AIFF, APE, WavPack, plus MP3, AAC, Opus, Vorbis and more.
+- Lossless and high-res: FLAC, ALAC, WAV/AIFF, APE, WavPack, plus MP3, AAC, Opus and Vorbis.
 - DSD (DSF/DFF, DSD64–DSD512): native DSD or DoP to a DSD-capable DAC, otherwise high-rate PCM.
 - **Android:** All-Meyn's own USB audio driver bypasses Android's mixer for bit-perfect output (native DSD up to DSD512, DoP up to DSD256). Without it, it uses Android 14+'s bit-perfect mixer where the DAC supports it.
 - **Windows:** WASAPI exclusive (bit-perfect at the song's own rate), WASAPI shared, and ASIO (including native DSD and each driver's control panel).
@@ -48,7 +48,7 @@ SHA-256 checksums in `SHA256SUMS.txt`, and the [release notes](docs/release-note
 
 **Library**
 - Albums, artists, composers, genres, songs and folders, sorted by title, artist, year or date added. CUE sheets are supported.
-- Playlists, with M3U import and export; Favorites, Recently added, Recently played and Most played fill themselves.
+- Playlists, with M3U import and export; favorites; Recently added, Recently played and Most played fill themselves.
 - **Lyrics**, offline: from `.lrc` files or the songs' own tags. Timed lyrics follow the song.
 - Work and Movement headings for classical music.
 - Now playing says whether a file is really high-res, or upsampled, padded or made from a lossy file.
