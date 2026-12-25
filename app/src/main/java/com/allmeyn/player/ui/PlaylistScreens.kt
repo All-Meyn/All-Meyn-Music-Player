@@ -62,6 +62,7 @@ fun PlaylistsList(
     history: Map<String, SongRecord>,
     onOpenSmart: (SmartList) -> Unit,
     onOpen: (Playlist) -> Unit,
+    onImport: () -> Unit,
     onCreate: (String) -> Unit,
 ) {
     var naming by rememberSaveable { mutableStateOf(false) }
@@ -82,8 +83,11 @@ fun PlaylistsList(
             }
         }
         item {
-            Button(onClick = { naming = true }, modifier = Modifier.padding(16.dp), glass = AppGlass.prominent()) {
-                Icon(Icons.Filled.Add, null); Text("New playlist", Modifier.padding(start = 4.dp))
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { naming = true }, glass = AppGlass.prominent()) {
+                    Icon(Icons.Filled.Add, null); Text("New playlist", Modifier.padding(start = 4.dp))
+                }
+                TextButton(onClick = onImport, modifier = Modifier.padding(start = 8.dp)) { Text("Import M3U") }
             }
             if (playlists.isEmpty()) {
                 Text(
@@ -151,6 +155,7 @@ fun PlaylistDetail(
     onRemove: (index: Int) -> Unit,
     onMove: (from: Int, to: Int) -> Unit,
     onRename: (String) -> Unit,
+    onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
     // (index in the playlist, track) for the songs found in the library
@@ -176,6 +181,7 @@ fun PlaylistDetail(
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Playlist options") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, glass = AppGlass.panel) {
                         DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                        DropdownMenuItem(text = { Text("Export as M3U") }, onClick = { menu = false; onExport() })
                         DropdownMenuItem(text = { Text("Delete playlist") }, onClick = { menu = false; confirmDelete = true })
                     }
                 }
