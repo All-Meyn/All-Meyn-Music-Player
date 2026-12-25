@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.view.FrameMetrics
 import android.view.Window
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -139,6 +140,7 @@ object FrameStats {
 @Composable
 fun GlassTrialSetting() {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     Column {
         Text("Glass style (trial)", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
         Text(
@@ -149,7 +151,14 @@ fun GlassTrialSetting() {
             listOf(false to "Current", true to "Haze").forEach { (haze, label) ->
                 FilterChip(
                     selected = GlassTrial.haze == haze,
-                    onClick = { GlassTrial.set(context, haze) },
+                    onClick = {
+                        if (GlassTrial.haze != haze) {
+                            GlassTrial.set(context, haze)
+                            // Start the screen afresh (it comes back here): Liquid Glass elements added to a
+                            // screen that's already up stay missing or misplaced until something moves.
+                            activity?.recreate()
+                        }
+                    },
                     glass = if (GlassTrial.haze == haze) AppGlass.prominent() else AppGlass.regular,
                     label = { Text(label) },
                 )
