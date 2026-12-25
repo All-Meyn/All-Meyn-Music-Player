@@ -60,9 +60,9 @@ class SongSettingsTest {
 
     @Test fun gentleAsHeard() {
         SongSettings.save("a1", SongSettings.Scope.SONG, base.copy(gentleRating = true))
-        assertEquals(1f, SongSettings.resolve(base, "a1").toNativeValues().let { it[it.size - 8] }, 0f)
+        assertEquals(1f, SongSettings.resolve(base, "a1").toNativeValues().let { it[it.size - 9] }, 0f)
         SongSettings.save("b1", SongSettings.Scope.SONG, base.copy(gentleRating = true, autoPerSong = false))  // (didn't count)
-        assertEquals(0f, SongSettings.resolve(base, "b1").toNativeValues().let { it[it.size - 8] }, 0f)
+        assertEquals(0f, SongSettings.resolve(base, "b1").toNativeValues().let { it[it.size - 9] }, 0f)
     }
 
     @Test fun savedAndReadBack() {

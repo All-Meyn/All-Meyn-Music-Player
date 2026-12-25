@@ -73,7 +73,7 @@ jobjectArray toJava(JNIEnv* env, const std::vector<std::string>& items) {
  */
 bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, allmeyn::dsp::Params& p) {
     using allmeyn::dsp::kMaxEqBands;
-    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 13;
+    constexpr int kValues = 16, kEqHead = 3, kMaxValues = kValues + kEqHead + 4 * kMaxEqBands + 14;
     if (!values || !order || env->GetArrayLength(values) < kValues || env->GetArrayLength(order) < allmeyn::dsp::kNumProcessors) return false;
     const jsize length = std::min<jsize>(env->GetArrayLength(values), kMaxValues);
     jfloat v[kMaxValues] = {};
@@ -109,6 +109,7 @@ bool paramsFrom(JNIEnv* env, jfloatArray values, jintArray order, allmeyn::dsp::
         if (length > convAt + 10) p.deepBassPercent = v[convAt + 10];
         p.harshOn = length > convAt + 11 && v[convAt + 11] != 0;  // then Harshness Control: on, amount
         if (length > convAt + 12) p.harshPercent = v[convAt + 12];
+        if (length > convAt + 13) p.lowVolumeDb = v[convAt + 13];  // then low-volume listening
     }
     for (int i = 0; i < allmeyn::dsp::kNumProcessors; i++) p.order[i] = o[i];
     return true;

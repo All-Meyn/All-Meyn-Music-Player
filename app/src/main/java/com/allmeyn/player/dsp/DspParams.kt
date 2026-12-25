@@ -84,6 +84,15 @@ data class DspParams(
      */
     val crossfeed: Int = 0,
     /**
+     * Low-volume listening (independent of the Restoration Engine): stronger bass the further the
+     * output's volume is below the usual one ([OutputEngineStore.usualDb]), as the ear needs.
+     * 100 % = ISO 226's curves in full.
+     */
+    val lowVolumeOn: Boolean = false,
+    val lowVolumePercent: Float = 75f,
+    /** (Not saved) how far the volume is below the usual one now, dB. */
+    val lowVolumeDropDb: Float = 0f,
+    /**
      * Hold-to-compare (not saved): while held, the chain plays the music untouched by the Restoration
      * Engine, crossfeed and the EQs, turned down or up to their loudness, so the two compare fairly.
      */
@@ -119,6 +128,7 @@ data class DspParams(
             volumeDb = volumeDb.coerceIn(-40f, 10f),
             preGainDb = preGainDb.coerceIn(-12f, 0f),
             crossfeed = crossfeed.coerceIn(0, 3),
+            lowVolumePercent = lowVolumePercent.coerceIn(0f, 100f),
             eq = eq.sanitized(),
             convGainDb = convGainDb.coerceIn(-30f, 10f),
             order = CHAIN,
@@ -150,10 +160,13 @@ data class DspParams(
     val restorationActive: Boolean get() = enabled && (preGainDb != 0f || declipOn || declipAuto || companderOn || bassOn || impactOn || vocalOn || deepBassOn || harshOn || volumeDb != 0f)
 
     /** Whether the chain changes the audio at all: the Restoration Engine or either EQ. */
-    val processes: Boolean get() = restorationActive || eqActive || convActive || crossfeed > 0
+    val processes: Boolean get() = restorationActive || eqActive || convActive || crossfeed > 0 || lowVolumeOn
 
-    /** Without the hold buttons (compare, the changes): what the settings are. */
-    val unheld: DspParams get() = copy(compare = false, delta = false)
+    /** How much stronger low-volume listening makes the bass now, dB: 0.53 per dB of volume at 100 %, 12 at most. */
+    val lowVolumeShelfDb: Float get() = if (lowVolumeOn) (0.53f * lowVolumePercent / 100f * lowVolumeDropDb).coerceIn(0f, 12f) else 0f
+
+    /** Without the hold buttons (compare, the changes) and the volume of the moment: what the settings are. */
+    val unheld: DspParams get() = copy(compare = false, delta = false, lowVolumeDropDb = 0f)
 
     /** The convolution EQ changes the audio (on, with a filter). */
     val convActive: Boolean get() = convOn && conv.isSet
@@ -193,6 +206,8 @@ data class DspParams(
         if (enabled && deepBassOn) 1f else 0f, deepBassPercent,
         // then Harshness Control: on, amount
         if (enabled && harshOn) 1f else 0f, harshPercent,
+        // then low-volume listening: the bass shelf now, dB
+        lowVolumeShelfDb,
     )
 
     fun toNativeOrder() = order.map { it.id }.toIntArray()

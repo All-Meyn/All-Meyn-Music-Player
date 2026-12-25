@@ -33,6 +33,8 @@ constexpr float kPivotSilenceDb = -70.0f;   // quieter than this doesn't move th
 constexpr float kBassCrossoverHz = 150.0f;   // Bass Restoration acts below 150 Hz (Tetra's LF band)
 constexpr float kMaxBassExtraRatio = 0.5f;   // 100 % Bass = +0.5 on the ratio
 constexpr float kMaxExpansionPercent = 50.0f;
+constexpr float kMaxLowVolumeDb = 12.0f;
+constexpr double kLowVolumeSeconds = 0.3;  // (it moves the whole level: glides)
 constexpr float kMaxUpDb = 12.0f;
 constexpr float kMaxDownDb = -40.0f;
 constexpr float kMaxImpactDb = 12.0f;
@@ -1060,6 +1062,7 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
                         &declipMix, &limiterMix, &compareMix, &deltaMix, &crossfeedMix,
                         &deepBassMix, &deepBassAmount, &harshMix, &harshAmount})
         s->reset(sr, kSmoothingSeconds);
+    lowVolume.reset(sr, kLowVolumeSeconds);
     reset();
 }
 
@@ -1093,6 +1096,7 @@ void Chain::reset() {
     std::fill(cmpRing.begin(), cmpRing.end(), 0.0f);  // (the loudness match keeps its reading, like the meter)
     compFresh = bassFresh = impFresh = vocFresh = eqFresh = convFresh = declipFresh = crossfeedFresh = deepBassFresh = harshFresh = true;  // (not the limiter: it keeps its level)
     dryCompOn = dryImpOn = dryBassOn = false;
+    lowVolumeOn = false;
     m = Meters {};
 }
 
@@ -1227,6 +1231,7 @@ void Chain::setParams(const Params& p) {
     bassPivot.set(p.bassTransitionDb, snapNow);
     impactAmount.set(clampf(p.impactPercent, 0.0f, 100.0f) / 100.0f, snapNow);
     volumeDb.set(p.volumeDb, snapNow);
+    lowVolume.set(clampf(p.lowVolumeDb, 0.0f, kMaxLowVolumeDb), snapNow);
     preGainDb.set(p.preGainDb, snapNow);
     vocalMix.set(p.vocalOn ? 1.0f : 0.0f, snapNow);
     presence.set(clampf(p.presencePercent, 0.0f, 100.0f) / 100.0f, snapNow);
@@ -1608,6 +1613,45 @@ void Chain::runCrossfeed(float x[kMaxChannels], int n) {
     x[1] += mix * (r - x[1]);
 }
 
+/**
+ * One gentle low shelf: ISO 226:2003's equal-loudness curves, taken from 80 phon down, are a shelf at
+ * 155 Hz with Q 0.4 that rises 0.53 dB per dB of volume (within 0.3 dB of them from 30 Hz to 5 kHz down
+ * to 24 dB below; their small rise above 8 kHz is left out).
+ */
+void Chain::designLowVolume(float db) {
+    const float A = std::pow(10.0f, db / 40.0f), k = 1.0f / 0.4f;
+    const float g = (float) (std::tan(kPi * 155.0 / sr) / std::sqrt((double) A));
+    lvA1 = 1.0f / (1.0f + g * (g + k));
+    lvA2 = g * lvA1;
+    lvA3 = g * lvA2;
+    lvM1 = k * (A - 1.0f);
+    lvM2 = A * A - 1.0f;
+    lvGain = 1.0f / (A * A);
+}
+
+void Chain::runLowVolume(float x[kMaxChannels], int n) {
+    const float db = lowVolume.next();
+    if (db <= 0 && lowVolume.idle()) { lowVolumeOn = false; return; }
+    if (!lowVolumeOn) {
+        lowVolumeOn = true;
+        lvCount = 0;
+        for (int c = 0; c < kMaxChannels; c++) lvZ1[c] = lvZ2[c] = 0;
+        designLowVolume(db);
+    } else if (!lowVolume.idle() || lvCount > 0) {  // moving (and once more when it has arrived)
+        if (++lvCount >= 16) { designLowVolume(db); lvCount = lowVolume.idle() ? 0 : 1; }
+    }
+    for (int c = 0; c < n; c++) {
+        const float v3 = x[c] - lvZ2[c];
+        const float v1 = lvA1 * lvZ1[c] + lvA2 * v3;
+        const float v2 = lvZ2[c] + lvA2 * lvZ1[c] + lvA3 * v3;
+        lvZ1[c] = 2.0f * v1 - lvZ1[c];
+        lvZ2[c] = 2.0f * v2 - lvZ2[c];
+        snap(lvZ1[c]);
+        snap(lvZ2[c]);
+        x[c] = lvGain * (x[c] + lvM1 * v1 + lvM2 * v2);
+    }
+}
+
 void Chain::process(float* data, int frames) {
     takeOfferedConvolution();  // a new convolution kernel, if one was handed over
     float peak = 0, minGain = 1;
@@ -1697,6 +1741,7 @@ void Chain::process(float* data, int frames) {
             const float cm = compareMix.next();
             if (cm > 0) for (int c = 0; c < chans; c++) x[c] += cm * (matchGain * orig[c] - x[c]);
         }
+        runLowVolume(x, chans);
         const float vol = dbToGain(volumeDb.next());
         for (int c = 0; c < chans; c++) x[c] *= vol;
         if (limiterRuns) {
