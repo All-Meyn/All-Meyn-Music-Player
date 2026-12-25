@@ -62,6 +62,7 @@ fun main() = application {
         // (Nothing queued: leave the file; emptying the queue is saved by App's loop.)
         player.snapshot()?.let { com.allmeyn.desktop.library.QueueStore.write(library.queueFile, it) }
         library.history.flush()
+        library.playlists.flush()
         com.allmeyn.player.dsp.SongSettings.flush()
         player.close()
         exitApplication()

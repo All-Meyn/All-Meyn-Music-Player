@@ -9,7 +9,7 @@
 # building the engine (desktop/native). Both targets get the same components.
 set -euo pipefail
 
-FFMPEG_TAG="n7.1.5"  # keep in step with scripts/build-ffmpeg.sh (Android)
+FFMPEG_TAG="n7.1.6"  # keep in step with scripts/build-ffmpeg.sh (Android)
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET="${1:?usage: build-ffmpeg-desktop.sh windows|linux [ffmpeg-source-dir]}"
 SRC="${2:-$ROOT/build/ffmpeg-src}"
