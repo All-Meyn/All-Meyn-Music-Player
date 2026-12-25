@@ -10,7 +10,7 @@ plugins {
 dependencies {
     // Direct coordinates (the plugin's compose.* aliases are deprecated since 1.10).
     implementation("org.jetbrains.compose.desktop:desktop-jvm-windows-x64:1.13.0")
-    implementation("org.jetbrains.compose.material3:material3:1.13.0") // the Material3 aligned with it
+    implementation("org.jetbrains.compose.material3:material3:1.12.0-alpha03") // not newer: Liquid Glass 1.0.0's slider calls a function that 1.13's Material3 removed (GlassControlsTest)
     // Liquid Glass (Apache-2.0), the same version as the Android app; its desktop JVM (Skia) variant.
     implementation("dev.shayxo.liquidglass:liquidglass:1.0.0")
     implementation("dev.shayxo.liquidglass:liquidglass-material3:1.0.0")
