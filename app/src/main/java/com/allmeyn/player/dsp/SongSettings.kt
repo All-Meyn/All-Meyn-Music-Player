@@ -76,6 +76,17 @@ object SongSettings {
         put(keyOf(song, scopeOf(song) ?: return) ?: return, null)
     }
 
+    /** What's saved for songs and for albums, by uri / album key (settings export). */
+    fun songs(): Map<String, DspParams> = saved("s:")
+    fun albumsSaved(): Map<String, DspParams> = saved("a:")
+    private fun saved(kind: String) = _state.value.filterKeys { it.startsWith(kind) }.mapKeys { it.key.substring(2) }
+
+    /** Settings import: replaces what's saved for the same songs and albums, keeps the rest. */
+    fun import(songs: Map<String, DspParams>, albums: Map<String, DspParams>) {
+        val new = songs.mapKeys { songKey(it.key) } + albums.mapKeys { albumKey(it.key) }
+        if (new.isNotEmpty()) change { it + new }
+    }
+
     /**
      * The settings screen changed what [song] plays with to [shown]. If it has saved settings, the
      * engine's part is saved there and the rest is for everything; returns the new settings for everything.
@@ -86,11 +97,13 @@ object SongSettings {
         return shown.withEngine(global).copy(autoPerSong = global.autoPerSong, ownSettings = false)
     }
 
+    private fun put(key: String, p: DspParams?) = change { if (p == null) it - key else it + (key to p) }
+
     @Synchronized
-    private fun put(key: String, p: DspParams?) {
+    private fun change(edit: (Map<String, DspParams>) -> Map<String, DspParams>) {
         val old = _state.value
-        if (old[key] == p) return
-        val next = if (p == null) old - key else old + (key to p)
+        val next = edit(old)
+        if (next == old) return
         _state.value = next
         version++
         val f = file ?: return

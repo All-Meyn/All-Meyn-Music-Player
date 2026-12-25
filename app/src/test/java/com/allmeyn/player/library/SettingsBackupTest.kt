@@ -7,6 +7,7 @@ import com.allmeyn.player.dsp.EqBand
 import com.allmeyn.player.dsp.EqFilterType
 import com.allmeyn.player.dsp.EqProfile
 import com.allmeyn.player.dsp.GraphicPoint
+import com.allmeyn.player.dsp.SongSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -55,5 +56,39 @@ class SettingsBackupTest {
         assertEquals(listOf("C:/Music/a.flac", "C:/Music/c.flac", "C:/Music/b.flac"), SettingsBackup.match(refs, lib).map { it.uri })
         val phone = listOf(track("content://x/1", "Urgent", "Foreigner", "4"))
         assertEquals(listOf(SettingsBackup.SongRef("Urgent", "Foreigner", "4")), SettingsBackup.refs(listOf("content://x/1", "gone"), phone))
+    }
+
+    // Favorites, history and settings saved for songs and albums, from one device's library to another's.
+    @Test fun libraryPart() {
+        val pc = listOf(track("C:/a.flac", "Urgent", "Foreigner", "4"), track("C:/b.flac", "Bleu", "Air", "Moon"), track("C:/c.flac", "Only here", "X", "Y"))
+        val phone = listOf(track("content://1", "Urgent", "Foreigner", "4"), track("content://2", "Bleu", "Air", "Moon"))
+        val records = mapOf("C:/a.flac" to SongRecord(100, 500, 7, 900), "C:/b.flac" to SongRecord(200), "C:/c.flac" to SongRecord(300, 1, 1, 1))
+        val own = DspParams(deepBassOn = true, deepBassPercent = 33f)
+        val album = LibraryIndex.albumKey(pc[1])
+        val text = SettingsBackup.encode(
+            DspParams(), emptyList(), "", emptyList(), "engines\n\tx",
+            SettingsBackup.history(records, pc), SettingsBackup.songSettings(mapOf("C:/a.flac" to own), pc), listOf(album to own.copy(harshOn = true)),
+        )
+        val c = SettingsBackup.decode(text)!!
+        assertEquals("engines\n\tx", c.outputEngines)
+        assertEquals(3, c.history.size)
+        val dir = java.nio.file.Files.createTempDirectory("backup").toFile().also { it.deleteOnExit() }
+        SongSettings.init(java.io.File(dir, "s.tsv"))
+        val history = SongHistory(java.io.File(dir, "h.tsv")) { 1000 }
+        history.played("content://1")  // (played once here, at 1000)
+        repeat(2) {  // twice adds nothing
+            assertEquals("1 favorites, the history of 1 played songs, settings for 2 songs and albums", SettingsBackup.importLibrary(c, phone, history))
+            assertEquals(SongRecord(100, 500, 7, 1000), history.state.value["content://1"])
+            assertEquals(SongRecord(200), history.state.value["content://2"])
+            assertEquals(2, history.state.value.size)
+        }
+        assertEquals(own, SongSettings.songs()["content://1"])
+        assertEquals(own.copy(harshOn = true), SongSettings.albumsSaved()[LibraryIndex.albumKey(phone[1])])
+        // A file from before these: nothing changes.
+        val old = SettingsBackup.decode(text.substringBefore("@@output-engines"))!!
+        assertNull(old.outputEngines)
+        assertEquals("", SettingsBackup.importLibrary(old, phone, history))
+        history.flush(); SongSettings.flush()
+        SongSettings.init(java.io.File(dir, "none"))  // (shared with the other tests)
     }
 }

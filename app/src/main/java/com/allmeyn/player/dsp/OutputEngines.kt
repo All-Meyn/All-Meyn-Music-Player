@@ -66,13 +66,35 @@ class OutputEngineStore(private val file: File) {
     private fun load() {
         if (loaded) return
         loaded = true
-        val lines = try { file.takeIf { it.isFile }?.readLines() } catch (e: Exception) { null } ?: return
-        if (lines.firstOrNull() != HEADER) return
+        parse(try { file.takeIf { it.isFile }?.readText() } catch (e: Exception) { null } ?: return)
+    }
+
+    private fun parse(text: String) {
+        val lines = text.replace("\r", "").split('\n')
+        if (lines.first() != HEADER) return
+        on = "enabled" in lines
         for (line in lines.drop(1)) {
-            if (line == "enabled") { on = true; continue }
             val f = line.split('\t')
             if (f.size != 4) continue
-            saved[SongHistory.unescape(f[0])] = Saved(SongHistory.unescape(f[1]), decode(f[3]), f[2].toFloatOrNull()?.takeIf { it.isFinite() })
+            val key = SongHistory.unescape(f[0])
+            // (a usual volume known here stays: it's this device's own)
+            val usual = saved[key]?.usualDb ?: f[2].toFloatOrNull()?.takeIf { it.isFinite() }
+            saved[key] = Saved(SongHistory.unescape(f[1]), decode(f[3]) ?: saved[key]?.engine, usual)
+        }
+    }
+
+    /** Everything remembered, as the file holds it (settings export). */
+    fun exportText(): String = synchronized(this) { load(); text() }
+
+    /** Settings import: [text]'s outputs replace the same outputs here (others are kept); its on/off too. */
+    fun importText(text: String) = synchronized(this) { load(); parse(text); write() }
+
+    private fun text() = buildString {
+        append(HEADER).append('\n')
+        if (on) append("enabled\n")
+        for ((k, s) in saved) {
+            append(SongHistory.escape(k)).append('\t').append(SongHistory.escape(s.label)).append('\t')
+            append(s.usualDb ?: "-").append('\t').append(s.engine?.let(::encode) ?: "-").append('\n')
         }
     }
 
@@ -80,14 +102,7 @@ class OutputEngineStore(private val file: File) {
         try {
             file.parentFile?.mkdirs()
             val tmp = File(file.path + ".tmp")
-            tmp.writeText(buildString {
-                append(HEADER).append('\n')
-                if (on) append("enabled\n")
-                for ((k, s) in saved) {
-                    append(SongHistory.escape(k)).append('\t').append(SongHistory.escape(s.label)).append('\t')
-                    append(s.usualDb ?: "-").append('\t').append(s.engine?.let(::encode) ?: "-").append('\n')
-                }
-            })
+            tmp.writeText(text())
             if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }  // (Windows won't rename over a file)
         } catch (e: Exception) {
             System.err.println("All-Meyn: couldn't save ${file.name}: $e")

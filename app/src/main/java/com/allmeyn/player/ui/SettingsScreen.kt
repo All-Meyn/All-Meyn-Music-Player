@@ -94,8 +94,8 @@ private fun BackupSection() {
         }
     }
     Text(
-        "Export saves the Restoration Engine and EQ settings, your saved EQs, the EQ per output and your playlists in one file, " +
-            "to import in the Windows app or on another phone. Playlists find their songs by title, artist and album. " +
+        "Export saves the Restoration Engine and EQ settings, your saved EQs, what each output remembers, your playlists, favorites and play history, and settings saved for songs, in one file, " +
+            "to import in the Windows app or on another phone. Songs are found by title, artist and album. " +
             "Impulse-response WAVs aren't included.",
         style = MaterialTheme.typography.bodySmall,
     )

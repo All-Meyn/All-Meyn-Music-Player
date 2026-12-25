@@ -58,4 +58,22 @@ class OutputEnginesTest {
         f.writeText("something else\n")
         assertNull(OutputEngineStore(f).usualDb(dac.key))
     }
+
+    @Test fun exportAndImport() {
+        val a = OutputEngineStore(file())
+        a.setEnabled(true, dac, onDac)
+        a.setUsualDb(dac, -20f)
+        val f = file()
+        val b = OutputEngineStore(f)
+        b.setUsualDb(speaker, -5f)
+        b.setUsualDb(dac, -9f)
+        b.importText(a.exportText())
+        val again = OutputEngineStore(f)
+        assertTrue(again.enabled)
+        assertEquals(onDac, again.switchTo(dac, DspParams()))
+        assertEquals(-9f, again.usualDb(dac.key)!!, 0f)      // this device's own volume stays
+        assertEquals(-5f, again.usualDb(speaker.key)!!, 0f)
+        b.importText("nonsense")
+        assertTrue(b.enabled)
+    }
 }

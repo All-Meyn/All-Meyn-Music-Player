@@ -49,6 +49,14 @@ class SongHistory(private val file: File, private val now: () -> Long = System::
         save(old + new.associate { t -> t.uri to (old[t.uri] ?: SongRecord()).copy(added = if (first) t.modified.coerceIn(1, time) else time) })
     }
 
+    /** Another device's records (settings import), merged into these. */
+    @Synchronized
+    fun import(records: Map<String, SongRecord>) {
+        if (records.isEmpty()) return
+        val old = _state.value
+        save(old + records.mapValues { (u, r) -> old[u]?.let { merge(it, r) } ?: r })
+    }
+
     @Synchronized
     private fun update(uri: String, change: (SongRecord) -> SongRecord) {
         if (uri.isEmpty()) return
@@ -98,6 +106,13 @@ class SongHistory(private val file: File, private val now: () -> Long = System::
 
     companion object {
         const val HEADER = "allmeyn-history\t1"
+        /** Both kept: the earlier date added, a favorite in either, the higher count (importing twice adds nothing). */
+        fun merge(a: SongRecord, b: SongRecord) = SongRecord(
+            added = if (a.added > 0 && b.added > 0) minOf(a.added, b.added) else maxOf(a.added, b.added),
+            favorite = if (a.favorite > 0) a.favorite else b.favorite,
+            plays = maxOf(a.plays, b.plays), lastPlayed = maxOf(a.lastPlayed, b.lastPlayed),
+        )
+
         /** The longest a list gets (favorites: all of them). */
         const val LIMIT = 100
 

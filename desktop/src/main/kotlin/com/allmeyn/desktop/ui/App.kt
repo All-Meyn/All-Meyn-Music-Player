@@ -129,9 +129,11 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
         if (new.unheld != old.unheld) currentOutput?.let { outputEngines.remember(it, new) }
     }
     // Settings import (SettingsBackup, shared with Android): sound settings, saved EQs (same names
-    // replaced), the EQ per output, playlists (same names replaced; songs matched by tags).
+    // replaced), what each output remembers, playlists (same names replaced), favorites, history and
+    // settings saved for songs (songs matched by tags).
     fun importSettings(text: String): String {
         val c = SettingsBackup.decode(text) ?: return "That isn't an All-Meyn settings file."
+        c.outputEngines?.let { outputEngines.importText(it); enginesPerOutput = outputEngines.enabled }  // (first: the settings below are then the output in use's)
         c.dsp?.let { setDsp(it) }
         val eqs = DesktopEqProfiles()
         c.eqProfiles.forEach { eqs.save(it) }
@@ -146,8 +148,10 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
             library.playlists.all.filter { it.name == name }.forEach { library.playlists.delete(it.id) }
             library.playlists.create(name, songs.map { it.uri })
         }
+        val more = SettingsBackup.importLibrary(c, tracks, library.history)
         return "Imported the sound settings, ${c.eqProfiles.size} saved EQs and ${c.playlists.size} playlists" +
-            (if (c.playlists.isNotEmpty()) " ($found songs found" + (if (missing > 0) ", $missing not in this library" else "") + ")" else "") + "."
+            (if (c.playlists.isNotEmpty()) " ($found songs found" + (if (missing > 0) ", $missing not in this library" else "") + ")" else "") + "." +
+            (if (more.isNotEmpty()) " Also $more." else "")
     }
     LaunchedEffect(output) {
         while (true) {
@@ -375,6 +379,9 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
                                 SettingsBackup.encode(
                                     dsp.unheld, DesktopEqProfiles().load(), outputEqs.exportText(),
                                     library.playlists.all.map { it.name to SettingsBackup.refs(it.uris, tracks) },
+                                    outputEngines.exportText(),
+                                    SettingsBackup.history(library.history.state.value, tracks),
+                                    SettingsBackup.songSettings(SongSettings.songs(), tracks), SongSettings.albumsSaved().toList(),
                                 )
                             },
                             onImportSettings = { text -> importSettings(text) },
