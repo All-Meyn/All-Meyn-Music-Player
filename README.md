@@ -30,18 +30,28 @@ SHA-256 checksums in `SHA256SUMS.txt`.
 - DSD (DSF/DFF, DSD64–DSD512): native DSD or DoP to a DSD-capable DAC, otherwise high-rate PCM.
 - **Android:** All-Meyn's own USB audio driver bypasses Android's mixer for bit-perfect output (native DSD up to DSD512, DoP up to DSD256). Without it, it uses Android 14+'s bit-perfect mixer where the DAC supports it.
 - **Windows:** WASAPI exclusive (bit-perfect at the song's own rate), WASAPI shared, and ASIO (including native DSD and each driver's control panel).
-- Gapless playback, shuffle and repeat, playlists, ReplayGain (track or album), and a queue that's remembered.
+- Gapless playback, shuffle and repeat, a queue that's remembered, and a sleep timer.
+- ReplayGain (track or album). Files without tags get theirs from their measured loudness.
+- **Android:** Android Auto, a home-screen widget, and the Bluetooth codec and bit rate on Now playing.
+
+**Library**
+- Albums, artists, composers, genres, songs and folders, sorted by title, artist, year or date added. CUE sheets are supported.
+- Playlists, with M3U import and export; Favorites, Recently added, Recently played and Most played fill themselves.
+- **Lyrics**, offline: from `.lrc` files or the songs' own tags. Timed lyrics follow the song.
+- Now playing says whether a file is really high-res, or upsampled, padded or made from a lossy file.
+- Settings, EQs, playlists, favorites and history export to one file that both apps read.
 
 **Sound**
 - **Restoration Engine** <img src="docs/restoration-engine-icon.png" height="16" alt="RE">: brings back vocal detail, air, bass and punch that mastering and lossy encoding took out ([what it does](#restoration-engine)). Tap the RE button next to the play controls to turn it on or off; hold it for a second for its settings. Off means untouched, bit-perfect audio.
 - **Headphone EQ** (its own screen and switch, with or without the Restoration Engine): a parametric EQ that imports AutoEq / EqualizerAPO files, plus a convolution EQ for impulse responses (WAV) and GraphicEQ.
 - About 12,600 built-in headphone presets from [OPRA](https://github.com/opra-project/OPRA) (search your model and tap).
-- Each output (USB DAC, Bluetooth, ASIO driver…) remembers its own EQ.
+- **Crossfeed** for headphones, and **low-volume listening**: the bass keeps its balance as you turn down.
+- Each output (USB DAC, Bluetooth, ASIO driver…) remembers its own EQ and, if you like, its own Restoration Engine settings.
 - **DAC** screen: the output, the bit-perfect USB driver or WASAPI exclusive / ASIO, DSD mode, DAC volume and diagnostics.
 
 **Look**
 - Liquid Glass interface, with the playing song's blurred cover behind it and adjustable glass frosting.
-- On Windows, a light theme that follows Windows' setting, media keys and drag-to-reorder.
+- On Windows, a light theme that follows Windows' setting, media keys, drag-to-reorder and a mini player.
 
 ## Restoration Engine
 <img src="docs/restoration-engine-icon.png" height="56" alt="Restoration Engine mark">
@@ -57,6 +67,10 @@ It starts with **Pre-gain** (−8 dB by default), which turns the music down so 
 5. **Compressor / Expander:** expands squashed dynamics or, if you prefer, evens them out, in four frequency bands.
 6. **Deep Bass** (off by default): for songs whose lowest octave is missing or weak. It makes a clean tone an octave below the upper bass (23–52 Hz) that follows each note, and adds only as much as the song lacks. This is new bass, not the original's.
 7. **Harshness Control** (off by default): turns down only the moments that stick out, such as sharp “s” sounds in a voice, and leaves the rest of the treble alone. It comes last, so it also softens what the other stages sharpen.
+
+**Auto settings per song** (on by default): All-Meyn analyses your songs and gives each one its own amounts, so a squashed master gets more restoring than a dynamic recording. The sliders show what the song playing gets; dragging one shifts every song. The phone analyses the library while it's plugged in. You can also save your own settings for a song or an album.
+
+**Hear what it does:** compare with the original at the same loudness, or play only what the engine changes.
 
 Each stage has its own switch and settings, with live meters. The Headphone EQ comes after them with its own switch, then Volume and a **true-peak limiter** that keeps the output, including the peaks between samples, at or below −1 dBTP, so rebuilt peaks and EQ boosts never clip your DAC. At a loud peak it turns the song down just enough and holds that level to the end of the song, so the volume never pumps; until it has to, it leaves the audio alone.
 
