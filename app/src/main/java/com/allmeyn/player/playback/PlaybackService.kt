@@ -62,6 +62,7 @@ class PlaybackService : MediaLibraryService() {
     private var queueKeeper: QueueKeeper? = null
     private val scope = MainScope()
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.ExperimentalApi::class)  // (dynamic scheduling off)
     override fun onCreate() {
         super.onCreate()
         val app = application as AllMeynApp
