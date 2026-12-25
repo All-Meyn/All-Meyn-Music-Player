@@ -19,7 +19,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - id: v
         name: The tag matches version.txt
         run: |
@@ -31,8 +31,8 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
@@ -42,14 +42,16 @@ jobs:
           yes | "$SDKMANAGER" "ndk;$NDK_VERSION" | tail -2
       - name: Cache FFmpeg
         id: ffmpeg-cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: app/src/main/cpp/ffmpeg
           key: ffmpeg-${{ hashFiles('scripts/build-ffmpeg.sh') }}-ndk-${{ env.NDK_VERSION }}
       - name: Build FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: scripts/build-ffmpeg.sh "$ANDROID_HOME/ndk/$NDK_VERSION"
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic  # the open-source one (the default is a commercial library)
       - name: The release signing key (repository secrets)
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -70,7 +72,7 @@ jobs:
           "$APKSIGNER" verify --print-certs "$APK" | head -3
           rm -f "$RUNNER_TEMP/release.p12"
           mkdir -p out && cp "$APK" "out/All-Meyn-Player-${{ needs.check.outputs.version }}.apk"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: release-android
           path: out/*.apk
@@ -86,11 +88,11 @@ jobs:
       contents: write  # create the release
     steps:
       # Hand-written notes for this version, if any (docs/release-notes/<version>.md).
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: docs/release-notes
           persist-credentials: false
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v8
         with:
           path: dl
       - name: Create the GitHub Release

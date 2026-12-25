@@ -136,6 +136,9 @@ class UsbAudioOutputProvider(
 
     override fun setClock(clock: Clock) = fallback.setClock(clock)
 
+    /** AudioTracks still being released (DefaultAudioSink waits for them); the driver's outputs release at once. */
+    override fun hasPendingReleases(): Boolean = fallback.hasPendingReleases()
+
     override fun release() {
         driver.removeListener(driverListener)
         fallback.release()

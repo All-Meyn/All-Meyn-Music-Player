@@ -12,7 +12,7 @@ import androidx.media3.exoplayer.source.SampleStream
 /**
  * Wraps an audio renderer to tell [CaptureAudioSink] which song each stream is: the renderer gets
  * every stream with its output offset and media period, and passes that same offset to the sink
- * when the stream's first audio arrives (Media3 1.9.3: BaseRenderer.replaceStream ->
+ * when the stream's first audio arrives (Media3 1.11.2: BaseRenderer.replaceStream ->
  * onStreamChanged -> AudioSink.setOutputStreamOffsetUs). So the sink knows exactly which song
  * starts, also gaplessly and 0.25-0.75 s before it's heard, and hands its analysis to the chain.
  *

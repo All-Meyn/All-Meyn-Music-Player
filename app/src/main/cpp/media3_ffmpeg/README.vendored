@@ -1,4 +1,4 @@
-Media3 FFmpeg audio decoder, from androidx/media tag 1.9.3 (https://github.com/androidx/media),
+Media3 FFmpeg audio decoder, from androidx/media tag 1.11.2 (https://github.com/androidx/media),
 libraries/decoder_ffmpeg. Apache License 2.0 (header in each file). Unmodified.
 
   app/src/main/cpp/media3_ffmpeg/ffmpeg_jni.cc        <- src/main/jni/ffmpeg_jni.cc

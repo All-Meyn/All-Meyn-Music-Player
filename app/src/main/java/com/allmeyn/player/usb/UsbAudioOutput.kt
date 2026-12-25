@@ -117,7 +117,7 @@ class UsbAudioOutput(
     override fun setPreferredDevice(preferredDevice: AudioDeviceInfo?) {}
 
     companion object {
-        /** DefaultAudioSink's AUDIO_OUTPUT_VOLUME_RAMP_TIME_MS (Media3 1.9). */
+        /** DefaultAudioSink's AUDIO_OUTPUT_VOLUME_RAMP_TIME_MS (Media3 1.11). */
         private const val MEDIA3_RAMP_US = 20_000L
         private const val DSD_IDLE: Byte = 0x69
 

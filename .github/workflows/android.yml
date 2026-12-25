@@ -17,10 +17,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # ubuntu-latest already ships the Android SDK (ANDROID_HOME is preset).
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
@@ -35,7 +35,7 @@ jobs:
 
       - name: Cache FFmpeg (APE/WavPack)
         id: ffmpeg-cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: app/src/main/cpp/ffmpeg
           key: ffmpeg-${{ hashFiles('scripts/build-ffmpeg.sh') }}-ndk-${{ env.NDK_VERSION }}
@@ -52,7 +52,9 @@ jobs:
             done
           done
 
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic  # the open-source one (the default is a commercial library)
 
       - name: Build debug APK, unit tests, lint, and the unsigned release APK
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug assembleRelease
@@ -84,7 +86,7 @@ jobs:
             echo "$abi: Media3 FFmpeg decoder linked, $WANT ($(stat -c %s "$JNI") bytes)"
           done
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: all-meyn-player-debug
@@ -114,7 +116,7 @@ jobs:
           disk-size: 3000M
           script: ./gradlew --no-daemon connectedDebugAndroidTest
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: emulator-test-report

@@ -1,14 +1,14 @@
 [versions]
-# AGP 9 + Kotlin 2.4: what the LiquidGlass library (1.0) is built with; it needs compileSdk 37.
-agp = "9.5.1"
-kotlin = "2.4.21"
+# AGP 9: the LiquidGlass library (1.0) needs it, and compileSdk 37.
+agp = "9.5.3"
+kotlin = "2.5.0"
 coreKtx = "1.16.0"
 activityCompose = "1.10.1"
 lifecycle = "2.9.1"
 composeBom = "2026.04.01"
 # The vendored FFmpeg decoder (app/src/main/cpp/media3_ffmpeg) must come from this same version.
 # 1.9.1 hardened session Bundles sent by other apps.
-media3 = "1.9.3"
+media3 = "1.11.2"
 liquidglass = "1.0.0"
 # Compile-time nullness annotations the vendored Media3 FFmpeg decoder uses (Media3's own version).
 checkerQual = "3.13.0"
