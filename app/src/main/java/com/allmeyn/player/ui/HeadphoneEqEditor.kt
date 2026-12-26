@@ -52,7 +52,7 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 
 // Shared by the Android and Windows DSP screens (desktop/build.gradle.kts, sharedSources): only
-// Compose, Material and Liquid Glass; files, clipboard and saving come from the caller.
+// Compose, Material and our glass; files, clipboard and saving come from the caller.
 
 /**
  * The headphone EQ: on/off, the profile's name, import (file / paste) and export (copy), saved

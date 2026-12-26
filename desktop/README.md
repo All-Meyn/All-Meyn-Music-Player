@@ -26,7 +26,7 @@ Then on Windows: `gradlew -p desktop run` (or `test`, `packageMsi`).
 - **Sound:** the same Restoration Engine as on Android, with auto settings per song and settings for a song,
   album or output (see the [root README](../README.md#restoration-engine)); Headphone EQ (parametric, OPRA
   presets, convolution), with its own switch; crossfeed, low-volume listening, ReplayGain.
-- **Windows:** mini player, sleep timer, media keys, Liquid Glass with a light theme that follows Windows,
+- **Windows:** mini player, sleep timer, media keys, the glass look with a light theme that follows Windows,
   settings export and import, and an MSI installer versioned from `version.txt`.
 
 ## Keyboard shortcuts

@@ -140,9 +140,7 @@ class MainActivity : ComponentActivity() {
         // Launched by plugging in the DAC ("Always open All-Meyn"): permission is granted now.
         app.usbDriver.maybeAutoEnable(UsbAudioDriver.ATTACH_SETTLE_MS)
         setContent {
-            // The animated intro (once per launch) sits above the glass layer: glass elements are
-            // drawn over everything else inside LiquidGlassTheme, so inside it the glass buttons
-            // and bars showed through the intro.
+            // The animated intro (once per launch), over everything else.
             AllMeynTheme(overlay = { StartupOverlay() }) {
                 // Compose 1.13 plays Android's tap sound on every button by default: not over the music.
                 SoundEffectOnInteraction(enabled = false) {
