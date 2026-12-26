@@ -11,6 +11,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // PrismalAGSL isn't on Maven Central. Nothing else may come from here.
+        exclusiveContent {
+            forRepository { maven("https://jitpack.io") }
+            filter { includeGroupByRegex("com\\.github\\.styropyr0.*") }
+        }
     }
 }
 

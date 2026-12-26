@@ -32,15 +32,15 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import com.wexpa.liquidglass.material3.Button
-import com.wexpa.liquidglass.material3.FilterChip
+import com.allmeyn.player.ui.glass.Button
+import com.allmeyn.player.ui.glass.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import com.wexpa.liquidglass.material3.OutlinedButton
-import com.wexpa.liquidglass.material3.Slider
-import com.wexpa.liquidglass.material3.Switch
+import com.allmeyn.player.ui.glass.OutlinedButton
+import com.allmeyn.player.ui.glass.Slider
+import com.allmeyn.player.ui.glass.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -100,8 +100,8 @@ private fun BackupSection() {
         style = MaterialTheme.typography.bodySmall,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { save.launch("All-Meyn settings.txt") }, glass = AppGlass.regular) { Text("Export settings") }
-        OutlinedButton(onClick = { open.launch(arrayOf("text/*", "application/octet-stream")) }, glass = AppGlass.regular) { Text("Import settings") }
+        OutlinedButton(onClick = { save.launch("All-Meyn settings.txt") }) { Text("Export settings") }
+        OutlinedButton(onClick = { open.launch(arrayOf("text/*", "application/octet-stream")) }) { Text("Import settings") }
     }
     note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
 }
@@ -128,7 +128,6 @@ private fun DsdPcmSetting() {
             FilterChip(
                 selected = cutoff == hz,
                 onClick = { cutoff = hz; DsdPcm.setCutoffHz(context, hz) },
-                glass = if (cutoff == hz) AppGlass.prominent() else AppGlass.regular,
                 label = { Text("${hz / 1000} kHz") },
             )
         }
@@ -182,8 +181,8 @@ fun SettingsScreen(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onAddFolder, glass = AppGlass.prominent()) { Text("Add folder") }
-                OutlinedButton(onClick = onRescan, enabled = !library.scanning && library.folders.isNotEmpty(), glass = AppGlass.regular) { Text("Rescan") }
+                Button(onClick = onAddFolder) { Text("Add folder") }
+                OutlinedButton(onClick = onRescan, enabled = !library.scanning && library.folders.isNotEmpty()) { Text("Rescan") }
             }
             Text(
                 if (library.scanning) library.progress else "${countOf(library.tracks.size, "song")} · ${countOf(library.albums.size, "album")}",
@@ -209,7 +208,6 @@ fun SettingsScreen(
                     FilterChip(
                         selected = replayGain == m,
                         onClick = { onReplayGain(m) },
-                        glass = if (replayGain == m) AppGlass.prominent() else AppGlass.regular,
                         label = { Text(m.name.lowercase().replaceFirstChar { it.uppercase() }) },
                     )
                 }
@@ -234,6 +232,7 @@ fun SettingsScreen(
                 steps = 19,
             )
             GlassFrostSetting(glassFrost, onGlassFrost)
+            if (BuildConfig.DEBUG) FrameStatsLine()
             Text("Library side", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
             Text(
                 "On an open Fold or a tablet, Now playing takes 60 % of the screen while music plays and " +
@@ -245,7 +244,6 @@ fun SettingsScreen(
                     FilterChip(
                         selected = libraryLeft == left,
                         onClick = { onLibraryLeft(left) },
-                        glass = if (libraryLeft == left) AppGlass.prominent() else AppGlass.regular,
                         label = { Text(label) },
                     )
                 }
@@ -364,10 +362,10 @@ fun DacScreen(
                 Text(driverStatus, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { probe = "Probing…"; onProbe { probe = it } }, glass = AppGlass.regular) { Text("Probe DAC") }
+                OutlinedButton(onClick = { probe = "Probing…"; onProbe { probe = it } }) { Text("Probe DAC") }
                 if (driver.active) {
-                    OutlinedButton(onClick = { onTone(44100, 16) }, glass = AppGlass.regular) { Text("Tone 44.1/16") }
-                    OutlinedButton(onClick = { onTone(96000, 32) }, glass = AppGlass.regular) { Text("96/32") }
+                    OutlinedButton(onClick = { onTone(44100, 16) }) { Text("Tone 44.1/16") }
+                    OutlinedButton(onClick = { onTone(96000, 32) }) { Text("96/32") }
                 }
             }
             if (probe.isNotEmpty()) {
@@ -387,7 +385,7 @@ private fun OpenRow(title: String, detail: String, onOpen: () -> Unit) {
             Text(title, fontWeight = FontWeight.Medium)
             Text(detail, style = MaterialTheme.typography.bodySmall)
         }
-        OutlinedButton(onClick = onOpen, glass = AppGlass.regular) { Text("Open") }
+        OutlinedButton(onClick = onOpen) { Text("Open") }
     }
 }
 

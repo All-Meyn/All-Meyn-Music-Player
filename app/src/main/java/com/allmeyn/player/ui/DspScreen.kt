@@ -26,10 +26,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import com.wexpa.liquidglass.material3.OutlinedButton
-import com.wexpa.liquidglass.material3.Slider
-import com.wexpa.liquidglass.material3.FilterChip
-import com.wexpa.liquidglass.material3.Switch
+import com.allmeyn.player.ui.glass.OutlinedButton
+import com.allmeyn.player.ui.glass.Slider
+import com.allmeyn.player.ui.glass.FilterChip
+import com.allmeyn.player.ui.glass.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.allmeyn.player.dsp.compareLabel
@@ -410,7 +410,7 @@ fun DspScreen(
             // Resets the Restoration Engine only; the EQs keep their settings.
             OutlinedButton(onClick = {
                 onChange { DspParams(enabled = it.enabled, eqOn = it.eqOn, eq = it.eq, convOn = it.convOn, conv = it.conv, convGainDb = it.convGainDb) }
-            }, glass = AppGlass.regular) { Text("Reset to defaults") }
+            }) { Text("Reset to defaults") }
         }
     }
 }
@@ -503,7 +503,6 @@ fun HeadphoneEqScreen(params: DspParams, outputs: OutputMonitor, onChange: ((Dsp
                         FilterChip(
                             selected = p.crossfeed == i,
                             onClick = { onChange { it.copy(crossfeed = i) } },
-                            glass = if (p.crossfeed == i) AppGlass.prominent() else AppGlass.regular,
                             label = { Text(label) },
                         )
                     }
@@ -525,7 +524,7 @@ fun HeadphoneEqScreen(params: DspParams, outputs: OutputMonitor, onChange: ((Dsp
                 if (p.lowVolumeOn) {
                     LabeledSlider("Amount", "${p.lowVolumePercent.roundToInt()} %", p.lowVolumePercent, 0f..100f, 1f) { v -> onChange { it.copy(lowVolumePercent = v) } }
                     Text(lowVolumeLine(p, volumeKnown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                    if (volumeKnown) OutlinedButton(onClick = { outputs.setUsualVolume() }, glass = AppGlass.regular) { Text("This is my usual volume") }
+                    if (volumeKnown) OutlinedButton(onClick = { outputs.setUsualVolume() }) { Text("This is my usual volume") }
                 }
                 Text(LOW_VOLUME_NOTE, style = MaterialTheme.typography.bodySmall)
             }

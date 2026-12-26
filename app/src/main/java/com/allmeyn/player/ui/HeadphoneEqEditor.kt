@@ -42,8 +42,8 @@ import com.allmeyn.player.dsp.EqProfile
 import com.allmeyn.player.dsp.OpraPreset
 import com.allmeyn.player.dsp.OutputId
 import com.allmeyn.player.dsp.OpraPresets
-import com.wexpa.liquidglass.material3.Slider
-import com.wexpa.liquidglass.material3.Switch
+import com.allmeyn.player.ui.glass.Slider
+import com.allmeyn.player.ui.glass.Switch
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs

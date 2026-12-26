@@ -11,7 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.allmeyn.player.dsp.DspParams
-import com.wexpa.liquidglass.material3.Switch
+import com.allmeyn.player.ui.glass.Switch
 
 /** The Restoration Engine screen's "Settings per output". [output] = the one in use, for people. Shared by both apps. */
 class OutputEngineUi(val on: Boolean, val output: String?, val onChange: (Boolean) -> Unit)

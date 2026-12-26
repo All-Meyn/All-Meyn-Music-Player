@@ -35,7 +35,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
-import com.wexpa.liquidglass.material3.Button
+import com.allmeyn.player.ui.glass.Button
+import com.allmeyn.player.ui.glass.LocalPanelTint
 
 /** The window's size: open Folds and tablets are [wide]; phones turned sideways are [short]. */
 data class WindowSize(val width: Dp, val height: Dp) {
@@ -111,12 +112,13 @@ fun belowBars(start: Dp = 0.dp, top: Dp = 0.dp, end: Dp = 0.dp, bottom: Dp = 0.d
  */
 @Composable
 fun PanelCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val fill = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
     Card(
         modifier,
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)),
+        colors = CardDefaults.cardColors(containerColor = fill),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        content = content,
+        content = { CompositionLocalProvider(LocalPanelTint provides fill) { content() } },
     )
 }
 
@@ -152,7 +154,7 @@ fun EmptyState(
         }
         if (action != null) {
             Spacer(Modifier.height(16.dp))
-            Button(onClick = onAction, glass = AppGlass.prominent()) { Text(action) }
+            Button(onClick = onAction) { Text(action) }
         }
     }
 }
