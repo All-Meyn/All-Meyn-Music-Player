@@ -100,9 +100,9 @@ jobs:
   native:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v5   # jni.h for the engine
+      - uses: actions/setup-java@v6   # jni.h for the engine
         with:
           distribution: temurin
           java-version: 21
@@ -112,7 +112,7 @@ jobs:
 
       - name: Cache FFmpeg (Windows + Linux)
         id: ffmpeg-cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: desktop/native/ffmpeg
           key: ffmpeg-desktop-${{ hashFiles('scripts/build-ffmpeg-desktop.sh') }}
@@ -153,7 +153,7 @@ jobs:
           done
           x86_64-w64-mingw32-objdump -p build/desktop-native/allmeyn_desktop.dll | grep -q Java_com_allmeyn_desktop_engine_NativeEngine_ffmpegVersion
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: allmeyn-desktop-engine
           path: build/desktop-native/allmeyn_desktop.dll
@@ -165,19 +165,21 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: allmeyn-desktop-engine
           path: desktop/resources/windows-x64
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
 
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic  # the open-source one (the default is a commercial library)
 
       - name: Unit tests (incl. loading the real engine DLL) and the installer
         run: ./gradlew --no-daemon -p desktop test createDistributable packageMsi
@@ -203,7 +205,7 @@ jobs:
           Write-Host "App still running after 20 s (pid $($p.Id))"
           Stop-Process -Id $p.Id -Force
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: all-meyn-player-windows

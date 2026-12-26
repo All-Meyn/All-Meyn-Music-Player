@@ -23,7 +23,7 @@ class OutputEngineStore(private val file: File) {
     val enabled: Boolean get() = synchronized(this) { load(); on }
 
     /** On: [current] keeps [p] from now. Off: one set of settings for every output again (what was remembered is kept). */
-    fun setEnabled(value: Boolean, current: OutputId?, p: DspParams) = synchronized(this) {
+    fun setEnabled(value: Boolean, current: OutputId?, p: DspParams): Unit = synchronized(this) {
         load()
         if (on == value) return
         on = value

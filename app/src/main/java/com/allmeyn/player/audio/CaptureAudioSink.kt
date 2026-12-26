@@ -70,8 +70,7 @@ class CaptureAudioSink(
 
     // ---- DSP ----
     private var sourceFormat: Format? = null
-    private var savedBufferSize = 0
-    private var savedOutputChannels: IntArray? = null
+    private var savedConfig: AudioSink.AudioSinkConfig? = null  // the song's, for reconfiguring the real sink
     private var realPcm = false            // audio the DSP may process: PCM, 1-2 ch, not DoP / native DSD
     private var floatSink = false          // the real sink is configured for float (converted int input)
     private var chain = 0L
@@ -106,7 +105,8 @@ class CaptureAudioSink(
         if (offsetUs == streamOffsetUs) song = uri
     }
 
-    override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+    override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
+        val inputFormat = audioSinkConfig.format
         isPcm = MimeTypes.AUDIO_RAW == inputFormat.sampleMimeType
         if (isPcm) {
             val format = PcmFormat(
@@ -128,8 +128,7 @@ class CaptureAudioSink(
         if (!isPcm) { gains = ReplayGain.Gains(); noReplayGain = true }
         resetTap()
         sourceFormat = inputFormat
-        savedBufferSize = specifiedBufferSize
-        savedOutputChannels = outputChannels
+        savedConfig = audioSinkConfig
         realPcm = isPcm && inputFormat.channelCount in 1..2 &&
             inputFormat.pcmEncoding in DSP_ENCODINGS &&
             !(DecodeRegistry.dopActive && inputFormat.pcmEncoding == C.ENCODING_PCM_24BIT) &&
@@ -137,7 +136,7 @@ class CaptureAudioSink(
         pendingOut = null
         floatSink = realPcm && encoding != C.ENCODING_PCM_FLOAT && DspSettings.live.processes
         if (!realPcm) releaseChain()
-        super.configure(if (floatSink) asFloat(inputFormat) else inputFormat, specifiedBufferSize, outputChannels)
+        super.configure(if (floatSink) asFloat(audioSinkConfig) else audioSinkConfig)
     }
 
     override fun handleBuffer(
@@ -191,10 +190,11 @@ class CaptureAudioSink(
         if (deemph != songDeemph) { songDeemph = deemph; paramsVersion = -1 }
         val processing = realPcm && (params.processes || deemph)
         val src = sourceFormat ?: return
+        val config = savedConfig ?: return
         // DSP switched on/off for integer audio: reconfigure the real sink at this buffer boundary.
         if (realPcm && encoding != C.ENCODING_PCM_FLOAT && processing != floatSink) {
             floatSink = processing
-            super.configure(if (processing) asFloat(src) else src, savedBufferSize, savedOutputChannels)
+            super.configure(if (processing) asFloat(config) else config)
         }
         if (!processing) {
             if (chain != 0L) DspSettings.meters = null
@@ -396,6 +396,14 @@ class CaptureAudioSink(
         /** The analysed limiter level is held this much lower (dB): margin for a gapless join. */
         const val HOLD_MARGIN_DB = 0.1f
         val DSP_ENCODINGS = setOf(C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT)
-        fun asFloat(f: Format): Format = f.buildUpon().setPcmEncoding(C.ENCODING_PCM_FLOAT).build()
+        /** The same configuration with float samples (its builder can't change the format). */
+        @Suppress("DEPRECATION")  // (the buffer size is passed on as given)
+        fun asFloat(c: AudioSink.AudioSinkConfig): AudioSink.AudioSinkConfig =
+            AudioSink.AudioSinkConfig.Builder(c.format.buildUpon().setPcmEncoding(C.ENCODING_PCM_FLOAT).build())
+                .setPreferredBufferSizeOverride(c.preferredBufferSizeOverride)
+                .setOutputChannelMapping(c.outputChannelMapping)
+                .setTimeline(c.timeline)
+                .setMediaPeriodId(c.mediaPeriodId)
+                .build()
     }
 }

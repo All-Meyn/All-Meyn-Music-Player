@@ -62,6 +62,7 @@ class PlaybackService : MediaLibraryService() {
     private var queueKeeper: QueueKeeper? = null
     private val scope = MainScope()
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.ExperimentalApi::class)  // (dynamic scheduling off)
     override fun onCreate() {
         super.onCreate()
         val app = application as AllMeynApp
@@ -76,6 +77,9 @@ class PlaybackService : MediaLibraryService() {
             )
             .setHandleAudioBecomingNoisy(!driver.isActive)
             .setWakeMode(C.WAKE_MODE_LOCAL)
+            // Media3 1.11 sleeps for up to half the output's buffer by default. The USB driver's holds
+            // only 250 ms, and the meters follow this loop: keep the steady ~10 ms one.
+            .experimentalSetDynamicSchedulingEnabled(false)
             // DSF/DFF/APE/WavPack are decoded natively and fed to Media3 as WAV; DSD goes out as
             // native DSD or DoP while the USB driver is on, otherwise as PCM.
             .setMediaSourceFactory(

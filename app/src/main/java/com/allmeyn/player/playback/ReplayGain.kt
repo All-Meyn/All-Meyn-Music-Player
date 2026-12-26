@@ -5,6 +5,7 @@ import androidx.media3.common.Metadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.metadata.id3.InternalFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import androidx.media3.common.C
 import com.allmeyn.player.dsp.MeasuredGain
 import java.nio.ByteBuffer
@@ -61,13 +62,12 @@ object ReplayGain {
     }
 
     /** Gains from Media3 metadata (as extracted for playback). */
-    @Suppress("DEPRECATION") // the flac VorbisComment is the base class of the current one
     fun fromMetadata(metadata: Metadata?): Gains {
         if (metadata == null) return Gains()
         val tags = HashMap<String, String>()
         for (i in 0 until metadata.length()) {
             when (val e = metadata.get(i)) {
-                is androidx.media3.extractor.metadata.flac.VorbisComment -> tags[e.key] = e.value
+                is VorbisComment -> tags[e.key] = e.value
                 is TextInformationFrame -> if (e.id == "TXXX" && e.description != null) {
                     e.values.firstOrNull()?.let { tags[e.description!!] = it }
                 }
