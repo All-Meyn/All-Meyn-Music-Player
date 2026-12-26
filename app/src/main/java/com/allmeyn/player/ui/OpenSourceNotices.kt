@@ -21,13 +21,13 @@ object OpenSourceNotices {
         Notice("Tetra-Expand", "GPL-3.0", "The Restoration Engine's expander maths and constants are ported from it.", "https://github.com/All-Meyn/Tri-Expand"),
         Notice("FFmpeg", "LGPL-2.1 or later", "Audio decoding (APE, WavPack, and the formats the system can't play). Built without GPL parts.", "https://ffmpeg.org"),
         Notice("OPRA", "CC BY-SA 4.0 (data)", "Headphone EQ presets; each preset's creator is shown with it.", "https://github.com/opra-project/OPRA"),
+        Notice("PrismalAGSL", "MIT", "The glass look, by Saurav Sajeev.", "https://github.com/styropyr0/PrismalAGSL"),
     )
 
     /** Android only. */
     val android = listOf(
         Notice("libusb", "LGPL-2.1 or later", "The bit-perfect USB DAC driver talks to the DAC through it.", "https://libusb.info"),
         Notice("AndroidX Media3 (ExoPlayer) and its FFmpeg decoder", "Apache-2.0", "Playback, the media session and notification.", "https://github.com/androidx/media"),
-        Notice("PrismalAGSL", "MIT", "The glass look, by Saurav Sajeev.", "https://github.com/styropyr0/PrismalAGSL"),
         Notice("Jetpack Compose and AndroidX", "Apache-2.0", "The interface and app framework.", "https://developer.android.com/jetpack"),
         Notice("Kotlin", "Apache-2.0", "The language and its standard library.", "https://kotlinlang.org"),
     )
@@ -39,7 +39,6 @@ object OpenSourceNotices {
             "ASIO output. ASIO is a trademark and software of Steinberg Media Technologies GmbH.",
             "https://www.steinberg.net/developers/",
         ),
-        Notice("Liquid Glass for Compose", "Apache-2.0", "The glass look of the interface.", "https://github.com/shayann07/liquidglass"),
         Notice("Compose Multiplatform", "Apache-2.0", "The interface.", "https://github.com/JetBrains/compose-multiplatform"),
         Notice("Kotlin", "Apache-2.0", "The language and its standard library.", "https://kotlinlang.org"),
         Notice("Java runtime (OpenJDK)", "GPL-2.0 with the Classpath Exception", "Bundled with the app to run it.", "https://openjdk.org"),

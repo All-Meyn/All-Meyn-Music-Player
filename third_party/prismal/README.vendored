@@ -3,7 +3,8 @@ https://github.com/styropyr0/PrismalAGSL
 MIT, Copyright (c) 2026 Saurav Sajeev (LICENSE). Two files carry an Apache-2.0 header of their own, kept.
 
 The glass drawing engine, kept here because the library is only published through JitPack. Compiled from
-source: build.gradle.kts makes the Android library (:prismal).
+source: build.gradle.kts makes the Android library (:prismal); desktop/build.gradle.kts compiles common/ and
+skiko/ into the Windows app.
 
   common/   shared
   android/  Android's platform parts (upstream: androidMain)

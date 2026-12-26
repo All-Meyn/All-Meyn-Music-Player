@@ -9,7 +9,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
-import com.allmeyn.player.ui.AppGlass
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,11 +27,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import com.wexpa.liquidglass.material3.AlertDialog
-import com.wexpa.liquidglass.material3.Button
+import com.allmeyn.player.ui.glass.AlertDialog
+import com.allmeyn.player.ui.glass.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import com.wexpa.liquidglass.material3.OutlinedButton
+import com.allmeyn.player.ui.glass.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,7 +81,7 @@ fun PlaylistsScreen(playlists: DesktopPlaylists, view: LibraryView, history: Map
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { ScreenTitle("Playlists") }
                 TextButton(onClick = ::importM3u) { Text("Import M3U…") }
-                Button(onClick = { naming = true }, glass = AppGlass.prominent()) { Text("New playlist") }
+                Button(onClick = { naming = true }) { Text("New playlist") }
             }
             note?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         }
@@ -170,8 +169,8 @@ fun PlaylistPage(playlist: Playlist, playlists: DesktopPlaylists, view: LibraryV
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp, bottom = 12.dp)) {
-                Button(onClick = { player.play(songs) }, enabled = songs.isNotEmpty(), glass = AppGlass.prominent()) { Text("Play") }
-                OutlinedButton(onClick = { player.play(songs, shuffle = true) }, enabled = songs.isNotEmpty(), glass = AppGlass.regular) { Text("Shuffle") }
+                Button(onClick = { player.play(songs) }, enabled = songs.isNotEmpty()) { Text("Play") }
+                OutlinedButton(onClick = { player.play(songs, shuffle = true) }, enabled = songs.isNotEmpty()) { Text("Shuffle") }
                 TextButton(onClick = { renaming = true }) { Text("Rename") }
                 TextButton(onClick = {
                     val d = FileDialog(null as Frame?, "Export as M3U", FileDialog.SAVE).apply { file = M3u.fileName(playlist.name); isVisible = true }
@@ -215,7 +214,6 @@ fun PlaylistPage(playlist: Playlist, playlists: DesktopPlaylists, view: LibraryV
         playlists.rename(playlist.id, name)
     }
     if (deleting) AlertDialog(
-        glass = AppGlass.panel,
         onDismissRequest = { deleting = false },
         title = { Text("Delete “${playlist.name}”?") },
         text = { Text("The playlist goes; the songs stay in your library.") },
@@ -230,7 +228,6 @@ fun AddToPlaylistDialog(tracks: List<Track>, playlists: DesktopPlaylists, onDone
     var name by remember { mutableStateOf("") }
     val what = if (tracks.size == 1) "“${tracks[0].title}”" else "${tracks.size} songs"
     AlertDialog(
-        glass = AppGlass.panel,
         onDismissRequest = { onDone(null) },
         title = { Text("Add $what to a playlist") },
         text = {
@@ -261,7 +258,6 @@ fun AddToPlaylistDialog(tracks: List<Track>, playlists: DesktopPlaylists, onDone
 private fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
-        glass = AppGlass.panel,
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("Name") }) },

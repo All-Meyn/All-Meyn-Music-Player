@@ -36,7 +36,9 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import com.allmeyn.desktop.ui.rememberWindowsDark
-import com.wexpa.liquidglass.LiquidGlassTheme
+import androidx.compose.ui.input.key.Key
+import com.allmeyn.player.ui.glass.GlassOverlayHost
+import com.allmeyn.player.ui.glass.closeTopOverlay
 
 /** The app icon for the window and taskbar (the same artwork as the Play Store icon). */
 private val appIcon: ImageBitmap? by lazy {
@@ -54,8 +56,10 @@ fun main() = application {
     var mini by remember { mutableStateOf(false) }
     // Keys nothing focused used (a text field keeps Space and the arrows) become shortcuts.
     val onKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { e ->
-        e.type == KeyEventType.KeyDown &&
-            shortcutFor(e.key, e.isCtrlPressed, e.isShiftPressed, e.isAltPressed)?.let { shortcuts.handler?.invoke(it) } == true
+        e.type == KeyEventType.KeyDown && (
+            e.key == Key.Escape && closeTopOverlay() ||
+                shortcutFor(e.key, e.isCtrlPressed, e.isShiftPressed, e.isAltPressed)?.let { shortcuts.handler?.invoke(it) } == true
+            )
     }
     val quit: () -> Unit = {
         // Keep the queue exactly as it is now (the periodic save may be up to 10 s behind).
@@ -89,9 +93,8 @@ fun main() = application {
         }
         AllMeynTheme(dark) {
             Box(Modifier.fillMaxSize()) {
-                // Liquid Glass, as in the Android app: records the window once per frame and every glass
-                // element refracts it; 70 % resolution (the library's measured jank halving; edges stay sharp).
-                LiquidGlassTheme(dark = dark, background = MaterialTheme.colorScheme.background, renderScale = 0.7f) {
+                // Dialogs and menus draw over the app in this window (so their glass can see it).
+                GlassOverlayHost {
                     // Text without its own colour is light on the dark background (Android gets this
                     // from its root Surface).
                     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
@@ -100,7 +103,7 @@ fun main() = application {
                         }
                     }
                 }
-                // The intro sits above the glass layer (glass draws over everything else inside the theme).
+                // The intro, over all of it.
                 StartupOverlay()
             }
         }

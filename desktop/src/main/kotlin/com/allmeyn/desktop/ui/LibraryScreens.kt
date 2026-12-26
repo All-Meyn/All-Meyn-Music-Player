@@ -1,6 +1,5 @@
 package com.allmeyn.desktop.ui
 
-import com.allmeyn.player.ui.AppGlass
 import androidx.compose.foundation.ContextMenuArea
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.clickable
@@ -29,11 +28,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.wexpa.liquidglass.material3.Button
+import com.allmeyn.player.ui.glass.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import com.wexpa.liquidglass.material3.OutlinedButton
+import com.allmeyn.player.ui.glass.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,8 +49,8 @@ import com.allmeyn.player.library.Artist
 import com.allmeyn.player.library.FolderNode
 import com.allmeyn.player.library.LibraryIndex
 import com.allmeyn.player.library.LibrarySort
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.allmeyn.player.ui.glass.DropdownMenu
+import com.allmeyn.player.ui.glass.DropdownMenuItem
 import com.allmeyn.player.library.SmartList
 import com.allmeyn.player.ui.LocalSongHistory
 import com.allmeyn.player.library.Track
@@ -108,11 +107,11 @@ fun EmptyLibrary(library: DesktopLibrary, onChooseFolder: () -> Unit) {
                 progress != null -> Text("Reading your music… ${progress.first} / ${progress.second}")
                 library.folders.isEmpty() -> {
                     Text("Choose the folder your music is in to get started.")
-                    Button(onClick = onChooseFolder, glass = AppGlass.prominent()) { Text("Choose music folder…") }
+                    Button(onClick = onChooseFolder) { Text("Choose music folder…") }
                 }
                 else -> {
                     Text("No music found in your folders.")
-                    OutlinedButton(onClick = onChooseFolder, glass = AppGlass.regular) { Text("Add another folder…") }
+                    OutlinedButton(onClick = onChooseFolder) { Text("Add another folder…") }
                 }
             }
         }
@@ -177,8 +176,8 @@ fun AlbumPage(album: Album, player: PlayerController, onBack: () -> Unit) {
 fun PlayShuffle(tracks: List<Track>, player: PlayerController) {
     val addTo = LocalAddToPlaylist.current
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-        Button(onClick = { player.play(tracks) }, glass = AppGlass.prominent()) { Text("Play") }
-        OutlinedButton(onClick = { player.play(tracks, shuffle = true) }, glass = AppGlass.regular) { Text("Shuffle") }
+        Button(onClick = { player.play(tracks) }) { Text("Play") }
+        OutlinedButton(onClick = { player.play(tracks, shuffle = true) }) { Text("Shuffle") }
         TextButton(onClick = { addTo(tracks) }) { Text("Add to playlist…") }
     }
 }
@@ -293,7 +292,7 @@ fun QueueScreen(player: PlayerController) {
                 Box(Modifier.weight(1f)) { ScreenTitle("Queue") }
                 val addTo = LocalAddToPlaylist.current
                 if (player.queue.isNotEmpty()) TextButton(onClick = { addTo(player.queue) }) { Text("Save as playlist…") }
-                if (player.queue.size > 1) OutlinedButton(onClick = player::clearOthers, glass = AppGlass.regular) { Text("Clear others") }
+                if (player.queue.size > 1) OutlinedButton(onClick = player::clearOthers) { Text("Clear others") }
             }
             if (player.queue.isEmpty()) Text("Nothing queued. Play an album or a song from your library.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
