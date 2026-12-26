@@ -1,7 +1,10 @@
 package com.allmeyn.player.ui.glass
 
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +42,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -159,10 +163,26 @@ private fun rememberOpening(): Animatable<Float, *> {
 private fun OnPanel(content: @Composable () -> Unit) =
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
 
+/**
+ * While a dialog is open the keyboard takes room from it, so its buttons stay in reach. (Otherwise Android
+ * slides the whole window up just far enough to show the text field, which suits the pages.)
+ */
+@Composable
+private fun KeyboardResizes() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        val before = window.attributes.softInputMode
+        @Suppress("DEPRECATION")  // (still what makes the keyboard's insets arrive)
+        window.setSoftInputMode((before and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        onDispose { window.setSoftInputMode(before) }
+    }
+}
+
 /** [content] on a glass panel in the middle of the screen, clear of the keyboard. Back or a tap outside dismisses it. */
 @Composable
 fun GlassDialog(onDismissRequest: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) = Over {
     BackHandler(onBack = onDismissRequest)
+    KeyboardResizes()
     val shown = rememberOpening()
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = shown.value.coerceIn(0f, 1f) }.background(Scrim)
@@ -247,6 +267,7 @@ fun GlassSheet(onDismissRequest: () -> Unit, content: @Composable ColumnScope.()
     val scope = rememberCoroutineScope()
     val shown = remember { Animatable(0f) }
     var height by remember { mutableIntStateOf(1) }
+    var pulled by remember { mutableFloatStateOf(0f) }  // px, by the finger
     LaunchedEffect(shown) { shown.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f)) }
     fun dismiss() { scope.launch { shown.animateTo(0f, spring(stiffness = 500f)); onDismissRequest() } }
     BackHandler { dismiss() }
@@ -257,11 +278,14 @@ fun GlassSheet(onDismissRequest: () -> Unit, content: @Composable ColumnScope.()
     Column(
         Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(8.dp).widthIn(max = 640.dp).fillMaxWidth()
             .onSizeChanged { height = it.height.coerceAtLeast(1) }
-            .offset { IntOffset(0, ((1f - shown.value) * (height + 64.dp.roundToPx())).roundToInt()) }
+            .offset { IntOffset(0, (pulled + (1f - shown.value) * (height + 64.dp.roundToPx())).roundToInt()) }
             .draggable(
-                rememberDraggableState { by -> scope.launch { shown.snapTo((shown.value - by / height).coerceIn(0f, 1f)) } },
+                rememberDraggableState { by -> pulled = (pulled + by).coerceAtLeast(0f) },
                 Orientation.Vertical,
-                onDragStopped = { speed -> if (speed > 1200f || (speed > -1200f && shown.value < 0.7f)) dismiss() else shown.animateTo(1f) },
+                onDragStopped = { speed ->
+                    if (speed > 1200f || (speed > -1200f && pulled > height * 0.3f)) dismiss()
+                    else animate(pulled, 0f) { v, _ -> pulled = v }
+                },
             )
             .panel(38.dp) { 1f }
             .padding(bottom = 16.dp),
