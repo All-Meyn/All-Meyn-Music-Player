@@ -6,13 +6,12 @@ coreKtx = "1.20.0"
 activityCompose = "1.13.1"
 lifecycle = "2.11.1"
 composeBom = "2026.12.00"
-# Not the BOM's (1.5.0): Liquid Glass 1.0.0 is built for 1.4, and its slider calls a function that 1.5
-# removed (a crash when drawn). Raise it together with liquidglass; ScreensTest checks. (Forced in app/build.gradle.kts.)
+# Not the BOM's (1.5.0): held back for Liquid Glass, which Android no longer uses (Windows does, with its own
+# version). It can be raised now, as a change of its own. (Forced in app/build.gradle.kts.)
 material3 = "1.4.0"
 # The vendored FFmpeg decoder (app/src/main/cpp/media3_ffmpeg) must come from this same version.
 # 1.9.1 hardened session Bundles sent by other apps.
 media3 = "1.11.2"
-liquidglass = "1.0.0"
 prismal = "v1.0.9"  # from JitPack
 # Compile-time nullness annotations the vendored Media3 FFmpeg decoder uses (Media3's own version).
 checkerQual = "3.13.0"
@@ -33,8 +32,6 @@ androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-toolin
 media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
 # Liquid Glass look (Apache-2.0): the glass shader, and glass versions of the Material 3 components.
-liquidglass = { group = "dev.shayxo.liquidglass", name = "liquidglass", version.ref = "liquidglass" }
-liquidglass-material3 = { group = "dev.shayxo.liquidglass", name = "liquidglass-material3", version.ref = "liquidglass" }
 
 prismal = { group = "com.github.styropyr0.PrismalAGSL", name = "Prismal", version.ref = "prismal" }
 checker-qual = { group = "org.checkerframework", name = "checker-qual", version.ref = "checkerQual" }

@@ -1,8 +1,8 @@
 package com.allmeyn.player.ui
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.allmeyn.player.ui.glass.DropdownMenu
+import com.allmeyn.player.ui.glass.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton

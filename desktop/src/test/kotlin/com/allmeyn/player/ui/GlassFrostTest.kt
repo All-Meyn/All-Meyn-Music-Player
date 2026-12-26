@@ -1,10 +1,10 @@
 package com.allmeyn.player.ui
 
 import com.wexpa.liquidglass.material3.GlassMaterialDefaults
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class GlassFrostTest {
     // The default frost is the library's own glass: nothing changes until the slider moves.
@@ -38,7 +38,7 @@ class GlassFrostTest {
         for (f in 0 until 100 step 5) {
             val a = AppGlass.panel(f).style(true)!!
             val b = AppGlass.panel(f + 5).style(true)!!
-            assertTrue("$f", b.backdropSigma > a.backdropSigma && b.tint.alpha >= a.tint.alpha)
+            assertTrue(b.backdropSigma > a.backdropSigma && b.tint.alpha >= a.tint.alpha, "$f")
         }
     }
 
