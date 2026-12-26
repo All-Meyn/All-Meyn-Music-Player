@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -47,7 +46,11 @@ fun OpraPresetPicker(presets: List<OpraPreset>?, error: String?, logo: ImageBitm
     val shown = remember(presets, query) { presets?.let { OpraPresets.search(it, query) } }
     GlassDialog(onDismiss, Modifier.widthIn(max = 560.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Find your headphones", style = MaterialTheme.typography.titleMedium)
+            // (Close on top: below, a long list or the keyboard could push it off the screen.)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Find your headphones", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
             OutlinedTextField(
                 value = query, onValueChange = { query = it }, singleLine = true,
                 label = { Text("Brand or model, e.g. HD 650") }, modifier = Modifier.fillMaxWidth(),
@@ -74,10 +77,6 @@ fun OpraPresetPicker(presets: List<OpraPreset>?, error: String?, logo: ImageBitm
                 Text("Showing the first 200: type more to narrow it down.", style = MaterialTheme.typography.bodySmall)
             }
             OpraAttribution(logo)
-            Row(Modifier.fillMaxWidth()) {
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDismiss) { Text("Close") }
-            }
         }
     }
 }
