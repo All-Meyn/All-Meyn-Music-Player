@@ -1,16 +1,16 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
-    // Same Kotlin as the Android app; Compose Multiplatform 1.12.2 (Oct 2026) supports it.
+    // Same Kotlin as the Android app; Compose Multiplatform 1.13.0 supports it.
     kotlin("jvm") version "2.5.0"
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
-    id("org.jetbrains.compose") version "1.12.2"
+    id("org.jetbrains.compose") version "1.13.0"
 }
 
 dependencies {
     // Direct coordinates (the plugin's compose.* aliases are deprecated since 1.10).
-    implementation("org.jetbrains.compose.desktop:desktop-jvm-windows-x64:1.12.2")
-    implementation("org.jetbrains.compose.material3:material3:1.12.0-alpha03") // the Material3 aligned with 1.12.2
+    implementation("org.jetbrains.compose.desktop:desktop-jvm-windows-x64:1.13.0")
+    implementation("org.jetbrains.compose.material3:material3:1.12.0-alpha03") // not newer: Liquid Glass 1.0.0's slider calls a function that 1.13's Material3 removed (GlassControlsTest)
     // Liquid Glass (Apache-2.0), the same version as the Android app; its desktop JVM (Skia) variant.
     implementation("dev.shayxo.liquidglass:liquidglass:1.0.0")
     implementation("dev.shayxo.liquidglass:liquidglass-material3:1.0.0")

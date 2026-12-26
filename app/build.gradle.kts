@@ -12,7 +12,7 @@ val appVersionCode: Int = appVersion.split('.').map { it.toInt() }.let { (a, b, 
 
 android {
     namespace = "com.allmeyn.player"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }  // 37.1: Compose 1.13 needs it
     // Pinned: scripts/build-ffmpeg.sh and CI build FFmpeg with the same NDK.
     ndkVersion = "27.0.12077973"
 
@@ -88,6 +88,14 @@ androidComponents {
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_17
+    }
+}
+
+// The Compose BOM asks for a newer Material 3 than Liquid Glass works with (see libs.versions.toml).
+// (The whole group: the code itself is in material3-android.)
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "androidx.compose.material3") useVersion(libs.versions.material3.get())
     }
 }
 

@@ -1,11 +1,14 @@
 [versions]
-# AGP 9: the LiquidGlass library (1.0) needs it, and compileSdk 37.
+# AGP 9: the LiquidGlass library (1.0) needs it.
 agp = "9.5.3"
 kotlin = "2.5.0"
-coreKtx = "1.16.0"
-activityCompose = "1.10.1"
-lifecycle = "2.9.1"
-composeBom = "2026.04.01"
+coreKtx = "1.20.0"
+activityCompose = "1.13.1"
+lifecycle = "2.11.1"
+composeBom = "2026.12.00"
+# Not the BOM's (1.5.0): Liquid Glass 1.0.0 is built for 1.4, and its slider calls a function that 1.5
+# removed (a crash when drawn). Raise it together with liquidglass; ScreensTest checks. (Forced in app/build.gradle.kts.)
+material3 = "1.4.0"
 # The vendored FFmpeg decoder (app/src/main/cpp/media3_ffmpeg) must come from this same version.
 # 1.9.1 hardened session Bundles sent by other apps.
 media3 = "1.11.2"
@@ -22,7 +25,7 @@ androidx-activity-compose = { group = "androidx.activity", name = "activity-comp
 androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
-androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
 androidx-compose-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
 androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
