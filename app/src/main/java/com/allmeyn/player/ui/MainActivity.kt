@@ -70,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -557,7 +558,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
         val dir = LocalLayoutDirection.current
         val above = PaddingValues(start = padding.calculateStartPadding(dir), top = padding.calculateTopPadding(), end = padding.calculateEndPadding(dir))
         CompositionLocalProvider(LocalBottomBarPadding provides padding.calculateBottomPadding()) {
-        Column(Modifier.padding(above).fillMaxSize().then(if (GlassTrial.haze) Modifier.hazeSource(haze, zIndex = 1f) else if (GlassTrial.prismal) Modifier.prismalGlassLayer(prismal.page) else Modifier)) {
+        Column(Modifier.padding(above).fillMaxSize().nestedScroll(FrameStats.scrolling).then(if (GlassTrial.haze) Modifier.hazeSource(haze, zIndex = 1f) else if (GlassTrial.prismal) Modifier.prismalGlassLayer(prismal.page) else Modifier)) {
             val problem = listOfNotNull(player.error, decoderError?.let { "Decoder: $it" }).joinToString("\n")
             if (problem.isNotEmpty()) ErrorBanner(problem) {
                 player.error = null

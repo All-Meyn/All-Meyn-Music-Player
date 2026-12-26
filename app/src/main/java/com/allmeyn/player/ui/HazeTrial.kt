@@ -63,10 +63,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -118,10 +121,22 @@ object GlassTrial {
 
 /**
  * Frames drawn on time and late, per look, from Android's own frame timing: late = the frame wasn't
- * finished by its deadline. Android 12 and later (earlier versions don't tell the deadline).
+ * finished by its deadline. Only while a page scrolls: the phone slows down in between, so the few frames
+ * it draws then (the turning background) are "late" without anyone seeing it.
+ * Android 12 and later (earlier versions don't tell the deadline).
  */
 object FrameStats {
     private val counts = AtomicLongArray(GlassLook.entries.size * 2)  // per look: all, late
+    @Volatile private var scrolledAt = 0L  // System.nanoTime(), as the frames' own times
+
+    /** On the pages: notes each step of a scroll or fling. */
+    val scrolling = object : NestedScrollConnection {
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (consumed != Offset.Zero) scrolledAt = System.nanoTime()
+            return Offset.Zero
+        }
+    }
+
     private val thread by lazy { HandlerThread("frame-stats").apply { start() } }
 
     fun watch(activity: Activity) {
@@ -132,6 +147,7 @@ object FrameStats {
     private val listener by lazy {
         Window.OnFrameMetricsAvailableListener { _, m, _ ->
             if (m.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return@OnFrameMetricsAvailableListener
+            if (m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) - scrolledAt > 50_000_000L) return@OnFrameMetricsAvailableListener
             val at = GlassTrial.look.ordinal * 2
             counts.incrementAndGet(at)
             if (m.getMetric(FrameMetrics.TOTAL_DURATION) > m.getMetric(FrameMetrics.DEADLINE)) counts.incrementAndGet(at + 1)
@@ -143,8 +159,8 @@ object FrameStats {
     fun label(look: GlassLook): String {
         val at = look.ordinal * 2
         val all = counts.get(at)
-        if (all < 60) return "not enough frames yet"
-        return "%.1f %% on time (%d frames)".format(100.0 * (all - counts.get(at + 1)) / all, all)
+        if (all < 60) return "not scrolled enough yet"
+        return "%.1f %% on time while scrolling (%d frames)".format(100.0 * (all - counts.get(at + 1)) / all, all)
     }
 }
 
