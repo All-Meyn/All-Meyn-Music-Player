@@ -23,7 +23,7 @@ import kotlin.test.Test
 class ShotsTest {
     @Test fun shots() {
         System.setProperty("allmeyn.engineDir", "none")
-        val dir = File.createTempFile("am", "").apply { delete(); mkdirs() }
+        val dir = File.createTempFile("allmeyn", "").apply { delete(); mkdirs() }
         val tracks = (0 until 24).map { i ->
             val b = BufferedImage(500, 500, BufferedImage.TYPE_INT_RGB); val g = b.createGraphics()
             g.paint = GradientPaint(0f, 0f, Color.getHSBColor(i * 0.13f, .8f, .9f), 500f, 500f, Color.getHSBColor(i * 0.13f + .2f, .9f, .35f)); g.fillRect(0, 0, 500, 500)
