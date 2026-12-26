@@ -550,7 +550,7 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                 }
             }
             }
-            if (GlassTrial.look == GlassLook.CURRENT) key(barsKey) { bars() } else BarsAbovePage(barsKey, bars)
+            if (GlassTrial.look == GlassLook.CURRENT) key(barsKey) { bars() } else BarsAbovePage(glassEpoch, bars)  // (at once: they keep their state)
         },
     ) { padding ->
         // The content runs under the bottom bars (the glass refracts it); lists pad their end instead.
