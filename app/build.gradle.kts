@@ -111,7 +111,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     debugImplementation(libs.androidx.compose.ui.tooling)
     compileOnly(libs.checker.qual) // annotations only (vendored Media3 FFmpeg decoder); not in the APK
-    implementation(libs.prismal)
+    implementation(project(":prismal"))  // the glass (third_party/prismal)
 
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
