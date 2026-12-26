@@ -64,7 +64,7 @@ SHA-256 checksums in `SHA256SUMS.txt`, and the [release notes](docs/release-note
 - **DAC** screen: the output, the bit-perfect USB driver or WASAPI exclusive / ASIO, DSD mode, DAC volume and diagnostics.
 
 **Look**
-- Liquid Glass interface, with the playing song's blurred cover behind it and adjustable glass frosting.
+- Glass interface, with the playing song's blurred cover behind it and adjustable glass frosting.
 - On Windows, a light theme that follows Windows' setting, media keys, drag-to-reorder and a mini player.
 
 ## Restoration Engine
@@ -181,7 +181,7 @@ see [desktop/README.md](desktop/README.md)).
 ## Credits and licenses
 - Headphone EQ presets: [OPRA](https://github.com/opra-project/OPRA), data under
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); each preset's creator is shown in the app.
-- [Liquid Glass](https://github.com/shayann07/liquidglass) for Compose (Apache 2.0).
+- [PrismalAGSL](https://github.com/styropyr0/PrismalAGSL) (MIT, Android) and [Liquid Glass](https://github.com/shayann07/liquidglass) for Compose (Apache 2.0, Windows).
 - ASIO is a trademark and software of Steinberg Media Technologies GmbH.
 - The app is GPL-3.0 (see [LICENSE](LICENSE)): the Restoration Engine is built from Tetra-Expand (GPL-3.0), and the Windows
   app uses Steinberg's ASIO SDK headers under the SDK's GPL-3.0 option.

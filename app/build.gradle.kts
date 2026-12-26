@@ -91,7 +91,7 @@ kotlin {
     }
 }
 
-// The Compose BOM asks for a newer Material 3 than Liquid Glass works with (see libs.versions.toml).
+// The Compose BOM asks for a newer Material 3 than we use (see libs.versions.toml).
 // (The whole group: the code itself is in material3-android.)
 configurations.configureEach {
     resolutionStrategy.eachDependency {
@@ -110,9 +110,7 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.androidx.compose.ui.tooling.preview)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    implementation(libs.liquidglass)
     compileOnly(libs.checker.qual) // annotations only (vendored Media3 FFmpeg decoder); not in the APK
-    implementation(libs.liquidglass.material3)
     implementation(libs.prismal)
 
     implementation(libs.media3.exoplayer)

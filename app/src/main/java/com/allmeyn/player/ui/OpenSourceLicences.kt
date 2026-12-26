@@ -13,7 +13,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,8 +22,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.allmeyn.player.ui.glass.GlassDialog
 
 /**
  * Settings → Open-source licences (both apps): the app's licence, what it's built from, then the
@@ -33,29 +31,27 @@ import androidx.compose.ui.window.DialogProperties
  */
 @Composable
 fun OpenSourceLicencesDialog(licenceText: String?, platform: List<OpenSourceNotices.Notice>, onClose: () -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize().padding(16.dp).widthIn(max = 760.dp), shape = MaterialTheme.shapes.large, tonalElevation = 6.dp) {
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Open-source licences", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onClose) { Text("Close") }
-                }
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    NoticeItem(OpenSourceNotices.app)
-                    HorizontalDivider()
-                    Text("Built with", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    (OpenSourceNotices.shared + platform).forEach { NoticeItem(it) }
-                    HorizontalDivider()
-                    Text("GNU General Public License, version 3", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    SelectionContainer {
-                        Text(
-                            licenceText ?: "The licence text is missing from this build: see https://www.gnu.org/licenses/gpl-3.0.txt",
-                            style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
-                        )
-                    }
+    GlassDialog(onClose, Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Open-source licences", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = onClose) { Text("Close") }
+            }
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                NoticeItem(OpenSourceNotices.app)
+                HorizontalDivider()
+                Text("Built with", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                (OpenSourceNotices.shared + platform).forEach { NoticeItem(it) }
+                HorizontalDivider()
+                Text("GNU General Public License, version 3", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                SelectionContainer {
+                    Text(
+                        licenceText ?: "The licence text is missing from this build: see https://www.gnu.org/licenses/gpl-3.0.txt",
+                        style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
+                    )
                 }
             }
         }

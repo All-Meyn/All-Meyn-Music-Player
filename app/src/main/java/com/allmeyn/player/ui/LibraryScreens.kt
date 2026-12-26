@@ -23,8 +23,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import com.allmeyn.player.ui.glass.Button
-import com.wexpa.liquidglass.material3.DropdownMenu
-import com.wexpa.liquidglass.material3.DropdownMenuItem
+import com.allmeyn.player.ui.glass.DropdownMenu
+import com.allmeyn.player.ui.glass.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -190,7 +190,7 @@ fun SortButton(sort: LibrarySort, onSort: (LibrarySort) -> Unit, modifier: Modif
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Change the order") { menu = true }.padding(horizontal = 4.dp, vertical = 12.dp),
         )
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, glass = AppGlass.panel) {
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             LibrarySort.entries.forEach { s -> DropdownMenuItem(text = { Text(s.label) }, onClick = { menu = false; onSort(s) }) }
         }
     }
@@ -333,7 +333,7 @@ fun TrackRow(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, glass = AppGlass.panel) {
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Play next") }, onClick = { menu = false; player.playNext(track) })
             DropdownMenuItem(text = { Text("Add to queue") }, onClick = { menu = false; player.addToQueue(track) })
             DropdownMenuItem(text = { Text("Add to playlist…") }, onClick = { menu = false; addToPlaylist(listOf(track)) })

@@ -20,10 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
-import com.wexpa.liquidglass.material3.AlertDialog
+import com.allmeyn.player.ui.glass.AlertDialog
 import com.allmeyn.player.ui.glass.Button
-import com.wexpa.liquidglass.material3.DropdownMenu
-import com.wexpa.liquidglass.material3.DropdownMenuItem
+import com.allmeyn.player.ui.glass.DropdownMenu
+import com.allmeyn.player.ui.glass.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -179,7 +179,7 @@ fun PlaylistDetail(
             ) {
                 Column {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Playlist options") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, glass = AppGlass.panel) {
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
                         DropdownMenuItem(text = { Text("Export as M3U") }, onClick = { menu = false; onExport() })
                         DropdownMenuItem(text = { Text("Delete playlist") }, onClick = { menu = false; confirmDelete = true })
@@ -218,7 +218,6 @@ fun PlaylistDetail(
     if (renaming) NameDialog("Rename playlist", playlist.name, onDismiss = { renaming = false }) { renaming = false; onRename(it) }
     if (confirmDelete) {
         AlertDialog(
-            glass = AppGlass.panel,
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete \"${playlist.name}\"?") },
             text = { Text("The songs stay in your library.") },
@@ -243,7 +242,6 @@ fun AddToPlaylistDialog(
         return
     }
     AlertDialog(
-        glass = AppGlass.panel,
         onDismissRequest = onDismiss,
         title = { Text(if (tracks.size == 1) "Add \"${tracks[0].title}\" to" else "Add ${countOf(tracks.size, "song")} to") },
         text = {
@@ -271,13 +269,12 @@ fun AddToPlaylistDialog(
 fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(initial) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
-        glass = AppGlass.panel,
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column {
+                LaunchedEffect(Unit) { focus.requestFocus() }  // (here: the field exists once the dialog does)
                 OutlinedTextField(
                     value = name, onValueChange = { name = it }, singleLine = true,
                     placeholder = { Text("Name") }, modifier = Modifier.focusRequester(focus),

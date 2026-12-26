@@ -94,13 +94,13 @@ import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.usb.UsbAudioDriver
 import com.google.common.util.concurrent.ListenableFuture
 import com.allmeyn.player.BuildConfig
+import com.allmeyn.player.ui.glass.GlassOverlayHost
 import com.allmeyn.player.ui.glass.GlassPanel
 import com.allmeyn.player.ui.glass.GlassTabBar
 import com.allmeyn.player.ui.glass.GlassTopBar
 import com.allmeyn.player.ui.glass.LocalPrismalLayers
 import com.allmeyn.player.ui.glass.rememberPrismalLayers
 import com.styropyr0.prismal.sources.prismalGlassLayer
-import com.wexpa.liquidglass.LiquidGlassTheme
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
 import com.allmeyn.player.dsp.SongSettings
@@ -205,16 +205,11 @@ private fun AllMeynTheme(overlay: @Composable () -> Unit = {}, content: @Composa
     val dark = isSystemInDarkTheme()
     // The brand's copper on cool, near-neutral greys (the logo's tile), in place of wallpaper colours.
     val scheme = if (dark) AllMeynDarkColors else AllMeynLightColors
-    // Liquid Glass, for the dialogs, menus and sheets (the rest is Prismal's: ui/glass). They draw in this
-    // window over its recording of the screen, so it wraps everything, the playlist dialog included.
     MaterialTheme(colorScheme = scheme) {
         Box(Modifier.fillMaxSize()) {
-            // renderScale 0.7: the glass records and refracts at 70 % resolution. The library measured
-            // this halving janky frames when scrolling (docs/performance.md); edges stay sharp.
-            LiquidGlassTheme(dark = dark, background = scheme.surface, renderScale = 0.7f) {
-                Surface(Modifier.fillMaxSize()) { content() }
-            }
-            overlay() // drawn after (above) the glass layer
+            // Dialogs, menus and sheets draw in this window too: it wraps everything, the playlist dialog included.
+            GlassOverlayHost { Surface(Modifier.fillMaxSize()) { content() } }
+            overlay() // drawn after (above) all of it
         }
     }
 }
