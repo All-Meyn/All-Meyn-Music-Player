@@ -221,7 +221,7 @@ fun SettingsScreen(
                 Text(if (backdropStrength == 0) "Off" else "$backdropStrength %", color = MaterialTheme.colorScheme.primary)
             }
             Text(
-                "How strongly the playing song's blurred cover shows behind the app. 0 % = plain background.",
+                "How strongly the playing song's blurred cover shows behind the app. 0 % turns it off.",
                 style = MaterialTheme.typography.bodySmall,
             )
             // Live while dragging; saved only when the 5 % step changes.
