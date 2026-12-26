@@ -23,12 +23,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import com.wexpa.liquidglass.material3.FilledIconButton
+import com.allmeyn.player.ui.glass.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import com.wexpa.liquidglass.material3.Slider
+import com.allmeyn.player.ui.glass.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -155,7 +155,7 @@ private fun NowPlayingDetails(
                 Icon(PlayerIcons.Shuffle, "Shuffle", tint = if (player.shuffle) on else off)
             }
             IconButton(onClick = { player.previous() }) { Icon(PlayerIcons.Previous, "Previous", Modifier.size(36.dp)) }
-            FilledIconButton(onClick = { player.togglePlay() }, modifier = Modifier.size(72.dp), glass = AppGlass.prominent()) {
+            FilledIconButton(onClick = { player.togglePlay() }, modifier = Modifier.size(72.dp)) {
                 Icon(if (player.isPlaying) PlayerIcons.Pause else PlayerIcons.Play, "Play/pause", Modifier.size(40.dp))
             }
             IconButton(onClick = { player.next() }) { Icon(PlayerIcons.Next, "Next", Modifier.size(36.dp)) }

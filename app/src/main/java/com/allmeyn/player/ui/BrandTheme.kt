@@ -25,7 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.allmeyn.player.R
-import com.wexpa.liquidglass.material3.Button
+import com.allmeyn.player.ui.glass.Button
 import com.wexpa.liquidglass.material3.ModalBottomSheet
 import com.wexpa.liquidglass.material3.rememberModalBottomSheetState
 
@@ -102,7 +102,7 @@ fun ChooseFolderSheet(onContinue: () -> Unit, onDismiss: () -> Unit) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss) { Text("Not now") }
-                Button(onClick = onContinue, glass = AppGlass.prominent(onPanel = true)) { Text("Continue") }
+                Button(onClick = onContinue) { Text("Continue") }
             }
             Text(
                 stringResource(R.string.tagline), style = MaterialTheme.typography.labelSmall,

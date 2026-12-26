@@ -28,6 +28,7 @@ object OpenSourceNotices {
     val android = listOf(
         Notice("libusb", "LGPL-2.1 or later", "The bit-perfect USB DAC driver talks to the DAC through it.", "https://libusb.info"),
         Notice("AndroidX Media3 (ExoPlayer) and its FFmpeg decoder", "Apache-2.0", "Playback, the media session and notification.", "https://github.com/androidx/media"),
+        Notice("PrismalAGSL", "MIT", "The glass look, by Saurav Sajeev.", "https://github.com/styropyr0/PrismalAGSL"),
         Notice("Jetpack Compose and AndroidX", "Apache-2.0", "The interface and app framework.", "https://developer.android.com/jetpack"),
         Notice("Kotlin", "Apache-2.0", "The language and its standard library.", "https://kotlinlang.org"),
     )

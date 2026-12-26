@@ -22,14 +22,14 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import com.wexpa.liquidglass.material3.Button
+import com.allmeyn.player.ui.glass.Button
 import com.wexpa.liquidglass.material3.DropdownMenu
 import com.wexpa.liquidglass.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import com.wexpa.liquidglass.material3.OutlinedButton
+import com.allmeyn.player.ui.glass.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,7 +52,7 @@ import com.allmeyn.player.library.Artist
 import com.allmeyn.player.library.FolderNode
 import com.allmeyn.player.library.LibraryIndex
 import com.allmeyn.player.library.LibrarySort
-import com.wexpa.liquidglass.material3.FilterChip
+import com.allmeyn.player.ui.glass.FilterChip
 import com.allmeyn.player.library.Track
 
 @Composable
@@ -113,10 +113,10 @@ fun PlayShuffleRow(tracks: List<Track>, player: PlayerUi, sidePadding: Dp = 16.d
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Button(onClick = { player.playTracks(tracks, 0) }, enabled = tracks.isNotEmpty(), glass = AppGlass.prominent()) {
+        Button(onClick = { player.playTracks(tracks, 0) }, enabled = tracks.isNotEmpty()) {
             Icon(PlayerIcons.Play, null); Text("Play", Modifier.padding(start = 4.dp))
         }
-        OutlinedButton(onClick = { player.shuffleTracks(tracks) }, enabled = tracks.isNotEmpty(), glass = AppGlass.regular) {
+        OutlinedButton(onClick = { player.shuffleTracks(tracks) }, enabled = tracks.isNotEmpty()) {
             Icon(PlayerIcons.Shuffle, null); Text("Shuffle", Modifier.padding(start = 4.dp))
         }
         extra()

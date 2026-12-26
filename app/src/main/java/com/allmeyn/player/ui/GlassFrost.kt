@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -18,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.wexpa.liquidglass.Glass
 import com.wexpa.liquidglass.GlassLight
 import com.wexpa.liquidglass.GlassStyle
-import com.wexpa.liquidglass.material3.Slider
+import com.allmeyn.player.ui.glass.Slider
 import kotlin.math.roundToInt
 
 // Shared by the Android and Windows apps (desktop/build.gradle.kts, sharedSources).
@@ -41,7 +40,8 @@ object GlassFrost {
 }
 
 /**
- * The glass the app's components draw with: the library's Material defaults (GlassMaterialDefaults,
+ * Liquid Glass, for Windows and for Android's dialogs, menus and sheets (the rest of Android draws with
+ * Prismal: ui/glass). The glass the app's components draw with: the library's Material defaults (GlassMaterialDefaults,
  * Liquid Glass 1.0.0) with the frost set by [GlassFrost]. At the default (35) they are the library's
  * exactly:
  * - the material is GlassStyle.inApp at a Tint Amount of 25 – 100 (iOS's Clear … Tinted: how opaque
@@ -72,11 +72,8 @@ object AppGlass {
     internal fun control(frost: Int): Glass = set(frost).control
     internal fun panel(frost: Int): Glass = set(frost).panel
 
-    /** Plain glass: secondary buttons, chips (GlassMaterialDefaults.regular off a panel). Page glass: see [GlassStacking]. */
-    val regular: Glass @Composable get() {
-        GlassStacking.Appeared()
-        return set(GlassFrost.level).control
-    }
+    /** Plain glass: secondary buttons, chips (GlassMaterialDefaults.regular off a panel). */
+    val regular: Glass @Composable get() = set(GlassFrost.level).control
 
     /** Large surfaces: dialogs, menus, sheets, the mini player (GlassMaterialDefaults.panel). */
     val panel: Glass @Composable get() = set(GlassFrost.level).panel
@@ -84,7 +81,7 @@ object AppGlass {
     /** The main action: glass tinted with [color] (GlassMaterialDefaults.prominent). [onPanel]: inside a dialog or sheet. */
     @Composable
     fun prominent(color: Color = MaterialTheme.colorScheme.primary, onPanel: Boolean = false): Glass =
-        (if (onPanel) panel else regular).tint(color.copy(alpha = PROMINENT_ALPHA))  // regular: page glass
+        (if (onPanel) panel else regular).tint(color.copy(alpha = PROMINENT_ALPHA))
 
     private const val PROMINENT_ALPHA = 0.62f // GlassMaterialDefaults.ProminentAlpha
 
@@ -101,26 +98,6 @@ object AppGlass {
         outerContourFloor = if (dark) 0f else 0.25f,
         dispersion = 0f,
     )
-}
-
-/**
- * The glass library draws glass in the order it enters composition, so a glass button that scrolls
- * into view after the bars (Android's mini player and tab bar, which the pages scroll under) would draw
- * over them. Page glass ([AppGlass.regular], [AppGlass.prominent] off a panel) counts here as it
- * appears; the bars are keyed on [epoch], so they enter again, after it, and are back on top.
- * (Windows has nothing under its player bar: nothing there reads it.)
- */
-object GlassStacking {
-    var epoch by mutableIntStateOf(0)
-        private set
-
-    @Composable
-    internal fun Appeared() {
-        DisposableEffect(Unit) {
-            epoch++
-            onDispose { }
-        }
-    }
 }
 
 /** The Settings row: label, value and a 5 %-step slider (live while dragging). */

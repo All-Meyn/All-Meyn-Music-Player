@@ -113,6 +113,7 @@ dependencies {
     implementation(libs.liquidglass)
     compileOnly(libs.checker.qual) // annotations only (vendored Media3 FFmpeg decoder); not in the APK
     implementation(libs.liquidglass.material3)
+    implementation(libs.prismal)
 
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)

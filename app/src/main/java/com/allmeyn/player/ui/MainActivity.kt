@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -35,7 +34,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -70,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -94,11 +93,14 @@ import com.allmeyn.player.dsp.DspParams
 import com.allmeyn.player.dsp.DspSettings
 import com.allmeyn.player.usb.UsbAudioDriver
 import com.google.common.util.concurrent.ListenableFuture
+import com.allmeyn.player.BuildConfig
+import com.allmeyn.player.ui.glass.GlassPanel
+import com.allmeyn.player.ui.glass.GlassTabBar
+import com.allmeyn.player.ui.glass.GlassTopBar
+import com.allmeyn.player.ui.glass.LocalPrismalLayers
+import com.allmeyn.player.ui.glass.rememberPrismalLayers
+import com.styropyr0.prismal.sources.prismalGlassLayer
 import com.wexpa.liquidglass.LiquidGlassTheme
-import com.wexpa.liquidglass.material3.NavigationBar
-import com.wexpa.liquidglass.material3.NavigationBarItem
-import com.wexpa.liquidglass.material3.TopAppBar
-import com.wexpa.liquidglass.material3.Surface as GlassSurface
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
 import com.allmeyn.player.dsp.SongSettings
@@ -127,6 +129,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         GlassFrost.level = BackdropSettings.frost(this)
+        if (BuildConfig.DEBUG) FrameStats.watch(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -202,8 +205,8 @@ private fun AllMeynTheme(overlay: @Composable () -> Unit = {}, content: @Composa
     val dark = isSystemInDarkTheme()
     // The brand's copper on cool, near-neutral greys (the logo's tile), in place of wallpaper colours.
     val scheme = if (dark) AllMeynDarkColors else AllMeynLightColors
-    // Liquid Glass: records the screen once per frame; every glass element below refracts it. The
-    // dialogs and menus draw in this window too, so it wraps everything, the playlist dialog included.
+    // Liquid Glass, for the dialogs, menus and sheets (the rest is Prismal's: ui/glass). They draw in this
+    // window over its recording of the screen, so it wraps everything, the playlist dialog included.
     MaterialTheme(colorScheme = scheme) {
         Box(Modifier.fillMaxSize()) {
             // renderScale 0.7: the glass records and refracts at 70 % resolution. The library measured
@@ -223,6 +226,14 @@ private fun Intent?.opensNowPlaying() =
     this?.action == ACTION_OPEN_NOW_PLAYING && flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
 
 private enum class Tab(val label: String) { Albums("Albums"), Artists("Artists"), Songs("Songs"), Playlists("Playlists"), Folders("Folders") }
+
+private fun Tab.icon(): ImageVector = when (this) {
+    Tab.Albums -> PlayerIcons.Album
+    Tab.Artists -> Icons.Filled.Person
+    Tab.Songs -> Icons.AutoMirrored.Filled.List
+    Tab.Playlists -> PlayerIcons.Playlist
+    Tab.Folders -> PlayerIcons.Folder
+}
 
 @UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
@@ -267,18 +278,6 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
             handledNowPlaying = openNowPlaying
             if (stack.lastOrNull() != Route.NowPlayingRoute) stack.add(Route.NowPlayingRoute)
         }
-    }
-    // Glass that appears in a page draws over the bars (GlassStacking): the bars enter composition
-    // again after it. Right after a tab or screen change that waits for the tab bar's lens to finish
-    // sliding (rebuilding the bar would cut it short); while scrolling it's at once.
-    var barsKey by remember { mutableIntStateOf(0) }
-    val navChangedAt = remember(tab, stack.size) { System.currentTimeMillis() }
-    val glassEpoch = GlassStacking.epoch
-    LaunchedEffect(glassEpoch) {
-        if (glassEpoch == 0) return@LaunchedEffect
-        val sinceNav = System.currentTimeMillis() - navChangedAt
-        if (sinceNav < 450) delay(450 - sinceNav)
-        barsKey++
     }
     val screenStates = rememberSaveableStateHolder()
     fun screenKey(depth: Int, r: Route?) = if (r == null) "tab:${tab.name}" else "$depth:${r.encode()}"
@@ -401,7 +400,9 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
     }
     val route = driverStatus.lineSequence().firstOrNull { it.startsWith("Player output:") }?.substringAfter(": ").orEmpty()
 
-    ArtBackdrop(player.artPath, backdropStrength, playing = player.isPlaying)
+    // The glass looks through to these two: the background, and the page on it.
+    val prismal = rememberPrismalLayers()
+    Box(Modifier.fillMaxSize().prismalGlassLayer(prismal.background)) { ArtBackdrop(player.artPath, backdropStrength, playing = player.isPlaying) }
 
     if (choosingFolder) {
         ChooseFolderSheet(
@@ -431,12 +432,12 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
         }
     }
 
-    CompositionLocalProvider(LocalSongHistory provides app.history, LocalAddToPlaylist provides { songs -> pendingAddUris = songs.joinToString("\n") { it.uri } }) {
+    CompositionLocalProvider(LocalPrismalLayers provides prismal, LocalSongHistory provides app.history, LocalAddToPlaylist provides { songs -> pendingAddUris = songs.joinToString("\n") { it.uri } }) {
     SplitLayout(split, libraryLeft, nowPlaying) {
     Scaffold(
         containerColor = Color.Transparent, // the blurred cover (or the plain surface) shows through
         topBar = {
-            TopAppBar(
+            GlassTopBar(
                 title = {
                     Text(
                         when (top) {
@@ -492,35 +493,15 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                 expandedHeight = if (window.short) 56.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
             )
         },
-        bottomBar = { key(barsKey) {
+        bottomBar = {
             val showMini = player.hasMedia && top != Route.NowPlayingRoute && !split
             val showTabs = top == null
-            val tabItems: @Composable RowScope.() -> Unit = {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(
-                        selected = tab == t,
-                        onClick = { tab = t },
-                        icon = {
-                            Icon(
-                                when (t) {
-                                    Tab.Albums -> PlayerIcons.Album
-                                    Tab.Artists -> Icons.Filled.Person
-                                    Tab.Songs -> Icons.AutoMirrored.Filled.List
-                                    Tab.Playlists -> PlayerIcons.Playlist
-                                    Tab.Folders -> PlayerIcons.Folder
-                                },
-                                t.label,
-                            )
-                        },
-                        label = { Text(t.label) },
-                    )
-                }
-            }
+            val tabs = remember { Tab.entries.map { it.label to it.icon() } }
             if (showMini && showTabs && window.short && window.wide) {
                 // Phone turned sideways: mini player and tabs share one row, saving ~76 dp of height.
                 Row(Modifier.navigationBarsPadding().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     MiniPlayer(player, Modifier.weight(1f), dspParams.enabled, toggleRestoration, openRestoration) { stack.add(Route.NowPlayingRoute) }
-                    NavigationBar(Modifier.weight(1f), windowInsets = WindowInsets(0), content = tabItems)
+                    GlassTabBar(tab.ordinal, tabs, { tab = Tab.entries[it] }, Modifier.weight(1f), WindowInsets(0))
                 }
             } else {
                 // The glass tab bar keeps clear of the system navigation bar itself; alone, the mini player must.
@@ -530,16 +511,16 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (showMini) MiniPlayer(player, Modifier.widthIn(max = MaxContentWidth), dspParams.enabled, toggleRestoration, openRestoration) { stack.add(Route.NowPlayingRoute) }
-                    if (showTabs) NavigationBar(Modifier.widthIn(max = 560.dp), content = tabItems)
+                    if (showTabs) GlassTabBar(tab.ordinal, tabs, { tab = Tab.entries[it] }, Modifier.widthIn(max = 560.dp))
                 }
             }
-        } },
+        },
     ) { padding ->
         // The content runs under the bottom bars (the glass refracts it); lists pad their end instead.
         val dir = LocalLayoutDirection.current
         val above = PaddingValues(start = padding.calculateStartPadding(dir), top = padding.calculateTopPadding(), end = padding.calculateEndPadding(dir))
         CompositionLocalProvider(LocalBottomBarPadding provides padding.calculateBottomPadding()) {
-        Column(Modifier.padding(above).fillMaxSize()) {
+        Column(Modifier.padding(above).fillMaxSize().nestedScroll(FrameStats.scrolling).prismalGlassLayer(prismal.page)) {
             val problem = listOfNotNull(player.error, decoderError?.let { "Decoder: $it" }).joinToString("\n")
             if (problem.isNotEmpty()) ErrorBanner(problem) {
                 player.error = null
@@ -706,7 +687,7 @@ private fun MiniPlayer(
     onOpen: () -> Unit,
 ) {
     // A floating glass panel; tapping it opens Now playing.
-    GlassSurface(onClick = onOpen, modifier = modifier.padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(22.dp), glass = AppGlass.panel) {
+    GlassPanel(onClick = onOpen, modifier = modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         Column {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),

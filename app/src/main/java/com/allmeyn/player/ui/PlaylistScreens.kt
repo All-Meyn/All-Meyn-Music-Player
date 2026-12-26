@@ -21,7 +21,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import com.wexpa.liquidglass.material3.AlertDialog
-import com.wexpa.liquidglass.material3.Button
+import com.allmeyn.player.ui.glass.Button
 import com.wexpa.liquidglass.material3.DropdownMenu
 import com.wexpa.liquidglass.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -84,7 +84,7 @@ fun PlaylistsList(
         }
         item {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { naming = true }, glass = AppGlass.prominent()) {
+                Button(onClick = { naming = true }) {
                     Icon(Icons.Filled.Add, null); Text("New playlist", Modifier.padding(start = 4.dp))
                 }
                 TextButton(onClick = onImport, modifier = Modifier.padding(start = 8.dp)) { Text("Import M3U") }
