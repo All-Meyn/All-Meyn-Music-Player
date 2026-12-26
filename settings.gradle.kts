@@ -11,13 +11,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // PrismalAGSL isn't on Maven Central. Nothing else may come from here.
-        exclusiveContent {
-            forRepository { maven("https://jitpack.io") }
-            filter { includeGroupByRegex("com\\.github\\.styropyr0.*") }
-        }
     }
 }
 
 rootProject.name = "All-Meyn-Music-Player"
 include(":app")
+include(":prismal")
+project(":prismal").projectDir = file("third_party/prismal")
