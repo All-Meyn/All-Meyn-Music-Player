@@ -511,7 +511,8 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                 expandedHeight = if (window.short) 56.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
             )
         },
-        bottomBar = { key(if (GlassTrial.look == GlassLook.CURRENT) barsKey else 0) {
+        bottomBar = {
+            val bars: @Composable () -> Unit = {
             val showMini = player.hasMedia && top != Route.NowPlayingRoute && !split
             val showTabs = top == null
             val tabList = Tab.entries.map { it.label to it.icon() }
@@ -548,7 +549,9 @@ private fun AppRoot(controller: MediaController?, app: AllMeynApp, openNowPlayin
                     else if (showTabs) NavigationBar(Modifier.widthIn(max = 560.dp), content = tabItems)
                 }
             }
-        } },
+            }
+            if (GlassTrial.look == GlassLook.CURRENT) key(barsKey) { bars() } else BarsAbovePage(barsKey, bars)
+        },
     ) { padding ->
         // The content runs under the bottom bars (the glass refracts it); lists pad their end instead.
         val dir = LocalLayoutDirection.current

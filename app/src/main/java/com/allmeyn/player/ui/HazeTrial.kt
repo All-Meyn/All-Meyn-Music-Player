@@ -52,7 +52,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -60,11 +63,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -77,6 +83,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
+import com.wexpa.liquidglass.GlassOverlay
 import com.wexpa.liquidglass.material3.FilterChip
 import com.wexpa.liquidglass.material3.Slider
 import dev.chrisbanes.haze.HazeInput
@@ -137,6 +145,31 @@ object FrameStats {
         val all = counts.get(at)
         if (all < 60) return "not enough frames yet"
         return "%.1f %% on time (%d frames)".format(100.0 * (all - counts.get(at + 1)) / all, all)
+    }
+}
+
+/**
+ * The trial's bottom bars. The pages' own buttons are still Liquid Glass, which draws above everything
+ * that isn't in its overlay, so buttons scrolled under the bars would cover them: the bars go in that
+ * overlay too. It stacks in order of appearance: with a new [epoch] (see [GlassStacking]) they enter
+ * again, on top, keeping their state. The page still gets their height here, for its padding.
+ */
+@Composable
+fun BarsAbovePage(epoch: Int, bars: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val current by rememberUpdatedState(bars)
+    val content = remember { movableContentOf { current() } }
+    var height by remember { mutableIntStateOf(0) }
+    var place by remember { mutableStateOf(Rect.Zero) }
+    Box(Modifier.fillMaxWidth().height(with(density) { height.toDp() }).onGloballyPositioned { place = Rect(it.positionInRoot(), it.size.toSize()) })
+    key(epoch) {
+        GlassOverlay {
+            Box(
+                Modifier.offset { IntOffset(place.left.roundToInt(), place.top.roundToInt()) }
+                    .width(with(density) { place.width.toDp() })
+                    .onSizeChanged { height = it.height },
+            ) { content() }
+        }
     }
 }
 
