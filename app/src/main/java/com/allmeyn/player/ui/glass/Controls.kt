@@ -129,10 +129,10 @@ private fun GlassButton(onClick: () -> Unit, modifier: Modifier, enabled: Boolea
 
 /** Now playing's play/pause. */
 @Composable
-fun FilledIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) = Control {
+fun FilledIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) = Control {
     M3FilledIconButton(
-        onClick, modifier.glassSurface(prominentFill(), true), shape = CircleShape,
-        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onPrimary),
+        onClick, modifier.glassSurface(prominentFill(), enabled), enabled, shape = CircleShape,
+        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onPrimary, disabledContainerColor = Color.Transparent),
         content = content,
     )
 }

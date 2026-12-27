@@ -63,7 +63,7 @@ fun NowPlayingScreen(player: PlayerController, replayGain: ReplayGainMode, outpu
     LaunchedEffect(track?.uri) { lyrics = withContext(Dispatchers.IO) { SongLyrics.find(track?.uri.orEmpty()) } }
     // Kept from song to song: one without lyrics shows its cover meanwhile.
     var showLyrics by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(28.dp)) {
+    Column(Modifier.fillMaxSize().padding(28.dp).padding(bottom = PLAYER_BAR_SPACE)) {
         ScreenTitle("Now playing", onBack = onBack)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val art = minOf(maxHeight - 16.dp, maxWidth * 0.48f).coerceAtLeast(120.dp)

@@ -20,11 +20,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledIconButton
+import com.allmeyn.player.ui.glass.FilledIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
+import com.allmeyn.player.ui.glass.Slider
+import com.allmeyn.player.ui.glass.LocalPanelTint
+import com.allmeyn.player.ui.glass.tintAlpha
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -275,12 +280,11 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
     CompositionLocalProvider(LocalPrismalLayers provides glass, LocalSongHistory provides library.history, LocalAddToPlaylist provides { tracks -> if (tracks.isNotEmpty()) addingToPlaylist = tracks }) {
     // The playing song's cover, blurred and slowly turning, behind everything (the glass refracts it).
     Box(Modifier.fillMaxSize().prismalGlassLayer(glass.background)) { ArtBackdrop(player.current?.art.orEmpty(), backdrop, playing = player.state == PlayState.PLAYING) }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.weight(1f)) {
-            // ---- sidebar ----
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize()) {
+            // ---- sidebar: a floating glass panel above the player bar ----
             Column(
-                // Translucent (not glass): the background art shows through, nothing to re-record.
-                Modifier.width(230.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f)).padding(16.dp),
+                Modifier.padding(start = 12.dp, top = 12.dp, bottom = PLAYER_BAR_SPACE + 12.dp).width(224.dp).fillMaxHeight().prismalPanel(26.dp).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 12.dp)) {
@@ -292,7 +296,8 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
                     placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).focusRequester(searchFocus),
                 )
                 val root = stack.first()
-                SECTIONS.forEach { (label, route) ->
+                // (a low window scrolls the list)
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) { SECTIONS.forEach { (label, route) ->
                     val selected = query.isBlank() && root::class == route::class
                     Text(
                         label,
@@ -302,14 +307,13 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
                             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f) else Color.Transparent)
                             .clickable { go(route) }.padding(horizontal = 12.dp, vertical = 9.dp),
                     )
-                }
-                Spacer(Modifier.weight(1f))
+                } }
                 library.scanProgress?.let { (done, total) ->
                     Text("Reading library… $done / $total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            // ---- screen ----
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+            // ---- screen (runs under the player bar, whose glass bends it) ----
+            Box(Modifier.weight(1f).fillMaxHeight().prismalGlassLayer(glass.page)) {
                 val view = library.view
                 val route = stack.last()
                 val needsMusic = route !is Route.Settings && route !is Route.Queue && route !is Route.Dsp && route !is Route.Eq && route !is Route.Dac && route !is Route.NowPlaying &&
@@ -410,7 +414,7 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
             }
         }
         PlayerBar(
-            player, output,
+            player, output, Modifier.align(Alignment.BottomCenter),
             restorationOn = dsp.enabled,
             onToggleRestoration = { setDsp(dsp.copy(enabled = !dsp.enabled)) },
             onOpenRestoration = { if (query.isNotBlank() || stack.last() != Route.Dsp) go(Route.Dsp) },
@@ -449,6 +453,7 @@ private fun Missing(onBack: () -> Unit) {
 fun PlayerBar(
     player: PlayerController,
     output: OutputSettings,
+    modifier: Modifier = Modifier,
     restorationOn: Boolean,
     onToggleRestoration: () -> Unit,
     onOpenRestoration: () -> Unit,
@@ -457,8 +462,10 @@ fun PlayerBar(
     onMiniPlayer: () -> Unit = {},
 ) {
     val track = player.current
-    // A floating glass bar, as the Android mini player; its own controls are plain Material.
-    Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp).height(92.dp).prismalPanel(26.dp)) {
+    // A floating glass bar over the pages, as the Android mini player. (Taking the pointer keeps clicks
+    // between its controls off the page under it.)
+    Box(modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp).height(92.dp).prismalPanel(26.dp, overPage = true).pointerInput(Unit) {}) {
+    CompositionLocalProvider(LocalPanelTint provides MaterialTheme.colorScheme.surface.copy(alpha = tintAlpha())) {
     Row(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -526,6 +533,7 @@ fun PlayerBar(
             // The mini player: a small window on top of the others instead of this one.
             IconButton(onClick = onMiniPlayer) { ControlGlyph(ControlIcon.MINI, MaterialTheme.colorScheme.onSurfaceVariant, 18.dp) }
         }
+    }
     }
     }
 }
