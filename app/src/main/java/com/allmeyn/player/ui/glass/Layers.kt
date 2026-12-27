@@ -47,17 +47,14 @@ fun rememberPrismalLayers(): PrismalLayers {
 internal fun blur(): Dp = GlassFrost.scale(GlassFrost.level, 3f, 12f, 28f).dp
 internal fun tintAlpha(): Float = GlassFrost.scale(GlassFrost.level, 0.15f, 0.40f, 0.80f)
 
-/**
- * Glass that only the background lies under (Android's top bar, Windows' player bar: pages end at them), so
- * it samples just that.
- */
+/** A glass panel. Only one that pages run under looks at them too ([overPage]); the rest sample just the background. */
 @Composable
-fun Modifier.prismalPanel(corner: Dp): Modifier {
+fun Modifier.prismalPanel(corner: Dp, overPage: Boolean = false): Modifier {
     val density = LocalDensity.current
-    val background = LocalPrismalLayers.current?.background ?: emptyGlassSource()
+    val behind = LocalPrismalLayers.current?.let { if (overPage) it.both else it.background } ?: emptyGlassSource()
     val surface = MaterialTheme.colorScheme.surface
     return drawPrismalGlass(
-        backdrop = background,
+        backdrop = behind,
         shape = { PrismalRoundedRectangle(corner) },
         effects = {
             applyPrismalGlassEffects(

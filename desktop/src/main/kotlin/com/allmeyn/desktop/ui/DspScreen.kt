@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -136,7 +137,7 @@ fun DspScreen(
     val autoBass = AutoProfile.decidesBass(effects)  // auto switches Bass Restoration, not its switch
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(28.dp),
+            Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(28.dp).padding(bottom = PLAYER_BAR_SPACE),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             ScreenTitle("Restoration Engine")
@@ -457,7 +458,7 @@ fun HeadphoneEqScreen(
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(28.dp),
+            Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(28.dp).padding(bottom = PLAYER_BAR_SPACE),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             ScreenTitle("Headphone EQ")
@@ -570,6 +571,8 @@ private fun Section(title: String?, on: Boolean = true, toggle: ((Boolean) -> Un
     val fill = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
     Card(
         Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         colors = CardDefaults.cardColors(
             containerColor = fill,
             contentColor = MaterialTheme.colorScheme.onSurface,  // (not derivable from a translucent colour)

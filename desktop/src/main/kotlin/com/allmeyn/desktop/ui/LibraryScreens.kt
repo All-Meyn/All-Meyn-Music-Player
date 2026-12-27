@@ -80,7 +80,9 @@ sealed interface Route {
     data object Settings : Route
 }
 
-internal val CONTENT_PADDING = PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 24.dp)
+/** The floating player bar and the gap under it: pages run beneath it, so they pad their end by it. */
+internal val PLAYER_BAR_SPACE = 102.dp
+internal val CONTENT_PADDING = PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 24.dp + PLAYER_BAR_SPACE)
 
 @Composable
 fun ScreenTitle(text: String, onBack: (() -> Unit)? = null) {
@@ -98,7 +100,7 @@ fun ScreenTitle(text: String, onBack: (() -> Unit)? = null) {
 /** No music yet: what to do about it. */
 @Composable
 fun EmptyLibrary(library: DesktopLibrary, onChooseFolder: () -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().padding(bottom = PLAYER_BAR_SPACE), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(BrandMark.vector, contentDescription = null, tint = BrandCopper, modifier = Modifier.size(width = 114.dp, height = 60.dp))
             Text("Your library. Your hardware. All yours.", color = MaterialTheme.colorScheme.onSurfaceVariant)
