@@ -1,0 +1,18 @@
+PrismalAGSL 1.0.9 (tag v1.0.9, commit c80d987df38798e0e20243263b1e16974ca38592)
+https://github.com/styropyr0/PrismalAGSL
+MIT, Copyright (c) 2026 Saurav Sajeev (LICENSE). Two files carry an Apache-2.0 header of their own, kept.
+
+The glass drawing engine, kept here because the library is only published through JitPack. Compiled from
+source: build.gradle.kts makes the Android library (:prismal).
+
+  common/   shared
+  android/  Android's platform parts (upstream: androidMain)
+  skiko/    the desktop's (upstream: skikoMain)
+
+Changes from upstream:
+- Only what the app uses: of the components just PrismalGlassButton; no magnifier, gradient glass or
+  adaptive luminance sampling.
+- The expect declarations and the actual keywords are gone: each build compiles common/ and one
+  platform folder together as an ordinary module.
+- internal/PrismalAgslSources.kt holds the shaders (upstream generates it from src/commonMain/agsl).
+Everything else is unmodified. To update, repeat this with the new tag.

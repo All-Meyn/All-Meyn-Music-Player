@@ -156,7 +156,7 @@ unless you export them (Android's own backup, if you use it, may include app dat
 |---|---|
 | `app/` | Android app: Kotlin + Jetpack Compose, AndroidX Media3, USB driver, DSP and decoders in C/C++ (`app/src/main/cpp`) |
 | `desktop/` | Windows app: Kotlin + Compose Multiplatform, native engine `allmeyn_desktop.dll` (WASAPI, ASIO), MSI installer |
-| `third_party/` | libusb, unmodified |
+| `third_party/` | libusb, unmodified; the parts of PrismalAGSL the app uses |
 | `native-tests/` | Host tests for the shared C/C++ (DSP, convolver, decoders) |
 | `branding/` | Logo sources and the icon generator |
 | `scripts/` | FFmpeg builds, OPRA preset converter |
