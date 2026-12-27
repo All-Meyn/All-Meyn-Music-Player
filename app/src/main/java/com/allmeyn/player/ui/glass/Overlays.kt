@@ -1,8 +1,5 @@
 package com.allmeyn.player.ui.glass
 
-import android.view.WindowManager
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -11,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -79,6 +75,9 @@ import androidx.compose.material3.DropdownMenuItem as M3DropdownMenuItem
 
 // Menus, dialogs and the sheet: panels of Prismal glass over the app, in the app's own window (a window of
 // their own couldn't look through to what's behind it).
+//
+// Shared by the Android and Windows apps (desktop/build.gradle.kts, sharedSources); each has its own
+// OnBack and KeyboardResizes.
 
 /** What's shown over the app, in the order it opened. */
 @Stable
@@ -133,7 +132,7 @@ private val Scrim = Color.Black.copy(alpha = 0.32f)
 private fun Modifier.panel(corner: Dp, shown: () -> Float): Modifier {
     val density = LocalDensity.current
     val fill = MaterialTheme.colorScheme.surfaceContainerHigh
-    val dark = isSystemInDarkTheme()
+    val dark = darkColors()
     return drawPrismalGlass(
         backdrop = LocalScreen.current,
         shape = { PrismalRoundedRectangle(corner) },
@@ -163,25 +162,10 @@ private fun rememberOpening(): Animatable<Float, *> {
 private fun OnPanel(content: @Composable () -> Unit) =
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
 
-/**
- * While a dialog is open the keyboard takes room from it, so its buttons stay in reach. (Otherwise Android
- * slides the whole window up just far enough to show the text field, which suits the pages.)
- */
-@Composable
-private fun KeyboardResizes() {
-    val window = LocalActivity.current?.window ?: return
-    DisposableEffect(window) {
-        val before = window.attributes.softInputMode
-        @Suppress("DEPRECATION")  // (still what makes the keyboard's insets arrive)
-        window.setSoftInputMode((before and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        onDispose { window.setSoftInputMode(before) }
-    }
-}
-
-/** [content] on a glass panel in the middle of the screen, clear of the keyboard. Back or a tap outside dismisses it. */
+/** [content] on a glass panel in the middle of the screen, clear of the keyboard. Back (Windows: Esc) or a tap outside dismisses it. */
 @Composable
 fun GlassDialog(onDismissRequest: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) = Over {
-    BackHandler(onBack = onDismissRequest)
+    OnBack(onDismissRequest)
     KeyboardResizes()
     val shown = rememberOpening()
     Box(
@@ -226,7 +210,7 @@ fun DropdownMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Comp
     if (!expanded) return
     val insets = WindowInsets.safeDrawing
     Over {
-        BackHandler(onBack = onDismissRequest)
+        OnBack(onDismissRequest)
         val shown = rememberOpening()
         Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClick = onDismissRequest))
         Column(
@@ -270,7 +254,7 @@ fun GlassSheet(onDismissRequest: () -> Unit, content: @Composable ColumnScope.()
     var pulled by remember { mutableFloatStateOf(0f) }  // px, by the finger
     LaunchedEffect(shown) { shown.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 380f)) }
     fun dismiss() { scope.launch { shown.animateTo(0f, spring(stiffness = 500f)); onDismissRequest() } }
-    BackHandler { dismiss() }
+    OnBack { dismiss() }
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = shown.value.coerceIn(0f, 1f) }.background(Scrim)
             .clickable(interactionSource = null, indication = null) { dismiss() },

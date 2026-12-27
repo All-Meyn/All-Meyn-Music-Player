@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
@@ -69,14 +69,20 @@ import androidx.compose.material3.Slider as M3Slider
 // A page can hold dozens of them, so at rest none samples what's behind it: that's the app's blurred
 // background, where glass would change nothing you can see. They are a translucent fill with Prismal's lit
 // rim. Only a slider's or switch's thumb becomes a real lens, while it's held.
+//
+// Shared by the Android and Windows apps (desktop/build.gradle.kts, sharedSources).
 
 /** The colour of the card a control lies on, drawn behind it in a held thumb's lens (see PanelCard). */
 val LocalPanelTint = compositionLocalOf { Color.Transparent }
 
+/** Whether the app is in its dark colours. */
+@Composable
+internal fun darkColors(): Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
 @Composable
 private fun plainFill(): Color {
     val frost = GlassFrost.level
-    return if (isSystemInDarkTheme()) Color.White.copy(alpha = GlassFrost.scale(frost, 0.06f, 0.10f, 0.22f))
+    return if (darkColors()) Color.White.copy(alpha = GlassFrost.scale(frost, 0.06f, 0.10f, 0.22f))
     else Color.White.copy(alpha = GlassFrost.scale(frost, 0.35f, 0.55f, 0.85f))
 }
 

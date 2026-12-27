@@ -181,7 +181,7 @@ see [desktop/README.md](desktop/README.md)).
 ## Credits and licenses
 - Headphone EQ presets: [OPRA](https://github.com/opra-project/OPRA), data under
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); each preset's creator is shown in the app.
-- [PrismalAGSL](https://github.com/styropyr0/PrismalAGSL) (MIT, Android) and [Liquid Glass](https://github.com/shayann07/liquidglass) for Compose (Apache 2.0, Windows).
+- The glass look: [PrismalAGSL](https://github.com/styropyr0/PrismalAGSL) (MIT), by Saurav Sajeev.
 - ASIO is a trademark and software of Steinberg Media Technologies GmbH.
 - The app is GPL-3.0 (see [LICENSE](LICENSE)): the Restoration Engine is built from Tetra-Expand (GPL-3.0), and the Windows
   app uses Steinberg's ASIO SDK headers under the SDK's GPL-3.0 option.

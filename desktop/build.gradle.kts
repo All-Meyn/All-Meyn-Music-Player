@@ -10,10 +10,7 @@ plugins {
 dependencies {
     // Direct coordinates (the plugin's compose.* aliases are deprecated since 1.10).
     implementation("org.jetbrains.compose.desktop:desktop-jvm-windows-x64:1.13.0")
-    implementation("org.jetbrains.compose.material3:material3:1.12.0-alpha03") // not newer: Liquid Glass 1.0.0's slider calls a function that 1.13's Material3 removed (GlassControlsTest)
-    // Liquid Glass (Apache-2.0), the same version as the Android app; its desktop JVM (Skia) variant.
-    implementation("dev.shayxo.liquidglass:liquidglass:1.0.0")
-    implementation("dev.shayxo.liquidglass:liquidglass-material3:1.0.0")
+    implementation("org.jetbrains.compose.material3:material3:1.12.0-alpha03")
     testImplementation(kotlin("test"))
 }
 
@@ -30,10 +27,15 @@ val sharedSources = tasks.register<Sync>("sharedSources") {
         "com/allmeyn/player/dsp/SongSettings.kt", "com/allmeyn/player/ui/SongSettingsCard.kt",
         "com/allmeyn/player/library/SongHistory.kt", "com/allmeyn/player/ui/FavoriteButton.kt",
         "com/allmeyn/player/playback/SleepTimer.kt", "com/allmeyn/player/ui/SleepTimerButton.kt",
+        "com/allmeyn/player/ui/glass/Controls.kt", "com/allmeyn/player/ui/glass/Layers.kt", "com/allmeyn/player/ui/glass/Overlays.kt",
         "com/allmeyn/player/ui/OpenSourceNotices.kt", "com/allmeyn/player/ui/OpenSourceLicences.kt") }
     into(layout.buildDirectory.dir("shared-src"))
 }
-kotlin.sourceSets.main { kotlin.srcDir(sharedSources) }
+kotlin.sourceSets.main {
+    kotlin.srcDir(sharedSources)
+    // The glass: our copy of PrismalAGSL (README.vendored there), its shared and its desktop part.
+    kotlin.srcDirs("../third_party/prismal/common/kotlin", "../third_party/prismal/skiko/kotlin")
+}
 
 // The AM mark comes straight from the Android app's vector (one source of truth for the logo).
 // The window/taskbar icon is the Play Store artwork.

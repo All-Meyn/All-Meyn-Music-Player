@@ -5,7 +5,6 @@ import com.allmeyn.player.ui.LOW_VOLUME_NOTE
 import com.allmeyn.player.ui.LOW_VOLUME_LABEL
 import com.allmeyn.player.ui.OutputEngineCard
 import com.allmeyn.player.ui.OutputEngineUi
-import com.allmeyn.player.ui.AppGlass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,10 +28,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import com.wexpa.liquidglass.material3.OutlinedButton
-import com.wexpa.liquidglass.material3.Slider
-import com.wexpa.liquidglass.material3.FilterChip
-import com.wexpa.liquidglass.material3.Switch
+import com.allmeyn.player.ui.glass.OutlinedButton
+import com.allmeyn.player.ui.glass.Slider
+import com.allmeyn.player.ui.glass.FilterChip
+import com.allmeyn.player.ui.glass.Switch
+import com.allmeyn.player.ui.glass.LocalPanelTint
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.allmeyn.player.ui.SongSettingsCard
@@ -376,7 +377,7 @@ fun DspScreen(
             // Resets the Restoration Engine only; the EQs keep their settings.
             OutlinedButton(onClick = {
                 onChange { DspParams(enabled = it.enabled, eqOn = it.eqOn, eq = it.eq, convOn = it.convOn, conv = it.conv, convGainDb = it.convGainDb) }
-            }, glass = AppGlass.regular) { Text("Reset to defaults") }
+            }) { Text("Reset to defaults") }
         }
     }
 }
@@ -475,7 +476,6 @@ fun HeadphoneEqScreen(
                         FilterChip(
                             selected = p.crossfeed == i,
                             onClick = { onChange { it.copy(crossfeed = i) } },
-                            glass = if (p.crossfeed == i) AppGlass.prominent() else AppGlass.regular,
                             label = { Text(label) },
                         )
                     }
@@ -494,7 +494,7 @@ fun HeadphoneEqScreen(
                 if (p.lowVolumeOn) {
                     LabeledSlider("Amount", "${p.lowVolumePercent.roundToInt()} %", p.lowVolumePercent, 0f..100f, 1f) { v -> onChange { it.copy(lowVolumePercent = v) } }
                     Text(lowVolumeLine(p, volumeKnown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                    if (volumeKnown) OutlinedButton(onClick = onUsualVolume, glass = AppGlass.regular) { Text("This is my usual volume") }
+                    if (volumeKnown) OutlinedButton(onClick = onUsualVolume) { Text("This is my usual volume") }
                 }
                 Note(LOW_VOLUME_NOTE)
             }
@@ -567,10 +567,11 @@ private fun signed(v: Float) = if (v > 0f) "+%.1f".format(v).removeSuffix(".0") 
 
 @Composable
 private fun Section(title: String?, on: Boolean = true, toggle: ((Boolean) -> Unit)? = null, content: @Composable () -> Unit) {
+    val fill = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
     Card(
         Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+            containerColor = fill,
             contentColor = MaterialTheme.colorScheme.onSurface,  // (not derivable from a translucent colour)
         ),
     ) {
@@ -582,7 +583,7 @@ private fun Section(title: String?, on: Boolean = true, toggle: ((Boolean) -> Un
                 )
                 if (toggle != null) Switch(checked = on, onCheckedChange = toggle)
             }
-            content()
+            CompositionLocalProvider(LocalPanelTint provides fill) { content() }
         }
     }
 }

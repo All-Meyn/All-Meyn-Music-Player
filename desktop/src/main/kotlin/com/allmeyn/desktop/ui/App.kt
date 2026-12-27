@@ -4,7 +4,6 @@ import com.allmeyn.desktop.library.DesktopEqProfiles
 import com.allmeyn.player.library.SettingsBackup
 import com.allmeyn.desktop.engine.DsdPcmSetting
 import com.allmeyn.player.ui.GlassFrost
-import com.allmeyn.player.ui.AppGlass
 import com.allmeyn.player.ui.RestorationEngineButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -64,7 +63,10 @@ import com.allmeyn.desktop.engine.PlayState
 import com.allmeyn.desktop.engine.SongScan
 import com.allmeyn.desktop.engine.TrackInfo
 import com.allmeyn.desktop.library.DesktopLibrary
-import com.wexpa.liquidglass.material3.Surface as GlassSurface
+import com.allmeyn.player.ui.glass.LocalPrismalLayers
+import com.allmeyn.player.ui.glass.prismalPanel
+import com.allmeyn.player.ui.glass.rememberPrismalLayers
+import com.styropyr0.prismal.sources.prismalGlassLayer
 import com.allmeyn.desktop.library.QueueStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -269,9 +271,10 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
     val chooseFolder: () -> Unit = { pickFolder()?.let { scope.launch { library.addFolder(it) } } }
     var addingToPlaylist by remember { mutableStateOf<List<Track>?>(null) }
 
-    CompositionLocalProvider(LocalSongHistory provides library.history, LocalAddToPlaylist provides { tracks -> if (tracks.isNotEmpty()) addingToPlaylist = tracks }) {
+    val glass = rememberPrismalLayers()
+    CompositionLocalProvider(LocalPrismalLayers provides glass, LocalSongHistory provides library.history, LocalAddToPlaylist provides { tracks -> if (tracks.isNotEmpty()) addingToPlaylist = tracks }) {
     // The playing song's cover, blurred and slowly turning, behind everything (the glass refracts it).
-    ArtBackdrop(player.current?.art.orEmpty(), backdrop, playing = player.state == PlayState.PLAYING)
+    Box(Modifier.fillMaxSize().prismalGlassLayer(glass.background)) { ArtBackdrop(player.current?.art.orEmpty(), backdrop, playing = player.state == PlayState.PLAYING) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.weight(1f)) {
             // ---- sidebar ----
@@ -454,9 +457,8 @@ fun PlayerBar(
     onMiniPlayer: () -> Unit = {},
 ) {
     val track = player.current
-    // A floating glass bar, as the Android mini player; its own controls are plain Material (they
-    // draw on the glass, so no glass sits inside glass).
-    GlassSurface(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp).height(92.dp), shape = RoundedCornerShape(26.dp), glass = AppGlass.panel) {
+    // A floating glass bar, as the Android mini player; its own controls are plain Material.
+    Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp).height(92.dp).prismalPanel(26.dp)) {
     Row(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,

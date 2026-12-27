@@ -6,7 +6,6 @@ import java.awt.FileDialog
 import com.allmeyn.player.dsp.DSD_PCM_CUTOFFS
 import com.allmeyn.desktop.engine.DsdPcmSetting
 import com.allmeyn.player.ui.GlassFrostSetting
-import com.allmeyn.player.ui.AppGlass
 import com.allmeyn.player.ui.OpenSourceLicencesDialog
 import com.allmeyn.player.ui.OpenSourceNotices
 import androidx.compose.foundation.layout.Arrangement
@@ -47,13 +46,15 @@ import com.allmeyn.desktop.engine.OutputDevice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-import com.wexpa.liquidglass.material3.Button
-import com.wexpa.liquidglass.material3.OutlinedButton
+import com.allmeyn.player.ui.glass.Button
+import com.allmeyn.player.ui.glass.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.RadioButton
-import com.wexpa.liquidglass.material3.Slider
-import com.wexpa.liquidglass.material3.Switch
+import com.allmeyn.player.ui.glass.Slider
+import com.allmeyn.player.ui.glass.Switch
+import com.allmeyn.player.ui.glass.LocalPanelTint
+import androidx.compose.runtime.CompositionLocalProvider
 import com.allmeyn.desktop.engine.OutputSettings
 import com.allmeyn.desktop.engine.ReplayGainMode
 import com.allmeyn.desktop.library.DesktopLibrary
@@ -83,7 +84,7 @@ private fun BackupPanel(export: () -> String, import: (String) -> String) {
                     runCatching { f.writeText(text); "Saved ${f.name}. Import it in the Android app (Settings → Backup)." }.getOrElse { "Couldn't save: ${it.message}" }
                 }
             }
-        }, glass = AppGlass.regular) { Text("Export settings") }
+        }) { Text("Export settings") }
         OutlinedButton(onClick = {
             val d = FileDialog(null as Frame?, "Import settings", FileDialog.LOAD).apply { isVisible = true }
             val f = d.file?.let { File(d.directory, it) } ?: return@OutlinedButton
@@ -91,7 +92,7 @@ private fun BackupPanel(export: () -> String, import: (String) -> String) {
                 val text = withContext(Dispatchers.IO) { runCatching { f.takeIf { it.length() <= 8_000_000 }?.readText() }.getOrNull() }
                 note = if (text == null) "Couldn't read that file." else import(text)
             }
-        }, glass = AppGlass.regular) { Text("Import settings") }
+        }) { Text("Import settings") }
     }
     note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
 }
@@ -158,8 +159,8 @@ fun SettingsScreen(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = onAddFolder, enabled = library.scanProgress == null, glass = AppGlass.prominent()) { Text("Add folder…") }
-                    OutlinedButton(onClick = onRescan, enabled = library.scanProgress == null && library.folders.isNotEmpty(), glass = AppGlass.regular) { Text("Rescan") }
+                    Button(onClick = onAddFolder, enabled = library.scanProgress == null) { Text("Add folder…") }
+                    OutlinedButton(onClick = onRescan, enabled = library.scanProgress == null && library.folders.isNotEmpty()) { Text("Rescan") }
                     val p = library.scanProgress
                     Text(
                         if (p != null) "Reading ${p.first} / ${p.second}…" else "${library.view.tracks.size} songs, ${library.view.albums.size} albums",
@@ -243,17 +244,18 @@ fun SettingsScreen(
 
 @Composable
 private fun Panel(title: String, content: @Composable () -> Unit) {
+    val fill = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
     Card(
         Modifier.fillMaxWidth(),
         // Translucent, not glass (as Android's PanelCard): the background art shows through.
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+            containerColor = fill,
             contentColor = MaterialTheme.colorScheme.onSurface,  // (not derivable from a translucent colour)
         ),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            content()
+            CompositionLocalProvider(LocalPanelTint provides fill) { content() }
         }
     }
 }
