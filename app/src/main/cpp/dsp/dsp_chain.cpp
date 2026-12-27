@@ -34,6 +34,7 @@ constexpr float kBassCrossoverHz = 150.0f;   // Bass Restoration acts below 150 
 constexpr float kMaxBassExtraRatio = 0.5f;   // 100 % Bass = +0.5 on the ratio
 constexpr float kMaxExpansionPercent = 50.0f;
 constexpr float kMaxLowVolumeDb = 12.0f;
+constexpr float kMaxBoostDb = 6.0f;
 constexpr double kLowVolumeSeconds = 0.3;  // (it moves the whole level: glides)
 constexpr float kMaxUpDb = 12.0f;
 constexpr float kMaxDownDb = -40.0f;
@@ -58,7 +59,12 @@ constexpr float kDeclipSame = 1.0e-6f;           // "identical" samples (relativ
 constexpr float kDeclipMaxLift = 2.0f;           // a rebuilt peak goes at most +6 dB over the clip
 constexpr double kDeclipCeilingDbPerSecond = 0.5;
 constexpr float kLimiterCeilingDb = -1.0f;       // dBTP
-constexpr double kLimiterLookaheadSeconds = 0.0015;
+// The loudness boost's limiter: peaks let go within ~0.1 s, but a loud passage is held steadier (a cut
+// that lasts comes back over ~1 s), so it doesn't pump.
+constexpr double kBoostLookaheadSeconds = 0.005;
+constexpr double kBoostPeakReleaseSeconds = 0.08;
+constexpr double kBoostLevelAttackSeconds = 0.4;
+constexpr double kBoostLevelReleaseSeconds = 1.0;
 constexpr double kLimiterSongRecoverDbPerSecond = 60.0;  // back up at a new song: 6 dB in 100 ms
 constexpr float kDetectorFloor = 1.0e-10f;
 constexpr float kImpactEnvFloor = 1.0e-5f;
@@ -306,10 +312,14 @@ void Declipper::curve(int ch, long start, int runLen) {
 
 // ---- True-peak limiter ------------------------------------------------------------------------
 
-void TruePeakLimiter::setup(double sampleRate, int channels, float ceilingDb) {
+void TruePeakLimiter::setup(double sampleRate, int channels, float ceilingDb, double lookaheadSeconds, bool letsGoAgain) {
+    letsGo = letsGoAgain;
+    peakC = (float) std::exp(-1.0 / (sampleRate * kBoostPeakReleaseSeconds));
+    levelUpC = (float) (1.0 - std::exp(-1.0 / (sampleRate * kBoostLevelAttackSeconds)));
+    levelDownC = (float) std::exp(-1.0 / (sampleRate * kBoostLevelReleaseSeconds));
     chans = std::min(std::max(channels, 1), kMaxChannels);
     factor = sampleRate <= 96000.0 ? 4 : 2;  // inter-sample overs shrink as the rate goes up
-    window = std::max(8, (int) std::lround(sampleRate * kLimiterLookaheadSeconds));
+    window = std::max(8, (int) std::lround(sampleRate * lookaheadSeconds));
     ceiling = std::pow(10.0f, ceilingDb / 20.0f);
     recoverC = (float) std::pow(10.0, kLimiterSongRecoverDbPerSecond / 20.0 / sampleRate);  // per-sample growth
     // Windowed-sinc interpolator (Blackman), one phase per point between two samples, each phase
@@ -349,6 +359,7 @@ void TruePeakLimiter::reset(bool keepHold) {
         released = 1;
         recovering = false;
         recoverTo = 1;
+        peakCut = levelCut = 0;
     }
     std::fill(ramp.begin(), ramp.end(), released);
     rampSum = (double) released * window;
@@ -398,9 +409,17 @@ float TruePeakLimiter::process(float x[kMaxChannels]) {
     heldAt[(size_t) tail] = pos;
     tail = (tail + 1) % cap;
     const float h = held[(size_t) head];
+    if (letsGo) {
+        const float cut = 1.0f - h;
+        if (cut > levelCut) levelCut += levelUpC * (cut - levelCut);
+        else levelCut = std::max(cut, levelCut * levelDownC);
+        peakCut = std::max(cut, std::max(levelCut, peakCut * peakC));
+        if (peakCut < 1e-6f) peakCut = levelCut = 0;  // exactly unity again
+        released = 1.0f - peakCut;
+    }
     // Down at once, and held there for the rest of the song (no pumping); after newSong() it
     // rises back to exactly 1 at 60 dB/s.
-    if (recovering) {
+    if (recovering && !letsGo) {
         released *= recoverC;
         if (released >= recoverTo) { released = recoverTo; recovering = false; }
     }
@@ -1047,6 +1066,7 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
     deepBass.setup(sr);
     harsh.setup(sr);
     limiter.setup(sr, chans, kLimiterCeilingDb - 0.05f);  // margin for the short interpolator
+    boostLimiter.setup(sr, chans, kLimiterCeilingDb - 0.05f, kBoostLookaheadSeconds, /* letsGo= */ true);
     attFast = pole(kAttFastS, sr);
     relFast = pole(kRelFastS, sr);
     attSlow = pole(kAttSlowS, sr);
@@ -1060,7 +1080,7 @@ Chain::Chain(double sampleRate, int channels) : sr(sampleRate), chans(std::min(s
                         &bassRatio, &bassPivot, &impactAmount, &volumeDb, &preGainDb,
                         &vocalMix, &presence, &detail, &air, &eqMix, &eqPreamp, &convMix,
                         &declipMix, &limiterMix, &compareMix, &deltaMix, &crossfeedMix,
-                        &deepBassMix, &deepBassAmount, &harshMix, &harshAmount})
+                        &deepBassMix, &deepBassAmount, &harshMix, &harshAmount, &boostMix, &boostDb})
         s->reset(sr, kSmoothingSeconds);
     lowVolume.reset(sr, kLowVolumeSeconds);
     reset();
@@ -1090,6 +1110,7 @@ void Chain::reset() {
     voc.reset();
     for (auto& f : eqFilters) f.reset();
     declip.reset();
+    boostLimiter.reset();
     limiter.reset(/* keepHold= */ true);  // a seek within the song keeps the level
     // (the dynamics meter keeps its reading too: it describes the song, not the position)
     declipRate = 0;
@@ -1238,7 +1259,9 @@ void Chain::setParams(const Params& p) {
     detail.set(clampf(p.detailPercent, 0.0f, 100.0f) / 100.0f, snapNow);
     air.set(clampf(p.airPercent, 0.0f, 100.0f) / 100.0f, snapNow);
     declipMix.set(p.declipOn ? 1.0f : 0.0f, snapNow);
-    limiterMix.set(p.limiterOn ? 1.0f : 0.0f, snapNow);
+    limiterMix.set(p.limiterOn && !p.boostOn ? 1.0f : 0.0f, snapNow);
+    boostMix.set(p.boostOn ? 1.0f : 0.0f, snapNow);
+    boostDb.set(p.boostOn ? clampf(p.boostDb, 0.0f, kMaxBoostDb) - p.preGainDb : 0.0f, snapNow);
     compareMix.set(p.compare ? 1.0f : 0.0f, snapNow);
     deltaMix.set(p.delta && !p.compare ? 1.0f : 0.0f, snapNow);
     if (p.deemphasis != deemphasisOn) {  // (per song, at its start: switched, not crossfaded)
@@ -1663,6 +1686,9 @@ void Chain::process(float* data, int frames) {
     if (!limiterRuns) limiterFresh = true;
     else if (limiterFresh) { limiter.reset(); limiterFresh = false; }
     if (limiterRuns && limiterSeedPending) { limiter.seedHold(limiterSeed); limiterSeedPending = false; }
+    const bool boostRuns = boostMix.targetValue() > 0 || !boostMix.idle() || !boostDb.idle();
+    if (!boostRuns) boostFresh = true;
+    else if (boostFresh) { boostLimiter.reset(); boostFresh = false; }
     const float matchGain = dbToGain(compareDb);  // (per call: it moves over seconds)
     for (int i = 0; i < frames; i++) {
         float* f = data + (long) i * chans;
@@ -1748,6 +1774,14 @@ void Chain::process(float* data, int frames) {
             const float l = limiterMix.next();
             float y[kMaxChannels] = {x[0], x[1]};
             const float g = limiter.process(y);
+            for (int c = 0; c < chans; c++) x[c] = l >= 1.0f ? y[c] : x[c] + l * (y[c] - x[c]);
+            minGain = std::min(minGain, 1.0f - l * (1.0f - g));
+        }
+        if (boostRuns) {
+            const float l = boostMix.next(), boost = dbToGain(boostDb.next());
+            for (int c = 0; c < chans; c++) x[c] *= boost;
+            float y[kMaxChannels] = {x[0], x[1]};
+            const float g = boostLimiter.process(y);
             for (int c = 0; c < chans; c++) x[c] = l >= 1.0f ? y[c] : x[c] + l * (y[c] - x[c]);
             minGain = std::min(minGain, 1.0f - l * (1.0f - g));
         }

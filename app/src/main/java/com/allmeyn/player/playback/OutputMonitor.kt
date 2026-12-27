@@ -56,6 +56,7 @@ class OutputMonitor(private val context: Context, private val usbDriver: UsbAudi
     private val dspListener: (DspParams, DspParams) -> Unit = { old, new ->
         if (OutputEq.of(old) != OutputEq.of(new)) _current.value?.let { store.remember(it, new) }
         if (old.unheld != new.unheld) _current.value?.let { engines.remember(it, new) }
+        if (old.boost != new.boost) _current.value?.let { engines.setBoost(it, new.boost) }
         // (after this change has reached every listener)
         if (old.lowVolumeOn != new.lowVolumeOn || (new.lowVolumeOn && new.lowVolumeDropDb == 0f && old.lowVolumeDropDb > 0f)) scope.launch { followVolume() }
     }

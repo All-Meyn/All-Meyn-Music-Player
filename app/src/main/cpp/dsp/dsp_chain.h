@@ -124,6 +124,10 @@ struct Params {
     // Low-volume listening (after the EQs and hold-to-compare, beside Volume; independent of the
     // engine): how much stronger the bass is made against the rest, dB. The rest is lowered by it.
     float lowVolumeDb = 0;           // 0..kMaxLowVolumeDb
+    // Loudness boost (last, after Volume; independent of the engine): makes up for Pre-gain and adds
+    // boostDb on top, into a limiter that lets go again after each peak (in place of the holding one).
+    bool  boostOn = false;
+    float boostDb = 0;               // 0..kMaxBoostDb
     // Processing order of the processors (a permutation of 0..kNumProcessors-1). Vocal & Detail
     // Restoration always runs first: setParams moves it to the front whatever order is given.
     int   order[kNumProcessors] = {kVocal, kCompander, kBass, kImpact};
@@ -337,7 +341,8 @@ private:
 class TruePeakLimiter {
 public:
     static constexpr int kHalfTaps = 6;       // 12 taps per interpolated point
-    void setup(double sampleRate, int channels, float ceilingDb);
+    /** [letsGo]: comes back up after each peak (the loudness boost's) instead of holding its level for the song. */
+    void setup(double sampleRate, int channels, float ceilingDb, double lookaheadSeconds = 0.0015, bool letsGo = false);
     /** Clears the audio; [keepHold] keeps the level held so far (a seek within the song). */
     void reset(bool keepHold = false);
     /** A new song begins: the held level rises back to 1 (unless the new song needs it lower). */
@@ -366,6 +371,9 @@ private:
     float released = 1, lastInterval = 0;     // released = the held level
     float recoverTo = 1;                      // where newSong() / seedHold() let it rise to
     bool recovering = false;
+    // Letting go: the gain taken away (0..1) by the last peaks, and by the level of the last second or so.
+    bool letsGo = false;
+    float peakCut = 0, levelCut = 0, peakC = 0, levelUpC = 0, levelDownC = 0;
 };
 
 /**
@@ -612,6 +620,10 @@ private:
     Declipper declip;
     TruePeakLimiter limiter;
     Smoothed declipMix, limiterMix;
+    // Loudness boost: its gain, and the limiter that lets go (runs in place of the one above).
+    TruePeakLimiter boostLimiter;
+    Smoothed boostMix, boostDb;
+    bool boostFresh = true;
 
     // Hold-to-compare: the input, delayed like the De-clipper delays the engine, crossfaded in before
     // the EQs at the engine's loudness (both measured over ~3 s, before the EQs).

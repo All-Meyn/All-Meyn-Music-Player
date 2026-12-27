@@ -134,6 +134,7 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
         if (new.processes != old.processes) player.reopen()
         if (OutputEq.of(old) != OutputEq.of(new)) currentOutput?.let { outputEqs.remember(it, new) }
         if (new.unheld != old.unheld) currentOutput?.let { outputEngines.remember(it, new) }
+        if (new.boost != old.boost) currentOutput?.let { outputEngines.setBoost(it, new.boost) }
     }
     // Settings import (SettingsBackup, shared with Android): sound settings, saved EQs (same names
     // replaced), what each output remembers, playlists (same names replaced), favorites, history and
@@ -141,7 +142,7 @@ fun App(library: DesktopLibrary, player: PlayerController, pickFolder: () -> Str
     fun importSettings(text: String): String {
         val c = SettingsBackup.decode(text) ?: return "That isn't an All-Meyn settings file."
         c.outputEngines?.let { outputEngines.importText(it); enginesPerOutput = outputEngines.enabled }  // (first: the settings below are then the output in use's)
-        c.dsp?.let { setDsp(it) }
+        setDsp((c.dsp ?: dsp).copy(boost = currentOutput?.let { outputEngines.boost(it.key) } ?: 0))  // (the boost is the output's own, not in c.dsp)
         val eqs = DesktopEqProfiles()
         c.eqProfiles.forEach { eqs.save(it) }
         c.outputEqs?.let { outputEqs.importText(it) }

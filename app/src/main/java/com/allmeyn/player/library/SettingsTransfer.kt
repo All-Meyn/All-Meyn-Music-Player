@@ -32,7 +32,8 @@ object SettingsTransfer {
     fun import(app: AllMeynApp, text: String): String {
         val c = SettingsBackup.decode(text) ?: return "That isn't an All-Meyn settings file."
         c.outputEngines?.let { app.outputs.engines.importText(it) }  // (first: the settings below are then the output in use's)
-        c.dsp?.let { d -> DspSettings.update(app) { d } }
+        val boost = app.outputs.current.value?.let { app.outputs.engines.boost(it.key) } ?: 0  // (the output's own, not in c.dsp)
+        DspSettings.update(app) { (c.dsp ?: it).copy(boost = boost) }
         val eqs = EqProfileStore(app)
         c.eqProfiles.forEach { eqs.save(it) }
         c.outputEqs?.let { app.outputs.store.importText(it) }

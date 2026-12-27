@@ -1691,6 +1691,53 @@ int main() {
         check(diff == 0, "low volume: back at the usual volume the music is untouched again", diff);
     }
 
+    // Loudness boost: makes up for Pre-gain, never over -1 dBTP, and lets go after a peak.
+    {
+        auto boosted = [](float pre, float extra) {
+            Params p; p.companderOn = p.impactOn = p.bassOn = p.vocalOn = false; p.limiterOn = true;
+            p.preGainDb = pre; p.boostOn = true; p.boostDb = extra;
+            return p;
+        };
+        const double quiet = rmsDb(run(boosted(-8, 0), sine(1000, -30, 2)), 1, 2);
+        check(std::fabs(quiet + 30) < 0.01, "boost: Normal plays at the level of the engine off (dB)", quiet);
+        const double strong = rmsDb(run(boosted(-8, 3), sine(1000, -30, 2)), 1, 2);
+        check(std::fabs(strong + 27) < 0.01, "boost: Strong plays 3 dB louder (dB)", strong);
+        for (double hz : {50.0, 997.0, 11025.0}) {  // (11025: peaks between the samples)
+            auto out = run(boosted(-8, 6), sine(hz, -3.5, 3));
+            Chain meter(SR, 2);  // the holding limiter as a true-peak meter: exactly -1 dBTP needs nothing
+            Params q; q.companderOn = q.impactOn = q.bassOn = q.vocalOn = false; q.limiterOn = true; q.preGainDb = 0;
+            meter.setParams(q);
+            const int from = (int) SR / 2;  // (the tone's hard start rings in any true-peak meter)
+            meter.process(out.data() + 2 * from, (int) out.size() / 2 - from);
+            check(meter.meters().limiterDb > -0.1f, "boost: at or below -1 dBTP (dB over it)", meter.meters().limiterDb);
+        }
+        // A loud burst in quiet music: turned down for it, back up after.
+        auto v = sine(1000, -30, 6), burst = sine(1000, -4, 6);
+        for (size_t i = 2 * (size_t) (2 * SR); i < 2 * (size_t) (2.05 * SR); i++) v[i] = burst[i];
+        auto out = run(boosted(0, 6), v);
+        check(rmsDb(out, 2.01, 2.04) < -3.5, "boost: the burst is limited (dB)", rmsDb(out, 2.01, 2.04));
+        check(std::fabs(rmsDb(out, 3, 4) + 24) < 0.3 && std::fabs(rmsDb(out, 5, 6) + 24) < 0.05, "boost: back up a second later, not held for the song (dB)", rmsDb(out, 3, 4));
+        // Switched while playing: no click, and off again the music is untouched.
+        Params off = boosted(0, 0); off.boostOn = off.limiterOn = false;
+        Chain c(SR, 2);
+        c.setParams(off);
+        auto t = sine(60, -20, 6);
+        const auto clean = t;
+        double step = 0, last = 0;
+        const int block = 480;
+        for (int b = 0; b < (int) (t.size() / 2) / block; b++) {
+            if (b == 100) c.setParams(boosted(0, 6));
+            if (b == 300) c.setParams(off);
+            c.process(t.data() + (size_t) b * block * 2, block);
+            for (int i = 0; i < block; i++) { const double y = t[((size_t) b * block + i) * 2]; step = std::fmax(step, std::fabs(y - last)); last = y; }
+        }
+        const double tone = 2 * PI * 60 / SR * std::pow(10, -14 / 20.0) * std::sqrt(2.0);
+        check(step < tone * 1.5, "boost: switching it makes no click (steps against the tone's)", step / tone);
+        double diff = 0;
+        for (size_t i = t.size() - (size_t) SR; i < t.size(); i++) diff = std::fmax(diff, std::fabs(t[i] - clean[i]));
+        check(diff == 0, "boost: off again, the music is untouched", diff);
+    }
+
     std::printf(failures ? "%d DSP test(s) FAILED\n" : "DSP tests passed\n", failures);
     return failures ? 1 : 0;
 }

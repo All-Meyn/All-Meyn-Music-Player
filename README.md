@@ -59,6 +59,7 @@ SHA-256 checksums in `SHA256SUMS.txt`, and the [release notes](docs/release-note
 - **Headphone EQ** (its own screen and switch, with or without the Restoration Engine): a parametric EQ that imports AutoEq / EqualizerAPO files, plus a convolution EQ for impulse responses (WAV) and GraphicEQ.
 - About 12,600 built-in headphone presets from [OPRA](https://github.com/opra-project/OPRA) (search your model and tap).
 - **Crossfeed** for headphones, and **low-volume listening**: the bass keeps its balance as you turn down.
+- **Loudness boost** for each output, for Bluetooth headphones that don't play loud enough.
 - Each output (USB DAC, Bluetooth, ASIO driver…) remembers its own EQ and, if you like, its own Restoration Engine settings.
 - Dither when processed music goes to a 16- or 24-bit DAC.
 - **DAC** screen: the output, the bit-perfect USB driver or WASAPI exclusive / ASIO, DSD mode, DAC volume and diagnostics.

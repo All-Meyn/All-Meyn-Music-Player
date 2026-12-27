@@ -290,6 +290,16 @@ class DspParamsTest {
         assertEquals(100f, p.copy(lowVolumePercent = 300f).sanitized().lowVolumePercent, 0f)
     }
 
+    // Loudness boost: last in the native layout, and only there while it's on (saved limiter levels stay valid).
+    @Test fun boost() {
+        val off = DspParams(enabled = true)
+        val size = off.toNativeValues().size
+        assertEquals(listOf(0f, 3f, 6f), (1..3).map { off.copy(boost = it).toNativeValues().also { v -> assertEquals(size + 1, v.size) }.last() })
+        // Normal only makes up for Pre-gain: with nothing else on, the music stays untouched.
+        assertFalse(DspParams(boost = 1).processes); assertTrue(DspParams(boost = 2).processes); assertFalse(DspParams().processes)
+        assertEquals(3, DspParams(boost = 9).sanitized().boost)
+    }
+
     // Harshness Control: off by default, with the engine's switch, last in the native layout and meters.
     @Test fun harshness() {
         val on = DspParams(enabled = true, harshOn = true, harshPercent = 70f)
