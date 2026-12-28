@@ -475,7 +475,8 @@ fun analyseSong(
         a = a.copy(effectsKey = SongAnalysis.EFFECTS_VERSION, effects = e)
         learned = true
     }
-    if (wantHold && base.limiterOn && !base.convActive) {  // (the convolution filter isn't part of the analysis)
+    // (The convolution filter isn't part of the analysis; the boost's limiter doesn't hold a level.)
+    if (wantHold && base.limiterOn && !base.convActive && base.boost == 0) {
         val played = if (base.autoPerSong) AutoProfile.apply(base, a) else base
         val values = played.toNativeValues(a.clipped)
         val order = played.toNativeOrder()

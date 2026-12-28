@@ -30,6 +30,7 @@ struct DspSettings {
         // (the limiter alone doesn't count: it only guards audio that's processed anyway)
         return enabled && (params.declipOn || params.preGainDb != 0.0f || params.companderOn || params.bassOn || params.impactOn || params.vocalOn || params.deepBassOn || params.harshOn ||
                            params.volumeDb != 0.0f || params.crossfeed > 0 || params.lowVolumeDb > 0.0f ||
+                           (params.boostOn && params.boostDb > 0.0f) ||  // (0: it only makes up for Pre-gain)
                            (params.eqOn && (params.eqBandCount > 0 || params.eqPreampDb != 0.0f)) ||
                            params.convOn);  // (the app sends convOn only with a filter set)
     }

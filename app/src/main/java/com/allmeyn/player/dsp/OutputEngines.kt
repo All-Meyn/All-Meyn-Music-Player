@@ -10,7 +10,8 @@ import java.io.File
  * - the Restoration Engine's settings, if the user switched that on ([enabled], off by default): the
  *   engine's switch and stages, auto settings, Volume, limiter, crossfeed and low-volume listening.
  *   A new output starts with the settings in use when it appears;
- * - the volume music usually plays at there ([usualDb]), which low-volume listening counts from.
+ * - the volume music usually plays at there ([usualDb]), which low-volume listening counts from;
+ * - its loudness boost ([boost]), whether or not [enabled]. On lines of its own, which older versions skip.
  * Thread-safe; written at once (small, and only when something changed).
  */
 class OutputEngineStore(private val file: File) {
@@ -19,6 +20,7 @@ class OutputEngineStore(private val file: File) {
     private var loaded = false
     private var on = false
     private val saved = LinkedHashMap<String, Saved>()
+    private val boosts = LinkedHashMap<String, Int>()
 
     val enabled: Boolean get() = synchronized(this) { load(); on }
 
@@ -42,10 +44,11 @@ class OutputEngineStore(private val file: File) {
         }
     }
 
-    /** The music now goes to [id]: [p] with that output's settings, if it has some and that's switched on. */
-    fun switchTo(id: OutputId, p: DspParams): DspParams {
+    /** The music now goes to [id]: [p] with that output's boost, and its settings, if it has some and that's switched on. */
+    fun switchTo(id: OutputId, now: DspParams): DspParams {
         synchronized(this) {
             load()
+            val p = now.copy(boost = boosts[id.key] ?: 0)
             if (!on) return p
             val e = saved[id.key]?.engine
             if (e == null) { remember(id, p); return p }
@@ -58,6 +61,15 @@ class OutputEngineStore(private val file: File) {
     fun setUsualDb(id: OutputId, db: Float) = synchronized(this) {
         load()
         put(id, saved[id.key]?.engine, db)
+        write()
+    }
+
+    fun boost(key: String): Int = synchronized(this) { load(); boosts[key] ?: 0 }
+
+    fun setBoost(id: OutputId, level: Int): Unit = synchronized(this) {
+        load()
+        if ((boosts[id.key] ?: 0) == level) return
+        if (level > 0) boosts[id.key] = level else boosts.remove(id.key)
         write()
     }
 
@@ -75,6 +87,11 @@ class OutputEngineStore(private val file: File) {
         on = "enabled" in lines
         for (line in lines.drop(1)) {
             val f = line.split('\t')
+            if (f.size == 3 && f[0] == BOOST) {  // (as the usual volume: one chosen here stays)
+                val level = f[2].toIntOrNull()?.takeIf { it in 1..BOOST_LEVELS.lastIndex }
+                if (level != null) boosts.putIfAbsent(SongHistory.unescape(f[1]), level)
+                continue
+            }
             if (f.size != 4) continue
             val key = SongHistory.unescape(f[0])
             // (a usual volume known here stays: it's this device's own)
@@ -96,6 +113,7 @@ class OutputEngineStore(private val file: File) {
             append(SongHistory.escape(k)).append('\t').append(SongHistory.escape(s.label)).append('\t')
             append(s.usualDb ?: "-").append('\t').append(s.engine?.let(::encode) ?: "-").append('\n')
         }
+        for ((k, level) in boosts) append(BOOST).append('\t').append(SongHistory.escape(k)).append('\t').append(level).append('\n')
     }
 
     private fun write() {
@@ -111,6 +129,7 @@ class OutputEngineStore(private val file: File) {
 
     companion object {
         const val HEADER = "allmeyn-output-engines\t1"
+        private const val BOOST = "boost"
 
         /** [p]'s settings an output remembers; everything else at its default, so they compare. */
         internal fun enginePart(p: DspParams): DspParams = withPart(DspParams(), p)

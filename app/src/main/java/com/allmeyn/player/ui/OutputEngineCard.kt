@@ -1,5 +1,6 @@
 package com.allmeyn.player.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -10,8 +11,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.allmeyn.player.dsp.BOOST_LEVELS
 import com.allmeyn.player.dsp.DspParams
+import com.allmeyn.player.ui.glass.FilterChip
 import com.allmeyn.player.ui.glass.Switch
+import kotlin.math.absoluteValue
 
 /** The Restoration Engine screen's "Settings per output". [output] = the one in use, for people. Shared by both apps. */
 class OutputEngineUi(val on: Boolean, val output: String?, val onChange: (Boolean) -> Unit)
@@ -31,6 +35,34 @@ fun OutputEngineCard(ui: OutputEngineUi) {
         )
     }
 }
+
+const val BOOST_LABEL = "Loudness boost"
+
+/** The loudness boost of the output in use ([output], for people). [limiterDb]: what its limiter takes away now. Shared by both apps. */
+@Composable
+fun BoostSettings(p: DspParams, output: String?, limiterDb: Float?, onLevel: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BOOST_LEVELS.forEachIndexed { i, label -> FilterChip(selected = p.boost == i, onClick = { onLevel(i) }, label = { Text(label) }) }
+    }
+    val small = MaterialTheme.typography.bodySmall
+    Text("For ${output ?: "the output in use"} only. Every output has its own.", style = small, color = MaterialTheme.colorScheme.primary)
+    if (p.boost > 0 && p.processes && limiterDb != null) {
+        Text(
+            if (limiterDb < -0.05f) "Turning a peak down %.1f dB".format(limiterDb.absoluteValue) else "No peak to turn down",
+            style = small, color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    if (p.boost > 0 && p.enabled && p.volumeDb > 0f) {
+        Text("Volume above is turned up too. Set it to 0 dB, or loud songs get squashed.", style = small, color = MaterialTheme.colorScheme.error)
+    }
+    Text(BOOST_NOTE, style = small)
+}
+
+private const val BOOST_NOTE =
+    "For headphones that don't play loud enough. Normal makes up for what the engine turns down (Pre-gain), so music is about as " +
+        "loud as with the engine off. Strong goes up to 3 dB past that and Extra up to 6 dB, with the engine on or off. Peaks are " +
+        "turned down for a moment to make room, so the louder the setting, the less punch loud songs keep. While it's working, " +
+        "the music isn't bit-perfect."
 
 const val LOW_VOLUME_LABEL = "Low-volume listening"
 

@@ -3,6 +3,8 @@ package com.allmeyn.desktop.ui
 import com.allmeyn.player.ui.lowVolumeLine
 import com.allmeyn.player.ui.LOW_VOLUME_NOTE
 import com.allmeyn.player.ui.LOW_VOLUME_LABEL
+import com.allmeyn.player.ui.BOOST_LABEL
+import com.allmeyn.player.ui.BoostSettings
 import com.allmeyn.player.ui.OutputEngineCard
 import com.allmeyn.player.ui.OutputEngineUi
 import androidx.compose.foundation.background
@@ -359,7 +361,7 @@ fun DspScreen(
                         "Until then it doesn't touch the audio. Also guards the Headphone EQ with the engine off; " +
                         "untouched audio stays bit-perfect.",
                 )
-                if (p.limiterOn && p.processes && meters != null) {
+                if (p.limiterOn && p.boost == 0 && p.processes && meters != null) {
                     val gr = meters?.limiterDb ?: 0f
                     Text(
                         if (gr < -0.05f) "Holding %.1f dB for this song".format(gr) else "Limiter: not limiting",
@@ -375,9 +377,10 @@ fun DspScreen(
                     color = if (peak > 1f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 )
             }
+            Section(BOOST_LABEL, on = p.boost > 0) { BoostSettings(p, perOutput?.output, meters?.limiterDb) { v -> onChange { it.copy(boost = v) } } }
             // Resets the Restoration Engine only; the EQs keep their settings.
             OutlinedButton(onClick = {
-                onChange { DspParams(enabled = it.enabled, eqOn = it.eqOn, eq = it.eq, convOn = it.convOn, conv = it.conv, convGainDb = it.convGainDb) }
+                onChange { DspParams(enabled = it.enabled, eqOn = it.eqOn, eq = it.eq, convOn = it.convOn, conv = it.conv, convGainDb = it.convGainDb, boost = it.boost) }
             }) { Text("Reset to defaults") }
         }
     }

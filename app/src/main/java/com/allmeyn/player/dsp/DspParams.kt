@@ -93,6 +93,12 @@ data class DspParams(
     /** (Not saved) how far the volume is below the usual one now, dB. */
     val lowVolumeDropDb: Float = 0f,
     /**
+     * Loudness boost of the output in use (independent of the Restoration Engine): 0 off, or an index
+     * into [BOOST_LEVELS]. Makes up for Pre-gain and adds [BOOST_DB] on top. Always each output's own:
+     * kept in [OutputEngineStore], not with these settings.
+     */
+    val boost: Int = 0,
+    /**
      * Hold-to-compare (not saved): while held, the chain plays the music untouched by the Restoration
      * Engine, crossfeed and the EQs, turned down or up to their loudness, so the two compare fairly.
      */
@@ -129,6 +135,7 @@ data class DspParams(
             preGainDb = preGainDb.coerceIn(-12f, 0f),
             crossfeed = crossfeed.coerceIn(0, 3),
             lowVolumePercent = lowVolumePercent.coerceIn(0f, 100f),
+            boost = boost.coerceIn(0, BOOST_LEVELS.lastIndex),
             eq = eq.sanitized(),
             convGainDb = convGainDb.coerceIn(-30f, 10f),
             order = CHAIN,
@@ -160,7 +167,7 @@ data class DspParams(
     val restorationActive: Boolean get() = enabled && (preGainDb != 0f || declipOn || declipAuto || companderOn || bassOn || impactOn || vocalOn || deepBassOn || harshOn || volumeDb != 0f)
 
     /** Whether the chain changes the audio at all: the Restoration Engine or either EQ. */
-    val processes: Boolean get() = restorationActive || eqActive || convActive || crossfeed > 0 || lowVolumeOn
+    val processes: Boolean get() = restorationActive || eqActive || convActive || crossfeed > 0 || lowVolumeOn || BOOST_DB[boost] > 0f
 
     /** How much stronger low-volume listening makes the bass now, dB: 0.53 per dB of volume at 100 %, 12 at most. */
     val lowVolumeShelfDb: Float get() = if (lowVolumeOn) (0.53f * lowVolumePercent / 100f * lowVolumeDropDb).coerceIn(0f, 12f) else 0f
@@ -208,6 +215,8 @@ data class DspParams(
         if (enabled && harshOn) 1f else 0f, harshPercent,
         // then low-volume listening: the bass shelf now, dB
         lowVolumeShelfDb,
+        // then, only while it's on, the loudness boost (dB on top of making up for Pre-gain)
+        *(if (boost > 0) floatArrayOf(BOOST_DB[boost]) else floatArrayOf()),
     )
 
     fun toNativeOrder() = order.map { it.id }.toIntArray()
@@ -238,6 +247,10 @@ data class DspParams(
 
 /** Crossfeed's settings, by [DspParams.crossfeed]: off, then Low (bs2b's Jan Meier), Medium (Chu Moy), High (bs2b's default). */
 val CROSSFEED_LEVELS = listOf("Off", "Low", "Medium", "High")
+
+/** The loudness boost's steps, by [DspParams.boost], and how much louder than the engine off each plays (before the limiter), dB. */
+val BOOST_LEVELS = listOf("Off", "Normal", "Strong", "Extra")
+val BOOST_DB = listOf(0f, 0f, 3f, 6f)
 
 /**
  * Saved-settings key marking settings saved since the EQs got their own switch. Before that the

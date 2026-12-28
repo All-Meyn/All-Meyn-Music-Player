@@ -47,6 +47,29 @@ class OutputEnginesTest {
         assertEquals(onSpeaker, OutputEngineStore(f).switchTo(speaker, onDac))
     }
 
+    // The boost is each output's own, also with settings per output off.
+    @Test fun boost() {
+        val f = file()
+        val s = OutputEngineStore(f)
+        s.setBoost(dac, 0)
+        s.setBoost(speaker, 2)
+        assertEquals(DspParams(boost = 2), OutputEngineStore(f).switchTo(speaker, DspParams()))
+        assertEquals(DspParams(), OutputEngineStore(f).switchTo(dac, DspParams(boost = 2)))
+        s.setEnabled(true, dac, onDac)
+        assertEquals(onDac, s.switchTo(dac, DspParams(boost = 2)))
+        assertEquals(onDac.copy(boost = 2), s.switchTo(speaker, onDac))
+        // An older version's file has none; its reader skips the boost's lines (they haven't four parts).
+        assertTrue(s.exportText().lines().filter { it.startsWith("boost") }.all { it.split('\t').size == 3 })
+        // Import: a new output's comes along, one chosen here stays.
+        val b = OutputEngineStore(file())
+        b.setBoost(dac, 1)
+        s.setBoost(dac, 3)
+        b.importText(s.exportText())
+        assertEquals(1, b.boost(dac.key)); assertEquals(2, b.boost(speaker.key))
+        s.setBoost(speaker, 0)
+        assertEquals(0, OutputEngineStore(f).boost(speaker.key))
+    }
+
     @Test fun usualVolume() {
         val f = file()
         val s = OutputEngineStore(f)
