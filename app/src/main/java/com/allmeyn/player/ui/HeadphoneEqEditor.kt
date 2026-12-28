@@ -4,10 +4,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -166,29 +169,51 @@ fun HeadphoneEqEditor(
     }
 }
 
+/** One filter. On a narrow screen its numbers get a line of their own (beside the type they were cut off). */
 @Composable
-private fun BandRow(number: Int, band: EqBand, onChange: (EqBand) -> Unit, onRemove: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("$number", Modifier.width(20.dp), style = MaterialTheme.typography.labelMedium)
-        Box {
-            var open by remember { mutableStateOf(false) }
-            Text(
-                band.type.label + " ▾",
-                Modifier.width(96.dp).clickable { open = true }.padding(vertical = 8.dp),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
-            )
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                EqFilterType.entries.forEach { t ->
-                    DropdownMenuItem(text = { Text(t.label) }, onClick = { open = false; onChange(band.copy(type = t)) })
-                }
+private fun BandRow(number: Int, band: EqBand, onChange: (EqBand) -> Unit, onRemove: () -> Unit) = BoxWithConstraints {
+    if (maxWidth >= 480.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BandType(number, band, onChange)
+            BandNumbers(band, onChange)
+            TextButton(onClick = onRemove) { Text("✕") }
+        }
+    } else {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BandType(number, band, onChange)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onRemove) { Text("✕") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { BandNumbers(band, onChange) }
+        }
+    }
+}
+
+@Composable
+private fun BandType(number: Int, band: EqBand, onChange: (EqBand) -> Unit) {
+    Text("$number", Modifier.width(20.dp), style = MaterialTheme.typography.labelMedium)
+    Box {
+        var open by remember { mutableStateOf(false) }
+        Text(
+            band.type.label + " ▾",
+            Modifier.width(96.dp).clickable { open = true }.padding(vertical = 8.dp),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            EqFilterType.entries.forEach { t ->
+                DropdownMenuItem(text = { Text(t.label) }, onClick = { open = false; onChange(band.copy(type = t)) })
             }
         }
-        NumberField("Hz", band.freqHz, 0, Modifier.weight(1.2f)) { onChange(band.copy(freqHz = it).sanitized()) }
-        if (band.type.hasGain) NumberField("dB", band.gainDb, 1, Modifier.weight(1f)) { onChange(band.copy(gainDb = it).sanitized()) }
-        else Box(Modifier.weight(1f))
-        NumberField("Q", band.q, 2, Modifier.weight(1f)) { onChange(band.copy(q = it).sanitized()) }
-        TextButton(onClick = onRemove) { Text("✕") }
     }
+}
+
+@Composable
+private fun RowScope.BandNumbers(band: EqBand, onChange: (EqBand) -> Unit) {
+    NumberField("Hz", band.freqHz, 0, Modifier.weight(1.2f)) { onChange(band.copy(freqHz = it).sanitized()) }
+    if (band.type.hasGain) NumberField("dB", band.gainDb, 1, Modifier.weight(1f)) { onChange(band.copy(gainDb = it).sanitized()) }
+    else Box(Modifier.weight(1f))
+    NumberField("Q", band.q, 2, Modifier.weight(1f)) { onChange(band.copy(q = it).sanitized()) }
 }
 
 /** A number box: typing anything that isn't a number keeps it until it is; then it applies. */
