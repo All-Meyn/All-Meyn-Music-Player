@@ -46,6 +46,9 @@ fun OpenSourceLicencesDialog(licenceText: String?, platform: List<OpenSourceNoti
                 Text("Built with", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 (OpenSourceNotices.shared + platform).forEach { NoticeItem(it) }
                 HorizontalDivider()
+                Text("PrismalAGSL", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                SelectionContainer { Text(OpenSourceNotices.PRISMAL_LICENCE, style = MaterialTheme.typography.bodySmall) }
+                HorizontalDivider()
                 Text("GNU General Public License, version 3", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 SelectionContainer {
                     Text(
